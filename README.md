@@ -1,2 +1,66 @@
-# exif-preserving-compressor
-Client-side, browser-only Single Page Application (SPA) for compressing photos while preserving metadata and color profiles locally. 
+
+## AI Disclaimer
+
+> [!NOTE]
+> This application has been fully rebuilt, redesigned, and optimized client-side by an AI assistant (**Antigravity**). Please verify binary segment copying behavior when testing with unsupported or non-standard file formats.
+
+# EXIF-preserving Photo Compressor (Browser-Only)
+
+A 100% client-side, browser-only Single Page Application (SPA) for compressing photos while preserving metadata and color profiles locally. 
+
+Because all operations occur entirely in your browser, **your photos never leave your machine**, uploads/downloads are instantaneous, and there is no backend CLI dependency on tools like `exiftool`, `jpegoptim`, or `optipng`.
+
+---
+
+## Key Features
+
+### 1. Synced Comparison Wizard
+* **Dual splitscreen view:** Compare the original image on the left and the compressed preview on the right.
+* **Synchronized Zoom & Pan:** Panning or scrolling (mouse wheel) on either pane translates and scales both images in perfect lockstep. **Zooming is mouse-centered** (zooms toward your cursor).
+* **Manual Page Width Toggle:** Dynamically cycle the workspace width between **Standard** (1200px), **Wide** (1600px), and **Full Screen** (100% fluid) to utilize your widescreen monitors fully. The choice is saved in `localStorage`.
+* **Vertical Workspace Resizer:** Drag the bottom-right edge of the photo comparison pane vertically to manually change the viewport height (resizable from 350px to 85vh) to match any photo's aspect ratio.
+* **Dynamic Layout Toggle:** Switch the desktop wizard layout on the fly between a vertical *Left Sidebar* filmstrip (Lightroom-style queue management) and a horizontal *Filmstrip Underneath* layout (which maximizes comparison viewports to full container width for detailed inspections). The choice is persisted in `localStorage`.
+* **Two-Row Filmstrip Progress Board:** Visualizes status queue divided into *Remaining Queue* and *Reviewed & Accepted*. Photos shift dynamically between rows as decisions are made.
+* **Batch Auto-Accept:** An "Accept All Optimal" option processes all remaining items in the background and selects the smaller size automatically.
+* **Confirmation Guard:** Explicitly confirm your choice ("Accept Original" or "Accept Compressed") for each image before proceeding to compilation.
+
+### 2. Client-Side Compression & Metadata Splicing
+* **Multithreaded Architecture:** Offloads metadata parsing, orientation adjustments, Canvas recompression, and ZIP compilation to a background Web Worker (`worker.js`), ensuring a 60 FPS main thread.
+* **Concurrent Uploading:** Parallelizes initial file reading and worker metadata analysis (up to 4 concurrent files) to load large batches of files instantly.
+* **JPEG Compression:** Handled via HTML5 Canvas.
+* **PNG Optimization:** Handled losslessly via Canvas.
+* **Local Splicing Engine:** Wrote custom binary parsers in JS that extract raw metadata blocks (`APP` segments for JPEG, chunk types like `iCCP`/`pHYs`/`tEXt`/`zTXt` for PNG) from the original file and inject them back into the canvas-generated output.
+* **EXIF Double-Rotation Fix:** Normalizes the TIFF EXIF Orientation tag (`0x0112`) to `1` (normal) in-place on the output JPEG to counteract the browser's native canvas auto-rotation.
+* **Display P3 Wide-Gamut support:** Detects the presence of an original ICC profile (APP2) and spins up a wide-gamut Canvas context (`colorSpace: 'display-p3'`) to prevent colors (like skies and foliage) from shifting.
+* **Smart Quality Guard:** The JPEG quality slider is color-coded (Yellow for < 80, Green for 80-85, Red for > 85) to guide you. Max quality is capped at `85` by default to prevent inefficient file sizes; check the toggle underneath to unlock.
+
+---
+
+## Run Locally
+
+Serve the static files using Python's built-in HTTP server:
+
+```bash
+# Start local development server via Docker
+docker compose up --build
+# Or run with python locally (no dependencies required)
+python -m http.server 8080 --directory static
+```
+
+Open http://localhost:8080
+
+---
+
+## Verify EXIF Preservation
+
+To verify that metadata matches the original:
+
+```bash
+exiftool original.jpg > original.txt
+exiftool compressed.jpg > compressed.txt
+diff -u original.txt compressed.txt
+```
+
+Some technical fields may differ after recompression, but capture metadata, camera metadata, GPS coordinates, IPTC/XMP, and ICC color spaces are perfectly copied back into the output files.
+
+---

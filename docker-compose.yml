@@ -1,0 +1,9 @@
+services:
+  photo-compressor:
+    build: .
+    container_name: exif-photo-compressor
+    environment:
+      - PORT=${PORT:-8080}
+    ports:
+      - "${PORT:-8080}:${PORT:-8080}"
+    restart: unless-stopped
