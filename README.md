@@ -35,7 +35,10 @@ Because all operations occur entirely in your browser, **your photos never leave
 * **Smart Quality Guard:** The JPEG quality slider is color-coded (Yellow for < 80, Green for 80-85, Red for > 85) to guide you. Max quality is capped at `85` by default to prevent inefficient file sizes; check the toggle underneath to unlock.
 
 ---
+## Github Pages
+https://obliviouspylon.github.io/exif-preserving-compressor/static/
 
+---
 ## Run Locally
 
 Serve the static files using Python's built-in HTTP server:
