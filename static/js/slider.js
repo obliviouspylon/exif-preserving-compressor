@@ -32,7 +32,8 @@ export function getSplit() {
 export function setSplit(value, { persist = true } = {}) {
   split = Math.min(100, Math.max(0, Math.round(value * 10) / 10));
   if (persist) localStorage.setItem(STORAGE_KEY, String(split));
-  // One style write per frame while dragging.
+  // The value is current at once; the style is written once per frame.
+  pane.dataset.split = String(split);
   if (!frame) {
     frame = requestAnimationFrame(() => {
       frame = 0;

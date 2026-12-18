@@ -49,11 +49,58 @@ function makeCache(size) {
     },
   };
 }
+// Some browsers (Firefox, seen 2026-12-18) ignore a file's colour profile
+// when decoding into a canvas, even with colorSpaceConversion 'default'.
+// This 8 × 8 PNG is tagged Display P3 and filled with P3 (0.3, 0.7, 0.4):
+// stored red 77, sRGB red 0. A decode that returns red near 77 did not
+// apply the profile (spec 1.6 and 1.9: detect and report it).
+const PROBE_P3_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAABJ2lDQ1BfAAB4nJWQP0vDQBjGf5aCf6iD6OiQsYtSFbqoSxWLTlIrWJ3SNE2FJoYkpQhufgE/hODsKEJnBwVBcBQ/gji4xicJki4dfI/37nfPPdzd+0JhBkWxAq4XBY16zThpnRrTn0xppGFaoc/kkOvnPfO+rfD/mO3YoaX1S9kJ9LiubIqXnIx7Cbczvkp4GPmR+CbhoNnYEd+Ky84Yt8fY8oPE/yzecvsDK/83Jds7PtK6p1xml3NCfPqYXGJwyIbmunYuAyLxUI6IniikoZOaqEkghyeliy0m6V/2xPUHbI/iOH7MtYMR3Fdh7iHXypuwUIKnl1zLe+qbgZlKRWWh24XvO5hvweKr7jn7a+SE2oy0tjoXGo5qs6Xs678Wq6J1KqxR/QUglE37tILJPAAAACNJREFUeAHcyjENAAAMAsEGf7VRgxUIDmDnk98O+0c3JtQBBAAA///YbcNaAAAABklEQVQDAIlmEzlUg+zXAAAAAElFTkSuQmCC';
+
+export const NO_COLOUR_MANAGEMENT_WARNING =
+  'This browser does not apply colour profiles when decoding for comparison. ' +
+  'The files were compared on their stored values, so a colour profile change would not show.';
+
+let colourManaged = null;
+function probeColourManagement() {
+  if (!colourManaged) {
+    colourManaged = (async () => {
+      try {
+        const bytes = Uint8Array.from(atob(PROBE_P3_PNG), c => c.charCodeAt(0));
+        const px = await decode(new Blob([bytes], { type: 'image/png' }));
+        return px.data[0] < 40;
+      } catch {
+        return false;
+      }
+    })();
+  }
+  return colourManaged;
+}
+
+// Does the file carry an ICC profile? JPEG APP2 "ICC_PROFILE" or PNG iCCP.
+// Both sit near the start of the file.
+function hasIccProfile(buffer) {
+  const head = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 262144));
+  const find = text => {
+    const codes = [...text].map(c => c.charCodeAt(0));
+    outer: for (let i = 0; i <= head.length - codes.length; i++) {
+      for (let j = 0; j < codes.length; j++) if (head[i + j] !== codes[j]) continue outer;
+      return true;
+    }
+    return false;
+  };
+  return find('ICC_PROFILE') || find('iCCP');
+}
+
 const originals = makeCache(2);
 const candidates = makeCache(1);
 
 async function decode(blob) {
-  const bitmap = await createImageBitmap(blob, {
+  // Firefox cannot decode the candidate Blob as received from the
+  // compression worker ("The image could not be decoded"). A Blob rebuilt
+  // from the same bytes decodes.
+  const buffer = await blob.arrayBuffer();
+  const icc = hasIccProfile(buffer);
+  const bitmap = await createImageBitmap(new Blob([buffer]), {
     colorSpaceConversion: 'default',
     imageOrientation: 'from-image',
     premultiplyAlpha: 'none',
@@ -64,16 +111,20 @@ async function decode(blob) {
     const ctx = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
     ctx.drawImage(bitmap, 0, 0);
     const image = ctx.getImageData(0, 0, width, height, { colorSpace: 'srgb' });
-    return { width, height, data: image.data };
+    return { width, height, data: image.data, icc };
   } finally {
     bitmap.close();
   }
 }
 
-async function cached(cache, key, blob) {
+async function cached(cache, key, blob, label) {
   let v = cache.get(key);
   if (!v) {
-    v = await decode(blob);
+    try {
+      v = await decode(blob);
+    } catch (err) {
+      throw new Error(`${label}: ${err.message || err}`);
+    }
     cache.set(key, v);
   }
   return v;
@@ -91,8 +142,8 @@ async function analyze(msg) {
   }
 
   const t0 = performance.now();
-  const a = await cached(originals, msg.originalKey, msg.original);
-  const b = await cached(candidates, msg.candidateKey, msg.candidate);
+  const a = await cached(originals, msg.originalKey, msg.original, 'Original');
+  const b = await cached(candidates, msg.candidateKey, msg.candidate, 'Candidate');
   const timings = { decode: performance.now() - t0 };
 
   const alignment = checkAlignment(a, b);
@@ -101,6 +152,8 @@ async function analyze(msg) {
   }
 
   const result = { ...base, status: 'ready', width: a.width, height: a.height, timings };
+  result.colourManaged = await probeColourManagement();
+  if (!result.colourManaged && (a.icc || b.icc)) result.warnings.push(NO_COLOUR_MANAGEMENT_WARNING);
   if (msg.stats) {
     const t1 = performance.now();
     result.stats = pixelStats(a.data, b.data, a.width, a.height);

@@ -75,6 +75,7 @@ function rows(fileItem) {
       ['map', ms(t.preview, 'diff')], ['full SSIM', ms(t.full, 'ssim') || (a.full ? ms(t.preview, 'ssim') : null)],
     ].filter(([, v]) => v).map(([k, v]) => `${k} ${v}`);
     if (timing.length) out.push(['Timing', timing.join(' · ')]);
+    for (const w of a.warnings || []) out.push(['Warning', w]);
   }
   if (blob) {
     const digest = blob.sha256 ? `SHA-256 ${blob.sha256.slice(0, 16)}…` : 'SHA-256 pending';

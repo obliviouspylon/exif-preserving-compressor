@@ -673,6 +673,9 @@ function reflectAnalysis(fileItem) {
     } else {
       score = `Structural similarity <strong>${shown}/100</strong> (SSIM ${ssim.ssimRaw.toFixed(4)})`;
     }
+    if (a.warnings && a.warnings.length) {
+      score += ` <span class="analysis-warning" title="${escapeHtml(a.warnings.join(' '))}">Warning: see Advanced statistics</span>`;
+    }
     scope = a.full
       ? 'Full resolution'
       : `Preview estimate · ${Math.max(ssim.measuredWidth, ssim.measuredHeight)} px · full resolution running`;

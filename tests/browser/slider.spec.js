@@ -66,7 +66,9 @@ test('Dragging the divider moves the split, not the image', async ({ page }) => 
   const g2 = await page.locator('#viewport-single .split-grip').boundingBox();
   await page.mouse.move(g2.x + g2.width / 2, g2.y + g2.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width + 200, g2.y, { steps: 3 });
+  // Past the pane but inside the window: Firefox reports a pointer outside
+  // the window differently.
+  await page.mouse.move(box.x + box.width + 40, g2.y, { steps: 3 });
   await page.mouse.up();
   await expect(pane(page)).toHaveAttribute('data-split', '100');
 });
@@ -74,6 +76,7 @@ test('Dragging the divider moves the split, not the image', async ({ page }) => 
 test('Dragging elsewhere in the pane still pans', async ({ page }) => {
   await openSlider(page, [scene]);
   await page.click('#zoom-val'); // 100%, so there is room to pan
+  await expect(page.locator('#zoom-val')).toHaveText('100%');
   const before = await view(page);
   const box = await pane(page).boundingBox();
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.3);

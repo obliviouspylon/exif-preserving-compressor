@@ -72,10 +72,17 @@ test.describe('decode adapter', () => {
       return { expected: [...ctx.getImageData(0, 0, 1, 1).data], raw: [77, 179, 102] };
     });
     const dist = (p, q) => Math.max(...[0, 1, 2].map(i => Math.abs(p[i] - q[i])));
-    // Within JPEG error of the managed value, and clearly not the raw P3 numbers.
-    expect(dist(decoded, expected)).toBeLessThanOrEqual(6);
     expect(dist(expected, raw)).toBeGreaterThan(10);
-    expect(dist(decoded, raw)).toBeGreaterThan(10);
+    if (r.colourManaged) {
+      // Within JPEG error of the managed value, and clearly not the raw P3 numbers.
+      expect(dist(decoded, expected)).toBeLessThanOrEqual(6);
+      expect(dist(decoded, raw)).toBeGreaterThan(10);
+      expect(r.warnings).toEqual([]);
+    } else {
+      // Firefox ignores the profile; the result must say so (spec 1.9).
+      expect(dist(decoded, raw)).toBeLessThanOrEqual(6);
+      expect(r.warnings.join(' ')).toContain('does not apply colour profiles');
+    }
   });
 
   test('transparent PNG: alpha detected, black composite policy @compress', async ({ page }) => {
