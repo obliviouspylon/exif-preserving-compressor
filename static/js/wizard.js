@@ -367,6 +367,17 @@ acceptCompressedBtn.addEventListener('click', () => makeDecision('accepted_compr
 
 let compressionTimeout = null;
 
+// An approval of the compressed file covers the exact bytes the user saw.
+// A new quality produces new bytes, so the decision returns to pending.
+// Accepting the original stays valid, because the original does not change.
+function invalidateCandidateApproval(fileItem) {
+  if (fileItem.decision !== 'accepted_compressed') return;
+  fileItem.decision = 'pending';
+  fileItem.userSelected = false;
+  updateDecisionButtonsActiveState(fileItem);
+  renderFilmstrip();
+}
+
 // Helper to trigger compression and update only compressed side view/stats
 async function triggerCompression(fileItem) {
   sizeCompressed.innerHTML = `<span class="spinner"></span> Sizing...`;
@@ -427,6 +438,7 @@ qualitySlider.addEventListener('input', () => {
   if (fileItem.type === 'image/png') return; // PNG slider doesn't apply
 
   fileItem.quality = val;
+  invalidateCandidateApproval(fileItem);
 
   clearTimeout(compressionTimeout);
   compressionTimeout = setTimeout(() => {
@@ -449,6 +461,7 @@ allowAbove85.addEventListener('change', () => {
       qualitySlider.value = 85;
       qualityValBadge.textContent = 85;
       fileItem.quality = 85;
+      invalidateCandidateApproval(fileItem);
       triggerCompression(fileItem);
       return;
     }

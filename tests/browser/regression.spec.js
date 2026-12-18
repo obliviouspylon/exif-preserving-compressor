@@ -188,3 +188,35 @@ test('Arrow keys on the quality slider change quality only', { tag: '@compress' 
   await expect(page.locator('#accept-original-btn')).not.toHaveClass(/selected/);
   await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
 });
+
+// F2 from the V01 audit: approving the compressed file approves those exact
+// bytes. A quality change makes new bytes, so the decision must reset.
+test('Changing quality after Accept Compressed resets the decision', { tag: '@compress' }, async ({ page }) => {
+  await upload(page, ['jpeg_srgb_icc.jpg']);
+  await openWizard(page, 1);
+  await waitForCompressedSize(page);
+  await page.click('#accept-compressed-btn');
+  await expect(page.locator('#accept-compressed-btn')).toHaveClass(/selected/);
+  await expect(page.locator('#complete-wizard-btn')).toBeVisible();
+
+  await page.locator('#wizard-quality-slider').fill('40');
+  await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
+  await expect(page.locator('#complete-wizard-btn')).toBeHidden();
+
+  // Accepting again after the new encode records the new bytes.
+  await waitForCompressedSize(page);
+  await page.click('#accept-compressed-btn');
+  await expect(page.locator('#accept-compressed-btn')).toHaveClass(/selected/);
+});
+
+test('Changing quality after Accept Original keeps the decision', { tag: '@compress' }, async ({ page }) => {
+  await upload(page, ['jpeg_srgb_icc.jpg']);
+  await openWizard(page, 1);
+  await waitForCompressedSize(page);
+  await page.click('#accept-original-btn');
+  await expect(page.locator('#accept-original-btn')).toHaveClass(/selected/);
+  await page.locator('#wizard-quality-slider').fill('40');
+  await waitForCompressedSize(page);
+  await expect(page.locator('#accept-original-btn')).toHaveClass(/selected/);
+  await expect(page.locator('#complete-wizard-btn')).toBeVisible();
+});
