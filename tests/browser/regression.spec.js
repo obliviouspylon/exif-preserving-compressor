@@ -229,3 +229,21 @@ test('All views sit inside the page container', async ({ page }) => {
     ['view-upload', 'view-wizard', 'view-summary'].map(id => document.getElementById(id).parentElement.className));
   expect(parents).toEqual(['container', 'container', 'container']);
 });
+
+// F4 from the V01 audit: the savings percentage on the summary was drawn with
+// a transparent fill over an undefined gradient, so it never showed.
+test('Summary shows the savings percentage in a visible colour', { tag: '@compress' }, async ({ page }) => {
+  await upload(page, ['jpeg_srgb_icc.jpg']);
+  await openWizard(page, 1);
+  await waitForCompressedSize(page);
+  await page.click('#accept-compressed-btn');
+  await page.click('#complete-wizard-btn');
+  await expect(page.locator('#view-summary')).toHaveClass(/active/);
+  const pct = page.locator('#stats-percentage');
+  await expect(pct).toHaveText(/^-?\d+(\.\d)?%$/);
+  const fill = await pct.evaluate(el => {
+    const style = getComputedStyle(el);
+    return style.webkitTextFillColor || style.color;
+  });
+  expect(fill).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+});
