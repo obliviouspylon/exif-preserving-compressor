@@ -3,16 +3,30 @@
  * Runs CPU-heavy tasks: Metadata parsing, image recompression, and ZIP compilation.
  */
 
-let isDisplayP3Supported = false;
-try {
-  const testCanvas = new OffscreenCanvas(1, 1);
-  const testCtx = testCanvas.getContext('2d', { colorSpace: 'display-p3' });
-  if (testCtx && testCtx.getContextAttributes().colorSpace === 'display-p3') {
-    isDisplayP3Supported = true;
-  }
-} catch (_) {}
-
 const cancelledTaskIds = new Set();
+
+// Only these formats are processed. Output always keeps the input format.
+const SUPPORTED_TYPES = ['image/jpeg', 'image/png'];
+
+// Identify the real format from the file signature, not the name or MIME type.
+function sniffImageType(arrayBuffer) {
+  const b = new Uint8Array(arrayBuffer, 0, Math.min(8, arrayBuffer.byteLength));
+  if (b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) {
+    return 'image/jpeg';
+  }
+  const pngSig = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+  if (b.length === 8 && pngSig.every((v, i) => b[i] === v)) {
+    return 'image/png';
+  }
+  return null;
+}
+
+// Decode without colour management. The output keeps the source's raw pixel
+// values and the source's own colour profile, so any profile (sRGB, Display P3,
+// Adobe RGB and others) is labelled correctly. EXIF orientation is still applied.
+function decodeRaw(file) {
+  return createImageBitmap(file, { colorSpaceConversion: 'none', imageOrientation: 'from-image' });
+}
 
 // Worker Request Dispatcher
 self.onmessage = async function (e) {
@@ -48,16 +62,32 @@ async function extractMetadata({ file, name, type }, id) {
   const originalBuffer = await file.arrayBuffer();
   let originalSegments = [];
   let pngInfo = null;
-  const ext = name.split('.').pop().toLowerCase();
 
-  if (type === 'image/jpeg' || type === 'image/jpg' || ext === 'jpg' || ext === 'jpeg') {
+  const detectedType = sniffImageType(originalBuffer);
+  if (!detectedType) {
+    throw new Error(`Unsupported format for "${name}": only JPEG and PNG files are processed`);
+  }
+
+  if (detectedType === 'image/jpeg') {
     originalSegments = extractJpegMetadata(originalBuffer);
+    // The browser applies EXIF orientation when decoding, so the output pixels
+    // are already upright. Reset every orientation tag to 1 to avoid a second
+    // rotation. XMP is only reset when an EXIF tag existed, because the browser
+    // ignores XMP orientation and did not rotate for it.
+    let exifOrientationFound = false;
     for (const seg of originalSegments) {
-      if (seg.marker === 0xE1) {
-        resetOrientationInSegment(seg.data);
+      if (seg.marker === 0xE1 && resetOrientationInSegment(seg.data)) {
+        exifOrientationFound = true;
       }
     }
-  } else if (type === 'image/png' || ext === 'png') {
+    if (exifOrientationFound) {
+      for (const seg of originalSegments) {
+        if (seg.marker === 0xE1) {
+          resetXmpOrientationInSegment(seg.data);
+        }
+      }
+    }
+  } else {
     originalSegments = extractPngMetadataChunks(originalBuffer);
     pngInfo = extractPngInfo(originalBuffer);
   }
@@ -83,7 +113,7 @@ async function extractMetadata({ file, name, type }, id) {
     ctx.drawImage(imgBitmap, 0, 0, thumbW, thumbH);
     imgBitmap.close();
 
-    const thumbType = (type === 'image/png' || ext === 'png') ? 'image/png' : 'image/jpeg';
+    const thumbType = detectedType;
     const blob = await canvas.convertToBlob({
       type: thumbType,
       ...(thumbType === 'image/jpeg' ? { quality: 0.7 } : {})
@@ -94,7 +124,7 @@ async function extractMetadata({ file, name, type }, id) {
     console.error("Failed to generate thumbnail in worker:", err);
   }
 
-  return { originalSegments, pngInfo, thumbnail };
+  return { originalSegments, pngInfo, thumbnail, detectedType };
 }
 
 async function compressImage({ file, quality, originalSegments, type }, id) {
@@ -103,8 +133,12 @@ async function compressImage({ file, quality, originalSegments, type }, id) {
     throw new Error("Task cancelled");
   }
 
-  // Decode file to an ImageBitmap inside worker
-  const imgBitmap = await createImageBitmap(file);
+  if (!SUPPORTED_TYPES.includes(type)) {
+    throw new Error(`Unsupported output format: ${type}`);
+  }
+
+  // Decode file to an ImageBitmap inside worker, keeping raw colour values
+  const imgBitmap = await decodeRaw(file);
 
   if (cancelledTaskIds.has(id)) {
     imgBitmap.close();
@@ -116,14 +150,9 @@ async function compressImage({ file, quality, originalSegments, type }, id) {
   try {
     const canvas = new OffscreenCanvas(imgBitmap.width, imgBitmap.height);
 
-    // Detect Display P3 wide-gamut compatibility
-    const options = {};
-    const hasIccProfile = originalSegments.some(seg => seg.marker === 0xE2 || seg.type === 'iCCP');
-    if (hasIccProfile && isDisplayP3Supported) {
-      options.colorSpace = 'display-p3';
-    }
-
-    const ctx = canvas.getContext('2d', options);
+    // Use an sRGB canvas so the untagged raw values pass through unchanged.
+    // The original colour profile is spliced back in afterwards.
+    const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
     ctx.drawImage(imgBitmap, 0, 0);
     imgBitmap.close();
 
@@ -238,15 +267,16 @@ function extractJpegMetadata(arrayBuffer) {
   return segments;
 }
 
+// Returns true when an EXIF Orientation tag was found (and set to 1).
 function resetOrientationInSegment(segmentBuffer) {
   const view = new DataView(segmentBuffer);
-  if (segmentBuffer.byteLength < 14) return;
+  if (segmentBuffer.byteLength < 18) return false;
 
   // Look for "Exif\0\0" header
   if (view.getUint8(4) !== 0x45 || view.getUint8(5) !== 0x78 ||
     view.getUint8(6) !== 0x69 || view.getUint8(7) !== 0x66 ||
     view.getUint8(8) !== 0x00 || view.getUint8(9) !== 0x00) {
-    return; // Not EXIF APP1
+    return false; // Not EXIF APP1
   }
 
   const tiffOffset = 10;
@@ -258,17 +288,17 @@ function resetOrientationInSegment(segmentBuffer) {
   } else if (endianWord === 0x4D4D) {
     isLittleEndian = false;
   } else {
-    return; // Invalid TIFF header
+    return false; // Invalid TIFF header
   }
 
   if (view.getUint16(tiffOffset + 2, isLittleEndian) !== 0x002A) {
-    return; // Invalid TIFF magic
+    return false; // Invalid TIFF magic
   }
 
   const ifd0Offset = view.getUint32(tiffOffset + 4, isLittleEndian);
   let offset = tiffOffset + ifd0Offset;
 
-  if (offset + 2 > segmentBuffer.byteLength) return;
+  if (offset + 2 > segmentBuffer.byteLength) return false;
   const numEntries = view.getUint16(offset, isLittleEndian);
   offset += 2;
 
@@ -282,10 +312,45 @@ function resetOrientationInSegment(segmentBuffer) {
       // Type 3 is SHORT (2 bytes). Its value fits inside the Value Offset field.
       view.setUint16(offset + 8, 1, isLittleEndian);
       view.setUint16(offset + 10, 0, isLittleEndian);
-      break;
+      return true;
     }
     offset += 12;
   }
+  return false;
+}
+
+// Sets XMP tiff:Orientation to 1 inside a JPEG APP1 XMP segment, in place.
+// Covers both the attribute form (tiff:Orientation="6") and the element form
+// (<tiff:Orientation>6</tiff:Orientation>). The value is one ASCII digit, so
+// the segment length does not change.
+function resetXmpOrientationInSegment(segmentBuffer) {
+  const header = 'http://ns.adobe.com/xap/1.0/\0';
+  const bytes = new Uint8Array(segmentBuffer);
+  if (bytes.byteLength < 4 + header.length) return false;
+  for (let i = 0; i < header.length; i++) {
+    if (bytes[4 + i] !== header.charCodeAt(i)) return false; // Not an XMP APP1
+  }
+
+  // Single-byte decoding keeps string indices equal to byte offsets.
+  let text = '';
+  for (let i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+
+  const patterns = [
+    /tiff:Orientation\s*=\s*["']\s*([1-8])\s*["']/g,
+    /<tiff:Orientation>\s*([1-8])\s*<\/tiff:Orientation>/g
+  ];
+  let changed = false;
+  for (const re of patterns) {
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const digitIndex = m.index + m[0].indexOf(m[1], m[0].search(/[>"']/));
+      if (bytes[digitIndex] !== 0x31) {
+        bytes[digitIndex] = 0x31; // '1'
+        changed = true;
+      }
+    }
+  }
+  return changed;
 }
 
 function injectJpegMetadata(compressedBuffer, originalSegments) {
@@ -338,7 +403,9 @@ function extractPngMetadataChunks(arrayBuffer) {
   }
 
   const metadataChunks = [];
-  const targetChunkTypes = ['iCCP', 'pHYs', 'tEXt', 'zTXt', 'iTXt', 'eXIf'];
+  // Colour chunks (iCCP, sRGB, gAMA, cHRM, cICP) must travel with the raw
+  // pixel values, because decoding skips colour management.
+  const targetChunkTypes = ['iCCP', 'sRGB', 'gAMA', 'cHRM', 'cICP', 'pHYs', 'tEXt', 'zTXt', 'iTXt', 'eXIf'];
   let offset = 8; // skip signature
 
   while (offset + 8 <= arrayBuffer.byteLength) {
@@ -379,7 +446,17 @@ function injectPngMetadataChunks(compressedBuffer, originalChunks) {
   // IHDR end: 8 (signature) + 12 (length + type + crc) + ihdrLength
   const ihdrEnd = 8 + 12 + ihdrLength;
 
-  // Reconstruct: Signature + IHDR + Original Chunks + Remainder of Compressed PNG chunks
+  // Drop any chunk from the encoder output that the original also supplies,
+  // plus every encoder colour chunk when the original has colour chunks.
+  // This avoids duplicate or conflicting chunks such as iCCP next to sRGB.
+  const colourTypes = new Set(['iCCP', 'sRGB', 'gAMA', 'cHRM', 'cICP']);
+  const originalTypes = new Set(originalChunks.map(c => c.type));
+  const originalHasColour = [...originalTypes].some(t => colourTypes.has(t));
+  const isReplaced = (t) =>
+    (originalTypes.has(t) && (t === 'pHYs' || t === 'eXIf')) ||
+    (originalHasColour && colourTypes.has(t));
+
+  // Reconstruct: Signature + IHDR + Original Chunks + Remaining encoder chunks
   const parts = [];
   parts.push(new Uint8Array(compressedBuffer, 0, ihdrEnd));
 
@@ -387,7 +464,19 @@ function injectPngMetadataChunks(compressedBuffer, originalChunks) {
     parts.push(new Uint8Array(chunk.data));
   }
 
-  parts.push(new Uint8Array(compressedBuffer, ihdrEnd));
+  let offset = ihdrEnd;
+  while (offset + 12 <= compressedBuffer.byteLength) {
+    const length = view.getUint32(offset);
+    const type = String.fromCharCode(...new Uint8Array(compressedBuffer, offset + 4, 4));
+    const end = offset + 12 + length;
+    if (end > compressedBuffer.byteLength) {
+      throw new Error("Compressed PNG chunk structure is truncated");
+    }
+    if (!isReplaced(type)) {
+      parts.push(new Uint8Array(compressedBuffer, offset, 12 + length));
+    }
+    offset = end;
+  }
   return new Blob(parts, { type: 'image/png' });
 }
 

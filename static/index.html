@@ -2038,13 +2038,18 @@
 
       const concurrency = 4; // Process up to 4 files concurrently
       const queue = [...fileList];
+      const skippedNames = [];
 
       const processNext = async () => {
         if (queue.length === 0) return;
         const file = queue.shift();
 
+        // Only JPEG and PNG are processed, and output keeps the input format.
+        // Drag and drop bypasses the file picker's accept filter, so check here.
+        // The worker then confirms the real format from the file signature.
         const ext = file.name.split('.').pop().toLowerCase();
-        if (!['jpg', 'jpeg', 'png'].includes(ext) && !file.type.startsWith('image/')) {
+        if (!['jpg', 'jpeg', 'png'].includes(ext) && !['image/jpeg', 'image/png'].includes(file.type)) {
+          skippedNames.push(file.name);
           processed++;
           updateProgressBar(processed, total);
           return processNext();
@@ -2060,7 +2065,7 @@
         try {
           const originalUrl = URL.createObjectURL(file);
           // Parse metadata inside Web Worker concurrently
-          const { originalSegments, pngInfo, thumbnail } = await runWorkerTask('extract_metadata', {
+          const { originalSegments, pngInfo, thumbnail, detectedType } = await runWorkerTask('extract_metadata', {
             file,
             name: file.name,
             type: file.type
@@ -2068,7 +2073,7 @@
 
           state.files.push({
             name: file.name,
-            type: file.type.startsWith('image/') ? file.type : (ext === 'png' ? 'image/png' : 'image/jpeg'),
+            type: detectedType,
             size: file.size,
             fileObj: file,
             originalSegments: originalSegments,
@@ -2083,6 +2088,7 @@
           });
         } catch (err) {
           console.error("Error reading file metadata via worker: ", err);
+          skippedNames.push(file.name);
         }
 
         processed++;
@@ -2095,6 +2101,12 @@
         workers.push(processNext());
       }
       await Promise.all(workers);
+
+      if (skippedNames.length > 0) {
+        const shown = skippedNames.slice(0, 10).join('\n');
+        const more = skippedNames.length > 10 ? `\n...and ${skippedNames.length - 10} more` : '';
+        alert(`Skipped ${skippedNames.length} file(s). Only JPEG and PNG files are supported, and output always keeps the original format.\n\n${shown}${more}`);
+      }
 
       // Delay progress bar hide slightly for visual polish
       setTimeout(() => {

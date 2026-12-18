@@ -30,8 +30,9 @@ Because all operations occur entirely in your browser, **your photos never leave
 * **JPEG Compression:** Handled via HTML5 Canvas.
 * **PNG Optimization:** Handled losslessly via Canvas.
 * **Local Splicing Engine:** Wrote custom binary parsers in JS that extract raw metadata blocks (`APP` segments for JPEG, chunk types like `iCCP`/`pHYs`/`tEXt`/`zTXt` for PNG) from the original file and inject them back into the canvas-generated output.
-* **EXIF Double-Rotation Fix:** Normalizes the TIFF EXIF Orientation tag (`0x0112`) to `1` (normal) in-place on the output JPEG to counteract the browser's native canvas auto-rotation.
-* **Display P3 Wide-Gamut support:** Detects the presence of an original ICC profile (APP2) and spins up a wide-gamut Canvas context (`colorSpace: 'display-p3'`) to prevent colors (like skies and foliage) from shifting.
+* **EXIF Double-Rotation Fix:** Normalizes the TIFF EXIF Orientation tag (`0x0112`) to `1` (normal) in-place on the output JPEG to counteract the browser's native canvas auto-rotation. When that tag exists, an XMP `tiff:Orientation` value is also set to `1`, so XMP-aware readers such as ExifTool do not rotate the image a second time.
+* **Colour profile preservation:** Images are decoded without colour management (`colorSpaceConversion: 'none'`), so the encoder receives the original raw pixel values. The original ICC profile (JPEG APP2, PNG `iCCP`) and PNG colour chunks (`sRGB`, `gAMA`, `cHRM`, `cICP`) are then spliced back, which keeps sRGB, Display P3, Adobe RGB and other profiles labelled correctly.
+* **Same-format output:** Only JPEG and PNG files are accepted. The real format is detected from the file signature, and the output always keeps that format. Other files, including ones dropped onto the page, are skipped with a message.
 * **Smart Quality Guard:** The JPEG quality slider is color-coded (Yellow for < 80, Green for 80-85, Red for > 85) to guide you. Max quality is capped at `85` by default to prevent inefficient file sizes; check the toggle underneath to unlock.
 
 ---
