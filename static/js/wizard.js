@@ -542,9 +542,17 @@ async function acceptAllRemainingOptimal() {
 acceptAllOptimalBtn.addEventListener('click', acceptAllRemainingOptimal);
 completeWizardBtn.addEventListener('click', onCompleteWizard);
 
+function isFormField(target) {
+  if (!(target instanceof Element)) return false;
+  return target.isContentEditable || target.matches('input, select, textarea');
+}
+
 // Keyboard Hotkey listener
 window.addEventListener('keydown', e => {
   if (state.currentView !== 'wizard') return;
+  // Keys typed into a form field belong to that field. Without this check,
+  // ArrowLeft on the quality slider also accepted the original image.
+  if (isFormField(e.target)) return;
 
   // Close hotkeys drawer on any keypress
   const drawer = document.getElementById('hotkeys-drawer');

@@ -168,3 +168,23 @@ test('No console errors during a normal session', { tag: '@compress' }, async ({
   await finishAndDownload(page);
   expect(errors).toEqual([]);
 });
+
+// F1 from the V01 audit: keys typed into a form field must not trigger the
+// decision shortcuts.
+test('Arrow keys on the quality slider change quality only', { tag: '@compress' }, async ({ page }) => {
+  // One file per selection keeps the JPEG first; see F5 in the V01 audit.
+  await upload(page, ['jpeg_srgb_icc.jpg']);
+  await expect(page.locator('#queue-count')).toHaveText('1 Photo');
+  await page.setInputFiles('#files-input', fixturePath('jpeg_orient6_xmp_attr.jpg'));
+  await openWizard(page, 2);
+  await waitForCompressedSize(page);
+  const step = await page.textContent('#wizard-step-index');
+  await page.focus('#wizard-quality-slider');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#wizard-quality-slider')).toHaveValue('81');
+  // makeDecision advances after 100 ms; give a wrong decision time to show.
+  await page.waitForTimeout(300);
+  await expect(page.locator('#wizard-step-index')).toHaveText(step);
+  await expect(page.locator('#accept-original-btn')).not.toHaveClass(/selected/);
+  await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
+});
