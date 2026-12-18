@@ -7,16 +7,33 @@
 // candidate is discarded, so a stale score is never shown as current
 // (spec 1.0 item 2).
 //
+// Each candidate is scored in two passes (spec 1.7.1):
+// 1. preview: SSIM on a downsample to PREVIEW_EDGE px, statistics on the full
+//    pixels. Runs as soon as the candidate appears.
+// 2. full: SSIM on the full pixels, after SETTLE_MS with no newer candidate.
+//    Images no larger than PREVIEW_EDGE get the full score in pass 1.
+//
 // fileItem.analysis = {
-//   key, status: 'pending' | 'scoring' | 'ready' | 'unavailable' | 'error',
-//   reason, width, height, stats, warnings, timings
+//   key, stale, status, reason, unavailable, width, height,
+//   stats, preview, full, warnings, timings
 // }
+// status: 'pending'     waiting for the first pass
+//         'scoring'     preview score shown, full score running
+//         'ready'       full-resolution score available
+//         'unavailable' no score: unsupported, too-large or not-comparable
+//         'error'       the analysis failed
+// stale:  the quality changed and a new candidate is being encoded. The
+//         values describe the previous candidate.
 import { canvasAreaLimit, isTooLarge, TOO_LARGE_MESSAGE } from './canvas-limit.js';
+
+export const PREVIEW_EDGE = 1600;
+export const SETTLE_MS = 400;
 
 let worker = null;
 let canDecode = null;
 let nextJobId = 1;
 let running = null; // { id, job }
+let activeFile = null; // the image on screen; only its work runs
 const queue = [];   // jobs waiting, at most one per key and kind
 const listeners = new Set();
 
@@ -46,8 +63,9 @@ function startWorker() {
   };
 }
 
-// Terminating the worker is the only way to stop a long synchronous pass.
-// The decoded-pixel caches are lost with it.
+// A full pass is one long synchronous loop, so terminating the worker is the
+// only way to stop it. The decoded-pixel caches are lost with it, so a
+// preview pass, which is short, is left to finish instead.
 function restartWorker() {
   if (worker) worker.terminate();
   running = null;
@@ -68,19 +86,33 @@ function emit(fileItem) {
 
 function isCurrent(job) {
   const a = job.fileItem.analysis;
-  return !!a && a.key === job.key && job.fileItem.compressedBlob === job.blob;
+  return !!a && a.key === job.key && !a.stale && job.fileItem.compressedBlob === job.blob;
 }
 
 function applyResult(job, msg) {
   if (!isCurrent(job)) return; // stale: a newer candidate replaced it
-  const a = job.fileItem.analysis;
+  const { fileItem } = job;
+  const a = fileItem.analysis;
   if (msg.timings) a.timings = { ...a.timings, [job.kind]: msg.timings };
+  a.warnings = msg.warnings || [];
+
   if (msg.status === 'ready') {
     a.width = msg.width;
     a.height = msg.height;
-    if (msg.stats) a.stats = msg.stats;
-    a.status = 'ready';
     a.reason = null;
+    if (msg.stats) a.stats = msg.stats;
+    if (msg.ssim.scope === 'full') {
+      a.full = msg.ssim;
+      a.status = 'ready';
+    } else {
+      a.preview = msg.ssim;
+      a.status = 'scoring';
+      // Full pass once the quality has settled.
+      clearTimeout(a.settleTimer);
+      a.settleTimer = setTimeout(() => {
+        if (isCurrent(job) && job.fileItem === activeFile) submit({ ...job, kind: 'full' });
+      }, SETTLE_MS);
+    }
   } else if (msg.status === 'error') {
     a.status = 'error';
     a.reason = msg.reason;
@@ -90,8 +122,7 @@ function applyResult(job, msg) {
     a.unavailable = msg.status;
     a.reason = msg.reason;
   }
-  a.warnings = msg.warnings || [];
-  emit(job.fileItem);
+  emit(fileItem);
 }
 
 function post(job) {
@@ -109,7 +140,8 @@ function post(job) {
     area: d ? d.width * d.height : 0,
     areaLimit: canvasAreaLimit(),
     scope: job.kind,
-    stats: true,
+    previewEdge: PREVIEW_EDGE,
+    stats: job.kind === 'preview',
   });
 }
 
@@ -125,25 +157,42 @@ function pump() {
 }
 
 function submit(job) {
-  // Latest only: drop queued work for older candidates of any file.
+  // Latest only: drop queued work for older candidates and for other images.
   for (let i = queue.length - 1; i >= 0; i--) {
-    if (!isCurrent(queue[i]) || (queue[i].key === job.key && queue[i].kind === job.kind)) queue.splice(i, 1);
+    const q = queue[i];
+    if (!isCurrent(q) || q.fileItem !== job.fileItem || (q.key === job.key && q.kind === job.kind)) queue.splice(i, 1);
   }
-  if (running && !isCurrent(running.job)) restartWorker();
+  // The image on screen comes first: stop another image's full pass. That
+  // image keeps its preview score and resumes when shown again.
+  if (running && running.job.kind === 'full' && running.job.fileItem !== job.fileItem) restartWorker();
+  cancelStaleFullPass();
   queue.push(job);
   pump();
+}
+
+function cancelStaleFullPass() {
+  if (running && running.job.kind === 'full' && !isCurrent(running.job)) restartWorker();
 }
 
 // Called when a candidate is shown for the current image. Reuses a matching
 // result for the same candidate.
 export function analyzeCandidate(fileItem, blob) {
   if (!worker) startWorker();
+  activeFile = fileItem;
   const key = candidateKey(fileItem);
-  if (fileItem.analysis && fileItem.analysis.key === key) {
+  if (fileItem.analysis && fileItem.analysis.key === key && !fileItem.analysis.stale) {
+    const a = fileItem.analysis;
+    // A full pass that was dropped while the user looked at another image
+    // restarts from the preview result.
+    if (a.status === 'scoring' && blob) submit({ fileItem, blob, key, kind: 'full' });
     emit(fileItem);
     return;
   }
-  fileItem.analysis = { key, status: 'pending', reason: null, stats: null, warnings: [], timings: {} };
+  if (fileItem.analysis) clearTimeout(fileItem.analysis.settleTimer);
+  fileItem.analysis = {
+    key, stale: false, status: 'pending', reason: null, unavailable: null,
+    stats: null, preview: null, full: null, warnings: [], timings: {},
+  };
   if (isTooLarge(fileItem)) {
     fileItem.analysis.status = 'unavailable';
     fileItem.analysis.unavailable = 'too-large';
@@ -152,16 +201,33 @@ export function analyzeCandidate(fileItem, blob) {
     return;
   }
   emit(fileItem);
-  submit({ fileItem, blob, key, kind: 'full' });
+  submit({ fileItem, blob, key, kind: 'preview' });
 }
 
-// The candidate changed or went away (new quality, original accepted).
-export function clearAnalysis(fileItem) {
-  fileItem.analysis = null;
+// The quality changed: the shown values belong to the previous candidate
+// until the new one is analysed. A running full pass for it is stopped.
+export function markStale(fileItem) {
+  const a = fileItem.analysis;
+  if (!a || a.stale) return;
+  a.stale = true;
+  clearTimeout(a.settleTimer);
+  cancelStaleFullPass();
   emit(fileItem);
+}
+
+// Can the user approve the compressed candidate now? Only with a
+// full-resolution score for the current candidate, or with an explicit
+// reason why there can be none (owner decision 2026-12-18).
+export function approvalState(fileItem) {
+  const a = fileItem.analysis;
+  if (!fileItem.compressedBlob && !(a && a.unavailable === 'too-large')) return { allowed: false, label: 'Compressing…' };
+  if (!a || a.stale || a.status === 'pending' || a.status === 'scoring') return { allowed: false, label: 'Scoring…' };
+  if (a.unavailable === 'too-large') return { allowed: false, label: TOO_LARGE_MESSAGE };
+  if (a.status === 'ready') return { allowed: true, label: null };
+  return { allowed: true, label: 'No score', warning: a.reason };
 }
 
 // Test and diagnostics hook.
 export function analysisState() {
-  return { canDecode, running: running ? running.job.key : null, queued: queue.map(j => `${j.key}/${j.kind}`) };
+  return { canDecode, running: running ? `${running.job.key}/${running.job.kind}` : null, queued: queue.map(j => `${j.key}/${j.kind}`) };
 }

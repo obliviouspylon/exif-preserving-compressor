@@ -660,6 +660,42 @@
       left: 16px;
     }
 
+    .analysis-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px 12px;
+      min-height: 22px;
+      margin: 12px 2px 0;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .analysis-score strong {
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    .analysis-scope {
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 0.78rem;
+    }
+
+    .analysis-scope:empty {
+      display: none;
+    }
+
+    .analysis-row[data-status="unavailable"] .analysis-score,
+    .analysis-row[data-status="error"] .analysis-score {
+      color: #fbbf24;
+    }
+
+    .analysis-row[data-stale="true"] .analysis-score {
+      opacity: 0.6;
+    }
+
     .mode-notice {
       position: absolute;
       left: 50%;
@@ -869,6 +905,11 @@
       transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
       background: rgba(255, 255, 255, 0.02);
       color: var(--text-main);
+    }
+
+    .decision-btn:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
     }
 
     .decision-btn.accept-original {
@@ -1824,6 +1865,12 @@
                 <div class="viewport-label at-right">Compressed</div>
                 <div id="comparison-mode-notice" class="mode-notice" hidden></div>
               </div>
+            </div>
+
+            <!-- Score and status of the candidate on screen -->
+            <div id="analysis-row" class="analysis-row" data-status="none">
+              <span id="analysis-score" class="analysis-score" role="status" aria-live="polite"></span>
+              <span id="analysis-scope" class="analysis-scope"></span>
             </div>
 
             <!-- Controls grid -->

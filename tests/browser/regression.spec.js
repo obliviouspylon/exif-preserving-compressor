@@ -101,6 +101,8 @@ test('Keyboard decisions and multi-file flow reach the summary', { tag: '@compre
   await upload(page, ['jpeg_srgb_icc.jpg', 'png_icc.png']);
   await openWizard(page, 2);
   await waitForCompressedSize(page);
+  // Since V06, C does nothing until the candidate has its full score.
+  await expect(page.locator('#accept-compressed-btn')).toBeEnabled({ timeout: 20_000 });
   await page.keyboard.press('c');
   await expect(page.locator('#wizard-step-index')).toHaveText('Image 2 of 2');
   await waitForCompressedSize(page);

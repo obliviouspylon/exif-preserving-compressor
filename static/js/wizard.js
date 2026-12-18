@@ -17,7 +17,8 @@ import { scrollActiveItemIntoView } from './layout.js';
 import { setOriginalSrc, setCandidateSrc, clearImages } from './comparison.js';
 import { showFile } from './viewport.js';
 import { isTooLarge, TOO_LARGE_MESSAGE } from './canvas-limit.js';
-import { analyzeCandidate, clearAnalysis, onAnalysisChange } from './analysis.js';
+import { analyzeCandidate, markStale, approvalState, onAnalysisChange } from './analysis.js';
+import { ssimDisplay } from './ssim.js';
 
 // Compress single file in worker (with promise caching to prevent duplicate tasks)
 export function getOrCompressItem(fileItem) {
@@ -310,6 +311,8 @@ function updateDecisionButtonsActiveState(fileItem) {
 function makeDecision(choice) {
   if (state.files.length === 0) return;
   const fileItem = state.files[state.currentIndex];
+  // Approving the candidate waits for its full-resolution score.
+  if (choice === 'accepted_compressed' && !approvalState(fileItem).allowed) return;
   if (fileItem.decision !== choice) {
     ui.isToastDismissed = false;
   }
@@ -433,6 +436,7 @@ qualitySlider.addEventListener('input', () => {
 
   fileItem.quality = val;
   invalidateCandidateApproval(fileItem);
+  markStale(fileItem);
 
   clearTimeout(compressionTimeout);
   compressionTimeout = setTimeout(() => {
@@ -456,6 +460,7 @@ allowAbove85.addEventListener('change', () => {
       qualityValBadge.textContent = 85;
       fileItem.quality = 85;
       invalidateCandidateApproval(fileItem);
+      markStale(fileItem);
       triggerCompression(fileItem);
       return;
     }
@@ -579,6 +584,8 @@ window.addEventListener('keydown', e => {
       const originalSize = fileItem.size;
       const compressedSize = fileItem.compressedSize || fileItem.size;
       const choice = compressedSize < originalSize ? 'accepted_compressed' : 'accepted_original';
+      // While the candidate is being scored, Enter does nothing rather
+      // than fall back to the original.
       makeDecision(choice);
     }
   } else if (e.key === ' ') {
@@ -604,14 +611,72 @@ window.addEventListener('keydown', e => {
   }
 });
 
-// Analysis status of the image on screen, as data attributes on the viewer.
-// Tests read them; the visible score and status come in V06 and V07.
+// Score and status of the image on screen. Also written as data attributes
+// on the viewer, which the tests read.
 function reflectAnalysis(fileItem) {
   const container = document.getElementById('comparison-container');
+  const row = document.getElementById('analysis-row');
+  const scoreEl = document.getElementById('analysis-score');
+  const scopeEl = document.getElementById('analysis-scope');
   const a = fileItem && fileItem.analysis;
+
   container.dataset.analysisStatus = a ? a.status : 'none';
   container.dataset.analysisKey = a ? a.key : '';
   container.dataset.analysisReason = a && a.reason ? a.reason : '';
+  container.dataset.analysisStale = a && a.stale ? 'true' : 'false';
+  row.dataset.status = a ? a.status : 'none';
+  row.dataset.stale = a && a.stale ? 'true' : 'false';
+
+  let score = '';
+  let scope = '';
+  if (!a || a.status === 'pending') {
+    score = 'Structural similarity: calculating…';
+  } else if (a.stale) {
+    score = 'Structural similarity: updating for the new quality…';
+  } else if (a.status === 'unavailable') {
+    score = `No similarity score: ${escapeHtml(a.reason)}`;
+  } else if (a.status === 'error') {
+    score = `Similarity score failed: ${escapeHtml(a.reason)}`;
+  } else {
+    const ssim = a.full || a.preview;
+    const identical = !!(a.stats && a.stats.identical);
+    const shown = ssimDisplay(ssim.ssimRaw, identical);
+    if (shown === null) {
+      score = `No similarity score: ${escapeHtml(ssim.unavailable || 'not available')}`;
+    } else {
+      score = `Structural similarity <strong>${shown}/100</strong> (SSIM ${ssim.ssimRaw.toFixed(4)})`;
+    }
+    scope = a.full
+      ? 'Full resolution'
+      : `Preview estimate · ${Math.max(ssim.measuredWidth, ssim.measuredHeight)} px · full resolution running`;
+  }
+  scoreEl.innerHTML = score;
+  scopeEl.textContent = scope;
+  updateApprovalGate(fileItem);
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+// Accept Compressed waits for the full-resolution score of the current
+// candidate. Without any possible score it stays available, with the reason.
+function updateApprovalGate(fileItem) {
+  if (!fileItem) return;
+  const gate = approvalState(fileItem);
+  acceptCompressedBtn.disabled = !gate.allowed;
+  acceptCompressedBtn.dataset.gate = gate.label || '';
+  if (gate.label) {
+    acceptCompressedBadge.textContent = gate.label;
+    acceptCompressedBtn.title = gate.warning || '';
+  } else if (fileItem.compressedBlob) {
+    acceptCompressedBadge.textContent = formatBytes(fileItem.compressedBlob.size);
+    acceptCompressedBtn.title = '';
+  }
+  if (gate.allowed && gate.label && fileItem.compressedBlob) {
+    // "No score": show the size and the warning together.
+    acceptCompressedBadge.textContent = `${formatBytes(fileItem.compressedBlob.size)} · No score`;
+  }
 }
 
 onAnalysisChange(fileItem => {

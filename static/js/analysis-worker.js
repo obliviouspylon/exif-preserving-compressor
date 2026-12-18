@@ -14,11 +14,16 @@
 // Message in:
 //   { type: 'analyze', id, originalKey, candidateKey, original, candidate,
 //     area, areaLimit, scope: 'preview' | 'full', previewEdge, stats }
+//   scope 'preview' scores SSIM on an area downsample to previewEdge px and
+//   computes the statistics on the full arrays. If no downsample is needed,
+//   the preview pass is already the full score and reports scope 'full'.
+//   scope 'full' scores SSIM on the full arrays.
 // Messages out:
 //   { type: 'ready', canDecode }
 //   { type: 'result', id, status, ... }
 //     status: 'ready' | 'unsupported' | 'too-large' | 'not-comparable' | 'error'
-import { checkAlignment, pixelStats } from './metrics.js';
+import { checkAlignment, pixelStats, downsampleArea, hasTransparency } from './metrics.js';
+import { ssimLuma, SSIM_ALGORITHM } from './ssim.js';
 
 const canDecode = typeof OffscreenCanvas !== 'undefined' && typeof createImageBitmap === 'function';
 
@@ -98,6 +103,24 @@ async function analyze(msg) {
     result.stats = pixelStats(a.data, b.data, a.width, a.height);
     timings.stats = performance.now() - t1;
   }
+  const t2 = performance.now();
+  const alpha = hasTransparency(a.data) || hasTransparency(b.data);
+  let A = a;
+  let B = b;
+  if (msg.scope === 'preview') {
+    A = downsampleArea(a.data, a.width, a.height, msg.previewEdge);
+    B = downsampleArea(b.data, b.width, b.height, msg.previewEdge);
+    if (A.factor === 1) result.scope = 'full';
+  }
+  result.ssim = {
+    algorithm: SSIM_ALGORITHM,
+    scope: result.scope,
+    measuredWidth: A.width,
+    measuredHeight: A.height,
+    ...ssimLuma(A.data, B.data, A.width, A.height, alpha),
+  };
+  timings.ssim = performance.now() - t2;
+
   if (msg.samplePoints) {
     // Test hook: decoded sRGB values at given points, for the colour tests.
     result.samples = msg.samplePoints.map(([x, y]) => {
