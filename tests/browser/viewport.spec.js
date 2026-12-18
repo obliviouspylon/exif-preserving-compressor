@@ -220,14 +220,14 @@ test('The chosen mode is remembered after a reload', async ({ page }) => {
   await expect(page.locator('#comparison-mode-group [data-mode="slider"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('Slider and Difference say what is not built yet', async ({ page }) => {
+test('Single-pane modes move the badges; Difference says what is not built yet', async ({ page }) => {
   await openWizard(page, [scene]);
   const notice = page.locator('#comparison-mode-notice');
   await expect(notice).toBeHidden();
 
   await page.click('#comparison-mode-group [data-mode="slider"]');
-  await expect(notice).toBeVisible();
-  await expect(notice).toContainText('fixed at 50%');
+  // Since V03 the slider is complete, so it has no notice.
+  await expect(notice).toBeHidden();
   await expect(page.locator('#viewport-single .split-divider')).toBeVisible();
   await expect(page.locator('#viewport-left')).toBeHidden();
   // Both size badges move into the single pane.
@@ -235,6 +235,7 @@ test('Slider and Difference say what is not built yet', async ({ page }) => {
   await expect(page.locator('#viewport-single #size-compressed')).toBeVisible();
 
   await page.click('#comparison-mode-group [data-mode="difference"]');
+  await expect(notice).toBeVisible();
   await expect(notice).toContainText('not built yet');
   await expect(page.locator('#viewport-single .layer-original')).toBeHidden();
   await expect(page.locator('#viewport-single .split-divider')).toBeHidden();

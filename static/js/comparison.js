@@ -6,8 +6,8 @@
 //
 // Side by side uses the two existing panes. Slider and Difference share one
 // pane, #viewport-single, with the original as the base layer and the
-// candidate above it. Until V03 the slider divider is fixed at 50%, and until
-// V05 Difference shows the candidate; the pane says so.
+// candidate above it. slider.js moves the divider. Until V05 Difference
+// shows the candidate; the pane says so.
 import { comparisonContainer, imgOriginal, imgCompressed, sizeOriginal, sizeCompressed } from './dom.js';
 import { renderViewport } from './viewport.js';
 
@@ -21,9 +21,9 @@ const singleOriginal = document.getElementById('img-single-original');
 const singleCompressed = document.getElementById('img-single-compressed');
 const modeNotice = document.getElementById('comparison-mode-notice');
 const modeButtons = [...document.querySelectorAll('#comparison-mode-group [data-mode]')];
+const sliderTools = document.getElementById('slider-tools');
 
 const NOTICES = {
-  slider: 'Slider preview: the divider is fixed at 50%. Dragging it comes in a later update.',
   difference: 'The difference map is not built yet. This view shows the compressed image.',
 };
 
@@ -68,6 +68,8 @@ function applyMode() {
     viewportRight.append(sizeCompressed);
     sizeOriginal.classList.remove('at-left');
   }
+
+  sliderTools.hidden = currentMode !== 'slider';
 
   modeNotice.textContent = NOTICES[currentMode] || '';
   modeNotice.hidden = !NOTICES[currentMode];

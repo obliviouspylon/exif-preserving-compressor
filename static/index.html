@@ -623,22 +623,96 @@
       background: inherit;
     }
 
-    .viewport-single[data-mode="slider"] .layer-candidate {
-      clip-path: inset(0 0 0 50%);
+    /* --split is the share of the pane, from the left, that shows the
+       original. 0% shows all candidate, 100% all original (spec 1.3). */
+    .viewport-single {
+      --split: 50%;
     }
 
+    .viewport-single[data-mode="slider"] .layer-candidate {
+      clip-path: inset(0 0 0 var(--split));
+    }
+
+    /* A 24 px wide hit area around the 2 px line. Dragging it moves the
+       divider and never pans the image. */
     .split-divider {
       position: absolute;
       top: 0;
       bottom: 0;
-      left: 50%;
-      width: 2px;
-      margin-left: -1px;
-      background: rgba(255, 255, 255, 0.85);
-      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
-      pointer-events: none;
+      left: var(--split);
+      width: 24px;
+      margin-left: -12px;
+      cursor: ew-resize;
+      touch-action: none;
       z-index: 5;
       display: none;
+    }
+
+    .split-divider::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 11px;
+      width: 2px;
+      background: rgba(255, 255, 255, 0.9);
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+    }
+
+    .split-grip {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 44px;
+      height: 44px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: rgba(15, 18, 36, 0.9);
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+    }
+
+    .split-grip svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    .split-divider.dragging .split-grip {
+      background: var(--purple-hover);
+    }
+
+    .view-tools {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(15, 18, 36, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+      padding: 4px 10px;
+    }
+
+    .view-tools[hidden] {
+      display: none;
+    }
+
+    .view-tools input[type="range"] {
+      width: 120px;
+      accent-color: var(--purple-hover);
+    }
+
+    .view-tools input[type="range"]:focus-visible {
+      outline: 2px solid var(--purple-hover);
+      outline-offset: 2px;
+    }
+
+    .view-tools-value {
+      min-width: 3.2em;
+      font-size: 0.85rem;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-main);
     }
 
     .viewport-single[data-mode="slider"] .split-divider {
@@ -1812,6 +1886,12 @@
                   <button type="button" class="segmented-btn" data-mode="difference" aria-pressed="false">Difference</button>
                 </div>
               </div>
+              <div id="slider-tools" class="view-tools" role="group" aria-label="Slider" hidden>
+                <label for="split-range" class="comparison-toolbar-label">Reveal</label>
+                <input id="split-range" type="range" min="0" max="100" step="1" value="50" aria-label="Original image reveal" aria-valuetext="50% original" />
+                <output id="split-value" for="split-range" class="view-tools-value">50%</output>
+                <button id="split-center-btn" type="button" class="zoom-fit-btn" title="Move the divider to the middle">Center</button>
+              </div>
               <div class="zoom-toolbar" role="group" aria-label="Zoom">
                 <button id="zoom-out-btn" type="button" class="zoom-btn" title="Zoom out" aria-label="Zoom out">
                   <svg fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -1860,7 +1940,11 @@
                     <img id="img-single-compressed" alt="Compressed Photo" />
                   </div>
                 </div>
-                <div class="split-divider" aria-hidden="true"></div>
+                <div class="split-divider" data-no-pan aria-hidden="true">
+                  <div class="split-grip">
+                    <svg fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 7l-5 5 5 5M15 7l5 5-5 5"></path></svg>
+                  </div>
+                </div>
                 <div class="viewport-label">Original</div>
                 <div class="viewport-label at-right">Compressed</div>
                 <div id="comparison-mode-notice" class="mode-notice" hidden></div>
