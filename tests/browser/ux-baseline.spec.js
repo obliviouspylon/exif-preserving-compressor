@@ -41,9 +41,15 @@ async function openWizard(page, names) {
   await expect(page.locator('#upload-progress-container')).toBeHidden();
   await page.click('#start-wizard-btn');
   await expect(page.locator('#size-compressed')).toHaveText(/(Bytes|KB|MB) \(/, { timeout: 20_000 });
+  // Since V06 the score line and Accept Compressed change until scoring ends.
+  await waitForScore(page);
   // The hotkey drawer opens 50 ms after the wizard appears. Close it so it
   // does not cover the viewer, except in the test that records it.
   await expect(page.locator('#hotkeys-drawer')).toHaveClass(/open/);
+}
+
+async function waitForScore(page) {
+  await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 20_000 });
 }
 
 async function closeHotkeys(page) {
@@ -94,11 +100,11 @@ test('wizard, JPEG, filmstrip layout, wide width', async ({ page }) => {
   await expect(page).toHaveScreenshot('wizard-jpeg-filmstrip-wide.png', shot);
 });
 
-test('wizard, JPEG, slider mode with static divider', async ({ page }) => {
+test('wizard, JPEG, slider mode', async ({ page }) => {
   await openWizard(page, ['scene.jpg']);
   await closeHotkeys(page);
   await page.click('#comparison-mode-group [data-mode="slider"]');
-  await expect(page.locator('#comparison-mode-notice')).toBeVisible();
+  await expect(page.locator('#slider-tools')).toBeVisible();
   await expect(page).toHaveScreenshot('wizard-jpeg-slider.png', shot);
 });
 
@@ -106,15 +112,16 @@ test('wizard, PNG with transparency, slider mode', async ({ page }) => {
   await openWizard(page, ['alpha_scene.png']);
   await closeHotkeys(page);
   await page.click('#comparison-mode-group [data-mode="slider"]');
-  await expect(page.locator('#comparison-mode-notice')).toBeVisible();
+  await expect(page.locator('#slider-tools')).toBeVisible();
   await expect(page).toHaveScreenshot('wizard-png-alpha-slider.png', shot);
 });
 
-test('wizard, JPEG, difference mode placeholder', async ({ page }) => {
+test('wizard, JPEG, difference mode', async ({ page }) => {
   await openWizard(page, ['scene.jpg']);
   await closeHotkeys(page);
   await page.click('#comparison-mode-group [data-mode="difference"]');
-  await expect(page.locator('#comparison-mode-notice')).toBeVisible();
+  await expect(page.locator('#viewport-single')).toHaveAttribute('data-diff-key', /\d+:\d+/);
+  await expect(page.locator('#diff-legend')).toBeVisible();
   await expect(page).toHaveScreenshot('wizard-jpeg-difference.png', shot);
 });
 
@@ -137,6 +144,7 @@ test('summary view', async ({ page }) => {
   await page.click('#accept-compressed-btn');
   await expect(page.locator('#wizard-step-index')).toHaveText('Image 2 of 2');
   await expect(page.locator('#size-compressed')).toHaveText(/(Bytes|KB|MB) \(/, { timeout: 20_000 });
+  await waitForScore(page);
   await page.click('#accept-original-btn');
   await page.click('#complete-wizard-btn');
   await expect(page.locator('#view-summary')).toHaveClass(/active/);
