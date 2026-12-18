@@ -80,6 +80,7 @@ export function candidateKey(fileItem) {
 
 export function onAnalysisChange(fn) {
   listeners.add(fn);
+  return () => listeners.delete(fn);
 }
 
 function emit(fileItem) {
@@ -117,7 +118,7 @@ function applyResult(job, msg) {
       // Full pass once the quality has settled.
       clearTimeout(a.settleTimer);
       a.settleTimer = setTimeout(() => {
-        if (isCurrent(job) && job.fileItem === activeFile) submit({ ...job, kind: 'full' });
+        if (isCurrent(job) && (job.fileItem === activeFile || job.fileItem.awaitingScore)) submit({ ...job, kind: 'full' });
       }, SETTLE_MS);
     }
   } else if (msg.status === 'error') {
@@ -168,11 +169,13 @@ function submit(job) {
   // Latest only: drop queued work for older candidates and for other images.
   for (let i = queue.length - 1; i >= 0; i--) {
     const q = queue[i];
-    if (!isCurrent(q) || q.fileItem !== job.fileItem || (q.key === job.key && q.kind === job.kind)) queue.splice(i, 1);
+    const otherImage = q.fileItem !== job.fileItem && !q.fileItem.awaitingScore;
+    if (!isCurrent(q) || otherImage || (q.key === job.key && q.kind === job.kind)) queue.splice(i, 1);
   }
   // The image on screen comes first: stop another image's full pass. That
   // image keeps its preview score and resumes when shown again.
-  if (running && running.job.kind === 'full' && running.job.fileItem !== job.fileItem) restartWorker();
+  // A full pass that Accept All Optimal waits for is not stopped.
+  if (running && running.job.kind === 'full' && running.job.fileItem !== job.fileItem && !running.job.fileItem.awaitingScore) restartWorker();
   cancelStaleFullPass();
   queue.push(job);
   pump();
@@ -184,18 +187,26 @@ function cancelStaleFullPass() {
 
 // Called when a candidate is shown for the current image. Reuses a matching
 // result for the same candidate.
-export function analyzeCandidate(fileItem, blob) {
+export function analyzeCandidate(fileItem, blob, { background = false } = {}) {
   if (!worker) startWorker();
+  if (!background) setActiveFile(fileItem);
+  analyzeKey(fileItem, blob);
+}
+
+function setActiveFile(fileItem) {
   // Difference maps are one byte per pixel: keep only the one on screen.
   if (activeFile && activeFile !== fileItem && activeFile.analysis) activeFile.analysis.diff = null;
   activeFile = fileItem;
+}
+
+function analyzeKey(fileItem, blob) {
   const key = candidateKey(fileItem);
   if (fileItem.analysis && fileItem.analysis.key === key && !fileItem.analysis.stale) {
     const a = fileItem.analysis;
     // A full pass that was dropped while the user looked at another image
     // restarts from the preview result.
     // So does a difference map dropped when the image left the screen.
-    if (!a.diff && (a.status === 'scoring' || a.status === 'ready') && blob) {
+    if (!a.diff && fileItem === activeFile && (a.status === 'scoring' || a.status === 'ready') && blob) {
       submit({ fileItem, blob, key, kind: 'preview' });
     } else if (a.status === 'scoring' && blob) {
       submit({ fileItem, blob, key, kind: 'full' });
@@ -217,6 +228,36 @@ export function analyzeCandidate(fileItem, blob) {
   }
   emit(fileItem);
   submit({ fileItem, blob, key, kind: 'preview' });
+}
+
+const FINAL = ['ready', 'unavailable', 'error'];
+
+// Scores a candidate that is not on screen and resolves with its final
+// analysis: a full-resolution score, or the reason there is none. Accept All
+// Optimal uses it. Its passes are not stopped by work for the image on
+// screen, which waits behind them instead.
+export function waitForFinalResult(fileItem, blob) {
+  return new Promise(resolve => {
+    const key = candidateKey(fileItem);
+    const isFinal = () => {
+      const a = fileItem.analysis;
+      return !!a && a.key === key && !a.stale && FINAL.includes(a.status);
+    };
+    const finish = () => {
+      off();
+      fileItem.awaitingScore = false;
+      // Keep difference maps only for the image on screen.
+      if (fileItem !== activeFile && fileItem.analysis) fileItem.analysis.diff = null;
+      resolve(fileItem.analysis);
+    };
+    const off = onAnalysisChange(f => {
+      if (f === fileItem && isFinal()) finish();
+    });
+    fileItem.awaitingScore = true;
+    if (!worker) startWorker();
+    analyzeKey(fileItem, blob);
+    if (isFinal()) finish();
+  });
 }
 
 // The quality changed: the shown values belong to the previous candidate

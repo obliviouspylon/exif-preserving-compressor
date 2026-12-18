@@ -17,7 +17,7 @@ import { scrollActiveItemIntoView } from './layout.js';
 import { setOriginalSrc, setCandidateSrc, clearImages } from './comparison.js';
 import { showFile } from './viewport.js';
 import { isTooLarge, TOO_LARGE_MESSAGE } from './canvas-limit.js';
-import { analyzeCandidate, markStale, approvalState, onAnalysisChange } from './analysis.js';
+import { analyzeCandidate, markStale, approvalState, onAnalysisChange, waitForFinalResult } from './analysis.js';
 import { ssimDisplay } from './ssim.js';
 import { render as renderDifference } from './difference-view.js';
 import { renderStatsPanel } from './stats-panel.js';
@@ -532,14 +532,15 @@ async function acceptAllRemainingOptimal() {
   const pendingFiles = state.files.filter(f => f.decision === 'pending');
   if (pendingFiles.length === 0) return;
 
-  const confirmMessage = "This will automatically select the smaller (optimal) file size for all remaining photos.\n\nWarning: For JPEGs, this will apply lossy compression, which may result in a slight loss of visual detail. Do you want to proceed?";
+  const confirmMessage = "This will automatically select the smaller (optimal) file size for all remaining photos. Each compressed photo is scored at full resolution first, which can take a while for large photos.\n\nWarning: For JPEGs, this will apply lossy compression, which may result in a slight loss of visual detail. Do you want to proceed?";
   if (!confirm(confirmMessage)) return;
 
   showStatus("Processing all remaining files...", "processing");
   ui.isToastDismissed = false;
   try {
-    for (const fileItem of pendingFiles) {
+    for (const [i, fileItem] of pendingFiles.entries()) {
       if (state.currentView !== 'wizard') break;
+      showStatus(`Compressing and scoring ${i + 1} of ${pendingFiles.length}: ${fileItem.name}`, "processing");
 
       let compressedBlob = null;
       try {
@@ -549,8 +550,12 @@ async function acceptAllRemainingOptimal() {
         if (err.message !== TOO_LARGE_MESSAGE) throw err;
       }
       if (compressedBlob && compressedBlob.size < fileItem.size) {
+        // Like a manual approval, wait for the full-resolution score (owner
+        // decision 2026-12-18). The choice stays by size; the score is
+        // recorded as the decision's evidence.
+        await Promise.all([waitForFinalResult(fileItem, compressedBlob), ensureDigest(compressedBlob)]);
+        if (fileItem.decision !== 'pending' || fileItem.compressedBlob !== compressedBlob) continue;
         fileItem.decision = 'accepted_compressed';
-        await ensureDigest(compressedBlob);
       } else {
         fileItem.decision = 'accepted_original';
         fileItem.compressedBlob = null;
@@ -561,8 +566,6 @@ async function acceptAllRemainingOptimal() {
         }
       }
       fileItem.userSelected = true;
-      // A bulk decision has no full score unless the image was reviewed;
-      // the report counts it as unscored.
       fileItem.evidence = decisionEvidence(fileItem);
     }
 

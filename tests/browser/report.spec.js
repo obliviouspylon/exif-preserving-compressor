@@ -102,3 +102,31 @@ test('Summary: similarity per image, score totals and a CSV report @compress', a
   expect(second[col('decision')]).toBe('accepted_original');
   expect(Number(second[col('finalBytes')])).toBe(Number(second[col('originalBytes')]));
 });
+
+test('Accept All Optimal waits for full-resolution scores @compress', async ({ page }) => {
+  const orient6 = fixturePath('phase0', 'jpeg_orient6_xmp_attr.jpg');
+  await addFilesInOrder(page, [scene, orient6]);
+  await page.click('#start-wizard-btn');
+  await expect(page.locator('#hotkeys-drawer')).toHaveClass(/open/);
+  await page.click('#wizard-file-name');
+  page.on('dialog', d => d.accept());
+  await page.click('#accept-all-optimal-btn');
+  await expect(page.locator('#complete-wizard-btn')).toBeVisible({ timeout: 30_000 });
+  await page.click('#complete-wizard-btn');
+  await expect(page.locator('#view-summary')).toHaveClass(/active/);
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#download-report-btn'),
+  ]);
+  const csv = await (await download.createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8'));
+  const [header, ...lines] = csv.trim().split('\r\n').map(l => l.split(','));
+  const col = name => header.indexOf(name);
+  const compressed = lines.filter(l => l[col('decision')] === 'accepted_compressed');
+  expect(compressed.length).toBeGreaterThan(0);
+  for (const l of compressed) {
+    expect(l[col('scope')]).toBe('full');
+    expect(l[col('scoreStatus')]).toBe('ready');
+    expect(l[col('candidateSha256')]).toMatch(/^[0-9a-f]{64}$/);
+  }
+});
