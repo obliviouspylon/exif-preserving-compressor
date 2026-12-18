@@ -3,7 +3,7 @@
 // ---------------------------------
 import { state, ui } from './state.js';
 import {
-  wizardStepIndex, wizardFileName, imgOriginal, imgCompressed, sizeOriginal, sizeCompressed,
+  wizardStepIndex, wizardFileName, sizeOriginal, sizeCompressed,
   qualitySlider, qualityValBadge, qualityGroup, pngInfoGroup, allowAbove85,
   acceptOriginalBtn, acceptCompressedBtn, acceptOriginalBadge, acceptCompressedBadge,
   acceptAllOptimalBtn, completeWizardBtn, nextBtn, prevBtn
@@ -14,6 +14,8 @@ import { showStatus, hideStatus } from './status.js';
 import { switchView } from './views.js';
 import { renderFilmstrip } from './filmstrip.js';
 import { scrollActiveItemIntoView } from './layout.js';
+import { setOriginalSrc, setCandidateSrc, clearImages } from './comparison.js';
+import { showFile } from './viewport.js';
 
 // Compress single file in worker (with promise caching to prevent duplicate tasks)
 export function getOrCompressItem(fileItem) {
@@ -91,9 +93,7 @@ export async function renderWizardItem() {
   if (state.files.length === 0) return;
 
   // Unload active preview images immediately to release GPU memory and prevent visual flash
-  const spacerGif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-  imgOriginal.src = spacerGif;
-  imgCompressed.src = spacerGif;
+  clearImages();
 
   // GC: Clean up unused Object URLs and compressed blobs
   state.files.forEach((fileItem, idx) => {
@@ -157,7 +157,9 @@ export async function renderWizardItem() {
   }
 
   // Render Left Panel (Original)
-  imgOriginal.src = fileItem.originalUrl;
+  // A different file starts fitted; the same file keeps its zoom and pan.
+  showFile(fileItem);
+  setOriginalSrc(fileItem.originalUrl);
 
   // Configure next/prev buttons immediately so navigation is never blocked
   const hasPending = state.files.some(f => f.decision === 'pending');
@@ -179,7 +181,7 @@ export async function renderWizardItem() {
     fileItem.compressedUrl = URL.createObjectURL(compressedBlob);
 
     // Render Right Panel (Compressed)
-    imgCompressed.src = fileItem.compressedUrl;
+    setCandidateSrc(fileItem.compressedUrl);
 
     // Sizing badges
     const ratio = ((fileItem.size - compressedBlob.size) / fileItem.size) * 100;
@@ -397,7 +399,7 @@ async function triggerCompression(fileItem) {
     fileItem.compressedUrl = URL.createObjectURL(compressedBlob);
 
     // Render Right Panel (Compressed)
-    imgCompressed.src = fileItem.compressedUrl;
+    setCandidateSrc(fileItem.compressedUrl);
 
     // Sizing badges
     const ratio = ((fileItem.size - compressedBlob.size) / fileItem.size) * 100;

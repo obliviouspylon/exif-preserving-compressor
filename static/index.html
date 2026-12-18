@@ -521,42 +521,193 @@
       height: 20px;
     }
 
-    /* Panning Image Wrapper */
+    /* Image layers. viewport.js sets each wrapper's transform from the shared
+       viewport state, so one transform maps image pixels to screen pixels. */
     .image-wrapper {
       position: absolute;
-      width: 100%;
-      height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transform-origin: center center;
+      left: 0;
+      top: 0;
+      transform-origin: 0 0;
       pointer-events: none;
+      visibility: hidden;
       /* Pointer interactions managed by comparison container */
     }
 
     .image-wrapper img {
-      max-width: 90%;
-      max-height: 90%;
-      object-fit: contain;
+      display: block;
+      max-width: none;
       user-select: none;
       -webkit-user-drag: none;
     }
 
-    /* Floating Zoom Controls */
-    .zoom-toolbar {
-      position: absolute;
-      top: 16px;
-      right: 16px;
-      background: rgba(15, 18, 36, 0.85);
-      backdrop-filter: blur(12px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 12px;
-      padding: 8px 12px;
+    /* Comparison toolbar: mode selector and shared zoom */
+    .comparison-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .comparison-mode {
       display: flex;
       align-items: center;
-      gap: 12px;
-      z-index: 20;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .comparison-toolbar-label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: rgba(15, 18, 36, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .segmented-btn {
+      background: transparent;
+      border: 0;
+      color: var(--text-muted);
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      min-height: 32px;
+    }
+
+    .segmented-btn:hover {
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .segmented-btn.active {
+      color: var(--text-main);
+      background: rgba(139, 92, 246, 0.35);
+    }
+
+    .segmented-btn:focus-visible,
+    .zoom-btn:focus-visible,
+    .zoom-val:focus-visible,
+    .zoom-fit-btn:focus-visible {
+      outline: 2px solid var(--purple-hover);
+      outline-offset: 2px;
+    }
+
+    /* Single viewport for Slider and Difference */
+    .split-comparison.mode-side .viewport-single,
+    .split-comparison.mode-single #viewport-left,
+    .split-comparison.mode-single #viewport-right {
+      display: none;
+    }
+
+    .viewport-single .layer {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+
+    /* The candidate layer carries its own checkerboard, so transparent
+       candidate pixels never show the original underneath (spec 1.3). */
+    .viewport-single .layer-candidate {
+      background: inherit;
+    }
+
+    .viewport-single[data-mode="slider"] .layer-candidate {
+      clip-path: inset(0 0 0 50%);
+    }
+
+    .split-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      margin-left: -1px;
+      background: rgba(255, 255, 255, 0.85);
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+      pointer-events: none;
+      z-index: 5;
+      display: none;
+    }
+
+    .viewport-single[data-mode="slider"] .split-divider {
+      display: block;
+    }
+
+    .viewport-single[data-mode="difference"] .layer-original,
+    .viewport-single[data-mode="difference"] .viewport-label:not(.at-right) {
+      display: none;
+    }
+
+    .viewport-label.at-right {
+      left: auto;
+      right: 16px;
+    }
+
+    .size-badge.at-left {
+      right: auto;
+      left: 16px;
+    }
+
+    .mode-notice {
+      position: absolute;
+      left: 50%;
+      top: 16px;
+      transform: translateX(-50%);
+      max-width: min(420px, calc(100% - 280px));
+      background: rgba(15, 18, 36, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      line-height: 1.35;
+      color: var(--text-muted);
+      text-align: center;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .mode-notice[hidden] {
+      display: none;
+    }
+
+    /* Zoom controls, in the comparison toolbar */
+    .zoom-toolbar {
+      background: rgba(15, 18, 36, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+      padding: 4px 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .zoom-fit-btn {
+      background: rgba(255, 255, 255, 0.05);
+      border: 0;
+      color: var(--text-main);
+      font: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .zoom-fit-btn:hover {
+      background: rgba(255, 255, 255, 0.15);
     }
 
     .zoom-btn {
@@ -588,11 +739,21 @@
     }
 
     .zoom-val {
+      background: transparent;
+      border: 0;
+      font: inherit;
       font-size: 0.85rem;
       font-weight: 700;
-      width: 48px;
+      width: 56px;
       text-align: center;
       color: var(--text-main);
+      cursor: pointer;
+      border-radius: 6px;
+      padding: 4px 0;
+    }
+
+    .zoom-val:hover {
+      background: rgba(255, 255, 255, 0.08);
     }
 
     /* Settings & Actions Grid */
@@ -1114,6 +1275,16 @@
         height: 750px;
       }
 
+      .split-comparison.mode-single {
+        height: 420px;
+      }
+
+      .mode-notice {
+        max-width: calc(100% - 32px);
+        top: auto;
+        bottom: 60px;
+      }
+
       .wizard-controls-grid {
         grid-template-columns: 1fr;
       }
@@ -1438,8 +1609,23 @@
     }
 
     @media (max-width: 600px) {
-      .toast-notification {
+      /* At the top right the button covered the Next button. */
+      .hotkeys-toggle-btn {
+        top: auto;
         bottom: 16px;
+        right: 16px;
+      }
+
+      .hotkeys-drawer {
+        top: auto;
+        bottom: 70px;
+        right: 16px;
+        max-width: calc(100vw - 32px);
+      }
+
+      /* Sits above the hotkeys button so the button never covers its close button. */
+      .toast-notification {
+        bottom: 70px;
         left: 16px;
         right: 16px;
         max-width: none;
@@ -1575,29 +1761,34 @@
           <!-- Right Content Area -->
           <div class="wizard-content-area">
 
-            <!-- Split Screen viewports -->
-            <div class="split-comparison" id="comparison-container" style="cursor: grab;">
-              <!-- Floating zoom bar -->
-              <div class="zoom-toolbar" onclick="event.stopPropagation()">
-                <button id="zoom-out-btn" class="zoom-btn" title="Zoom Out">
+            <!-- Comparison toolbar: mode selector and shared zoom -->
+            <div class="comparison-toolbar">
+              <div class="comparison-mode" role="group" aria-labelledby="comparison-mode-label">
+                <span id="comparison-mode-label" class="comparison-toolbar-label">Comparison</span>
+                <div id="comparison-mode-group" class="segmented">
+                  <button type="button" class="segmented-btn" data-mode="side" aria-pressed="true">Side by side</button>
+                  <button type="button" class="segmented-btn" data-mode="slider" aria-pressed="false">Slider</button>
+                  <button type="button" class="segmented-btn" data-mode="difference" aria-pressed="false">Difference</button>
+                </div>
+              </div>
+              <div class="zoom-toolbar" role="group" aria-label="Zoom">
+                <button id="zoom-out-btn" type="button" class="zoom-btn" title="Zoom out" aria-label="Zoom out">
                   <svg fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"></path>
                   </svg>
                 </button>
-                <span id="zoom-val" class="zoom-val">100%</span>
-                <button id="zoom-in-btn" class="zoom-btn" title="Zoom In">
+                <button id="zoom-val" type="button" class="zoom-val" title="Show at 100%: one image pixel per screen pixel" aria-label="Zoom level. Activate to show at 100%">100%</button>
+                <button id="zoom-in-btn" type="button" class="zoom-btn" title="Zoom in" aria-label="Zoom in">
                   <svg fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
                   </svg>
                 </button>
-                <button id="zoom-reset-btn" class="zoom-btn" title="Reset Zoom/Pan" style="margin-left:4px;">
-                  <svg fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 7.89M9 11l3-3 3 3m-3-3v12"></path>
-                  </svg>
-                </button>
+                <button id="zoom-fit-btn" type="button" class="zoom-fit-btn" title="Fit the whole image">Fit</button>
               </div>
+            </div>
 
+            <!-- Comparison viewports -->
+            <div class="split-comparison mode-side" id="comparison-container" style="cursor: grab;">
               <!-- Original Left -->
               <div class="viewport" id="viewport-left">
                 <div class="image-wrapper" id="wrapper-left">
@@ -1614,6 +1805,24 @@
                 </div>
                 <div class="viewport-label">Compressed</div>
                 <div id="size-compressed" class="size-badge">Calculating...</div>
+              </div>
+
+              <!-- Single viewport for Slider and Difference -->
+              <div class="viewport viewport-single" id="viewport-single">
+                <div class="layer layer-original">
+                  <div class="image-wrapper">
+                    <img id="img-single-original" alt="Original Photo" />
+                  </div>
+                </div>
+                <div class="layer layer-candidate">
+                  <div class="image-wrapper">
+                    <img id="img-single-compressed" alt="Compressed Photo" />
+                  </div>
+                </div>
+                <div class="split-divider" aria-hidden="true"></div>
+                <div class="viewport-label">Original</div>
+                <div class="viewport-label at-right">Compressed</div>
+                <div id="comparison-mode-notice" class="mode-notice" hidden></div>
               </div>
             </div>
 

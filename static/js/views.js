@@ -2,8 +2,9 @@
 // CORE VIEW CONTROLLER
 // ---------------------------------
 import { state } from './state.js';
-import { views, imgOriginal, imgCompressed, completionToast } from './dom.js';
-import { resetZoom } from './zoom.js';
+import { views, completionToast } from './dom.js';
+import { resetZoom } from './viewport.js';
+import { clearImages } from './comparison.js';
 import { renderWizardItem } from './wizard.js';
 import { renderFilmstrip } from './filmstrip.js';
 import { renderSummary } from './summary.js';
@@ -20,9 +21,7 @@ export function switchView(viewName) {
 
   // Clear preview src to free memory on view exit
   if (viewName !== 'wizard') {
-    const spacerGif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    imgOriginal.src = spacerGif;
-    imgCompressed.src = spacerGif;
+    clearImages();
     if (completionToast) {
       completionToast.classList.remove('show');
     }

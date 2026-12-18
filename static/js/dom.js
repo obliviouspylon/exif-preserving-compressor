@@ -37,8 +37,6 @@ export const acceptAllOptimalBtn = document.getElementById('accept-all-optimal-b
 export const completeWizardBtn = document.getElementById('complete-wizard-btn');
 
 export const comparisonContainer = document.getElementById('comparison-container');
-export const wrapperLeft = document.getElementById('wrapper-left');
-export const wrapperRight = document.getElementById('wrapper-right');
 export const zoomValLabel = document.getElementById('zoom-val');
 export const filmstripPending = document.getElementById('filmstrip-pending');
 export const filmstripAccepted = document.getElementById('filmstrip-accepted');

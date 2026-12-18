@@ -3,7 +3,8 @@
 import './worker-client.js';
 import './upload.js';
 import './wizard.js';
-import './zoom.js';
+import './viewport.js';
+import './comparison.js';
 import './filmstrip.js';
 import './summary.js';
 import './layout.js';

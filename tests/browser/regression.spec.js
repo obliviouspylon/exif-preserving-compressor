@@ -4,6 +4,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readZip } from '../helpers/zip.js';
+import { skipCompressTestsWithoutWorkerCanvas, waitForQueueReady } from '../helpers/browser.js';
 import { exifOrientation, xmpOrientation, exifIfd0, jpegSize, hasIccProfile, pngChunks } from '../helpers/image-meta.js';
 
 // Print page errors so a failing run shows the cause in the test log.
@@ -12,19 +13,8 @@ test.beforeEach(async ({ page }) => {
   page.on("console", msg => { if (msg.type() === "error") console.log("[console.error]", msg.text()); });
 });
 
-// The compressor draws in OffscreenCanvas inside its worker. Playwright's
-// Windows WebKit build has no OffscreenCanvas in workers, although Safari 16.4
-// and later has it. Tests tagged @compress skip there; Safari is tested by
-// hand in V08.
 test.beforeEach(async ({ page }, testInfo) => {
-  if (!testInfo.tags.includes('@compress')) return;
-  await page.goto('/');
-  const hasWorkerCanvas = await page.evaluate(() => new Promise(resolve => {
-    const src = 'postMessage(typeof OffscreenCanvas !== "undefined")';
-    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    w.onmessage = e => { resolve(e.data); w.terminate(); };
-  }));
-  test.skip(!hasWorkerCanvas, 'No OffscreenCanvas in workers in this browser build');
+  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
 });
 
 const fixturePath = name => fileURLToPath(new URL(`../fixtures/phase0/${name}`, import.meta.url));
@@ -32,12 +22,6 @@ const fixturePath = name => fileURLToPath(new URL(`../fixtures/phase0/${name}`, 
 async function upload(page, names) {
   await page.goto('/');
   await page.setInputFiles('#files-input', names.map(fixturePath));
-}
-
-// The upload progress bar hides 500 ms after the queue appears, which moves
-// the Start button up. Clicking before that can miss the button.
-async function waitForQueueReady(page) {
-  await expect(page.locator('#upload-progress-container')).toBeHidden();
 }
 
 async function openWizard(page, count) {

@@ -77,7 +77,9 @@ test('wizard, JPEG, zoomed in three steps', async ({ page }) => {
   await openWizard(page, ['scene.jpg']);
   await closeHotkeys(page);
   for (let i = 0; i < 3; i++) await page.click('#zoom-in-btn');
-  await expect(page.locator('#zoom-val')).toHaveText('195%');
+  // Three steps of 1.25 from the fitted size. Since V02 the label shows
+  // native pixels, so the test reads the relative zoom instead.
+  await expect(page.locator('#comparison-container')).toHaveAttribute('data-rel', '1.953125');
   await expect(page).toHaveScreenshot('wizard-jpeg-zoom-195.png', shot);
 });
 
@@ -90,6 +92,30 @@ test('wizard, JPEG, filmstrip layout, wide width', async ({ page }) => {
   // The width change animates for 0.35 s.
   await page.waitForTimeout(400);
   await expect(page).toHaveScreenshot('wizard-jpeg-filmstrip-wide.png', shot);
+});
+
+test('wizard, JPEG, slider mode with static divider', async ({ page }) => {
+  await openWizard(page, ['scene.jpg']);
+  await closeHotkeys(page);
+  await page.click('#comparison-mode-group [data-mode="slider"]');
+  await expect(page.locator('#comparison-mode-notice')).toBeVisible();
+  await expect(page).toHaveScreenshot('wizard-jpeg-slider.png', shot);
+});
+
+test('wizard, PNG with transparency, slider mode', async ({ page }) => {
+  await openWizard(page, ['alpha_scene.png']);
+  await closeHotkeys(page);
+  await page.click('#comparison-mode-group [data-mode="slider"]');
+  await expect(page.locator('#comparison-mode-notice')).toBeVisible();
+  await expect(page).toHaveScreenshot('wizard-png-alpha-slider.png', shot);
+});
+
+test('wizard, JPEG, difference mode placeholder', async ({ page }) => {
+  await openWizard(page, ['scene.jpg']);
+  await closeHotkeys(page);
+  await page.click('#comparison-mode-group [data-mode="difference"]');
+  await expect(page.locator('#comparison-mode-notice')).toBeVisible();
+  await expect(page).toHaveScreenshot('wizard-jpeg-difference.png', shot);
 });
 
 test('wizard, PNG with transparency', async ({ page }) => {
