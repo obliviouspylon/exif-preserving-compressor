@@ -1,0 +1,17 @@
+{
+  "generator": "ssimulacra2 crate 0.5.1, default features",
+  "pairs": {
+    "exactly_8x8": { "score": 96.3281918785 },
+    "gradient_banding_16": { "score": 7.9009923495 },
+    "gradient_banding_4": { "score": 91.0003467100 },
+    "gradient_blocks_8x8": { "score": 74.6271872737 },
+    "identical": { "score": 100.0000000000 },
+    "odd_size_37x23": { "score": 94.5866232222 },
+    "scene_box_blur_3x3": { "score": 85.0053444472 },
+    "scene_equal_luma_colour_shift": { "score": 71.4837426429 },
+    "scene_inverted": { "score": -680.8299607285 },
+    "scene_noise_5": { "score": 70.5028477103 },
+    "scene_one_pixel": { "score": 95.6492246821 },
+    "too_small_7x12": { "error": "Images must be at least 8x8 pixels" }
+  }
+}

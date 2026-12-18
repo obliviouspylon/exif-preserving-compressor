@@ -18,7 +18,7 @@ import { setOriginalSrc, setCandidateSrc, clearImages } from './comparison.js';
 import { showFile } from './viewport.js';
 import { isTooLarge, TOO_LARGE_MESSAGE } from './canvas-limit.js';
 import { analyzeCandidate, markStale, approvalState, onAnalysisChange, waitForFinalResult } from './analysis.js';
-import { ssimDisplay } from './ssim.js';
+import { ssimulacra2Display, ssimulacra2Band } from './ssimulacra2.js';
 import { render as renderDifference } from './difference-view.js';
 import { renderStatsPanel } from './stats-panel.js';
 import { ensureDigest, decisionEvidence } from './report.js';
@@ -660,28 +660,30 @@ function reflectAnalysis(fileItem) {
   let score = '';
   let scope = '';
   if (!a || a.status === 'pending') {
-    score = 'Structural similarity: calculating…';
+    score = 'Similarity score: calculating…';
   } else if (a.stale) {
-    score = 'Structural similarity: updating for the new quality…';
+    score = 'Similarity score: updating for the new quality…';
   } else if (a.status === 'unavailable') {
     score = `No similarity score: ${escapeHtml(a.reason)}`;
   } else if (a.status === 'error') {
     score = `Similarity score failed: ${escapeHtml(a.reason)}`;
   } else {
-    const ssim = a.full || a.preview;
+    const sc = a.full || a.preview;
+    const s2 = sc.ssimulacra2;
     const identical = !!(a.stats && a.stats.identical);
-    const shown = ssimDisplay(ssim.ssimRaw, identical);
+    const shown = ssimulacra2Display(s2.score, identical);
     if (shown === null) {
-      score = `No similarity score: ${escapeHtml(ssim.unavailable || 'not available')}`;
+      score = `No similarity score: ${escapeHtml(s2.unavailable || 'not available')}`;
     } else {
-      score = `Structural similarity <strong>${shown}/100</strong> (SSIM ${ssim.ssimRaw.toFixed(4)})`;
+      const ssim = sc.ssim && sc.ssim.ssimRaw !== null ? ` · SSIM ${sc.ssim.ssimRaw.toFixed(4)}` : '';
+      score = `SSIMULACRA 2 <strong>${shown}/100</strong> ${ssimulacra2Band(s2.score)}<span class="analysis-secondary">${ssim}</span>`;
     }
     if (a.warnings && a.warnings.length) {
       score += ` <span class="analysis-warning" title="${escapeHtml(a.warnings.join(' '))}">Warning: see Advanced statistics</span>`;
     }
     scope = a.full
       ? 'Full resolution'
-      : `Preview estimate · ${Math.max(ssim.measuredWidth, ssim.measuredHeight)} px · full resolution running`;
+      : `Preview estimate · ${Math.max(sc.measuredWidth, sc.measuredHeight)} px · full resolution running`;
   }
   scoreEl.innerHTML = score;
   scopeEl.textContent = scope;

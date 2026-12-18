@@ -8,9 +8,11 @@
 // (spec 1.0 item 2).
 //
 // Each candidate is scored in two passes (spec 1.7.1):
-// 1. preview: SSIM on a downsample to PREVIEW_EDGE px, statistics on the full
+// 1. preview: scores on a downsample to PREVIEW_EDGE px, statistics on the full
 //    pixels. Runs as soon as the candidate appears.
-// 2. full: SSIM on the full pixels, after SETTLE_MS with no newer candidate.
+// 2. full: scores on the full pixels, after SETTLE_MS with no newer candidate.
+//    The scores are SSIMULACRA 2 (primary) and SSIM: preview and full are
+//    { scope, measuredWidth, measuredHeight, ssimulacra2, ssim }.
 //    Images no larger than PREVIEW_EDGE get the full score in pass 1.
 //
 // fileItem.analysis = {
@@ -105,15 +107,15 @@ function applyResult(job, msg) {
     a.reason = null;
     if (msg.stats) a.stats = msg.stats;
     if (msg.diff) a.diff = { data: msg.diff, width: msg.width, height: msg.height };
-    if (msg.ssim.scope === 'full') {
-      a.full = msg.ssim;
+    if (msg.score.scope === 'full') {
+      a.full = msg.score;
       a.status = 'ready';
     } else if (a.full) {
       // A preview pass that ran again only to rebuild the difference map
       // keeps the full score it already has.
-      a.preview = msg.ssim;
+      a.preview = msg.score;
     } else {
-      a.preview = msg.ssim;
+      a.preview = msg.score;
       a.status = 'scoring';
       // Full pass once the quality has settled.
       clearTimeout(a.settleTimer);

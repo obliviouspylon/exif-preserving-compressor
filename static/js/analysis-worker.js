@@ -14,10 +14,11 @@
 // Message in:
 //   { type: 'analyze', id, originalKey, candidateKey, original, candidate,
 //     area, areaLimit, scope: 'preview' | 'full', previewEdge, stats }
-//   scope 'preview' scores SSIM on an area downsample to previewEdge px and
+//   scope 'preview' scores SSIMULACRA 2 and SSIM on an area downsample to
+//   previewEdge px and
 //   computes the statistics on the full arrays. If no downsample is needed,
 //   the preview pass is already the full score and reports scope 'full'.
-//   scope 'full' scores SSIM on the full arrays.
+//   scope 'full' scores both on the full arrays.
 //   diff: true adds the raw difference map D (one byte per pixel, full
 //   resolution), transferred to the caller.
 // Messages out:
@@ -26,6 +27,7 @@
 //     status: 'ready' | 'unsupported' | 'too-large' | 'not-comparable' | 'error'
 import { checkAlignment, pixelStats, downsampleArea, hasTransparency } from './metrics.js';
 import { ssimLuma, SSIM_ALGORITHM } from './ssim.js';
+import { ssimulacra2, SSIMULACRA2_ALGORITHM } from './ssimulacra2.js';
 import { differenceMap } from './difference.js';
 
 const canDecode = typeof OffscreenCanvas !== 'undefined' && typeof createImageBitmap === 'function';
@@ -168,14 +170,17 @@ async function analyze(msg) {
     B = downsampleArea(b.data, b.width, b.height, msg.previewEdge);
     if (A.factor === 1) result.scope = 'full';
   }
-  result.ssim = {
-    algorithm: SSIM_ALGORITHM,
+  // SSIMULACRA 2 is the primary score; SSIM is kept as a secondary value.
+  result.score = {
     scope: result.scope,
     measuredWidth: A.width,
     measuredHeight: A.height,
-    ...ssimLuma(A.data, B.data, A.width, A.height, alpha),
+    ssimulacra2: { algorithm: SSIMULACRA2_ALGORITHM, ...ssimulacra2(A.data, B.data, A.width, A.height, alpha) },
   };
-  timings.ssim = performance.now() - t2;
+  timings.ssimulacra2 = performance.now() - t2;
+  const t2b = performance.now();
+  result.score.ssim = { algorithm: SSIM_ALGORITHM, ...ssimLuma(A.data, B.data, A.width, A.height, alpha) };
+  timings.ssim = performance.now() - t2b;
 
   if (msg.diff) {
     const t3 = performance.now();

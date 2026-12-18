@@ -4,10 +4,11 @@
 //   node scripts/local-env.mjs <command> [args...]
 //
 // Playwright browsers go to node_modules/playwright-core/.local-browsers
-// (PLAYWRIGHT_BROWSERS_PATH=0). npm, pip and temporary files go to .cache/.
+// (PLAYWRIGHT_BROWSERS_PATH=0). npm, pip, the Rust toolchain (used only to
+// compute SSIMULACRA 2 reference values) and temporary files go to .cache/.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,8 +16,14 @@ const cache = join(root, '.cache');
 const tmp = join(cache, 'tmp');
 mkdirSync(tmp, { recursive: true });
 
+const cargoHome = join(cache, 'rust', 'cargo');
+const pathKey = Object.keys(process.env).find(k => k.toUpperCase() === 'PATH') || 'PATH';
+
 const env = {
   ...process.env,
+  [pathKey]: join(cargoHome, 'bin') + delimiter + (process.env[pathKey] || ''),
+  RUSTUP_HOME: join(cache, 'rust', 'rustup'),
+  CARGO_HOME: cargoHome,
   PLAYWRIGHT_BROWSERS_PATH: '0',
   PLAYWRIGHT_SKIP_BROWSER_GC: '1',
   npm_config_cache: join(cache, 'npm'),

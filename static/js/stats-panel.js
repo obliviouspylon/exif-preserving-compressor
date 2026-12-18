@@ -45,16 +45,30 @@ function rows(fileItem) {
     out.push(['Status', why]);
   } else {
     const s = a.stats;
-    const ssim = a.full || a.preview;
-    if (ssim && ssim.ssimRaw !== null) {
-      out.push(['SSIM, raw', `${ssim.ssimRaw.toFixed(6)} (${ssim.algorithm})`]);
-      out.push(['Scope', `${a.full ? 'Full resolution' : 'Preview estimate'}, ${ssim.measuredWidth} × ${ssim.measuredHeight} px`]);
-      if (ssim.ssimBlack !== null) {
-        out.push(['SSIM over black / white', `${ssim.ssimBlack.toFixed(6)} / ${ssim.ssimWhite.toFixed(6)}, lower one used`]);
+    const sc = a.full || a.preview;
+    if (sc) {
+      const s2 = sc.ssimulacra2;
+      out.push(['Scope', `${a.full ? 'Full resolution' : 'Preview estimate'}, ${sc.measuredWidth} × ${sc.measuredHeight} px`]);
+      if (s2.score !== null) {
+        out.push(['SSIMULACRA 2', `${s2.score.toFixed(4)} (${s2.algorithm})`]);
+        if (s2.scoreBlack !== null) {
+          out.push(['SSIMULACRA 2 over black / white', `${s2.scoreBlack.toFixed(4)} / ${s2.scoreWhite.toFixed(4)}, lower one used`]);
+        }
+        if (a.full && a.preview && a.preview.ssimulacra2.score !== null) {
+          out.push(['SSIMULACRA 2 preview estimate', a.preview.ssimulacra2.score.toFixed(4)]);
+        }
+      } else {
+        out.push(['SSIMULACRA 2', s2.unavailable || 'Not available']);
       }
-      if (a.full && a.preview) out.push(['Preview estimate', a.preview.ssimRaw.toFixed(6)]);
-    } else if (ssim) {
-      out.push(['SSIM', ssim.unavailable || 'Not available']);
+      const ssim = sc.ssim;
+      if (ssim.ssimRaw !== null) {
+        out.push(['SSIM, raw', `${ssim.ssimRaw.toFixed(6)} (${ssim.algorithm})`]);
+        if (ssim.ssimBlack !== null) {
+          out.push(['SSIM over black / white', `${ssim.ssimBlack.toFixed(6)} / ${ssim.ssimWhite.toFixed(6)}, lower one used`]);
+        }
+      } else {
+        out.push(['SSIM', ssim.unavailable || 'Not available']);
+      }
     }
     out.push(['Exact decoded pixels', `${num(s.exactPixelPct, 3)}%${s.hasAlpha ? ' (alpha 0 in both counts as equal)' : ''}`]);
     out.push(['Mean RGB error', `${num(s.meanAbsError, 4)} of 255`]);
@@ -71,8 +85,10 @@ function rows(fileItem) {
     const ms = (o, k) => (o && o[k] !== undefined ? `${Math.round(o[k])} ms` : null);
     const timing = [
       ['decode', ms(t.preview, 'decode')], ['statistics', ms(t.preview, 'stats')],
-      ['preview SSIM', a.full && t.preview && a.preview ? ms(t.preview, 'ssim') : null],
-      ['map', ms(t.preview, 'diff')], ['full SSIM', ms(t.full, 'ssim') || (a.full ? ms(t.preview, 'ssim') : null)],
+      ['preview SSIMULACRA 2', a.full && t.preview && a.preview ? ms(t.preview, 'ssimulacra2') : null],
+      ['map', ms(t.preview, 'diff')],
+      ['full SSIMULACRA 2', ms(t.full, 'ssimulacra2') || (a.full ? ms(t.preview, 'ssimulacra2') : null)],
+      ['full SSIM', ms(t.full, 'ssim') || (a.full ? ms(t.preview, 'ssim') : null)],
     ].filter(([, v]) => v).map(([k, v]) => `${k} ${v}`);
     if (timing.length) out.push(['Timing', timing.join(' · ')]);
     for (const w of a.warnings || []) out.push(['Warning', w]);

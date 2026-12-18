@@ -7,7 +7,7 @@
 // its final, metadata-bearing bytes. When the user decides, the evidence
 // for that decision is frozen on the file: which candidate, its bytes and
 // the score it had. The batch report is built from that evidence.
-import { ssimDisplay } from './ssim.js';
+import { ssimulacra2Display } from './ssimulacra2.js';
 
 export async function sha256Hex(blob) {
   if (!globalThis.crypto || !crypto.subtle) return null; // insecure context
@@ -34,7 +34,7 @@ export function currentAnalysis(fileItem) {
 export function decisionEvidence(fileItem) {
   const blob = fileItem.compressedBlob;
   const a = currentAnalysis(fileItem);
-  const ssim = a ? (a.full || a.preview) : null;
+  const sc = a ? (a.full || a.preview) : null;
   const identical = !!(a && a.stats && a.stats.identical);
   let scoreStatus = 'none';
   if (fileItem.analysis && !a) scoreStatus = 'stale';
@@ -46,10 +46,11 @@ export function decisionEvidence(fileItem) {
     candidateBytes: blob ? blob.size : null,
     scoreStatus,
     scoreReason: a ? a.reason : null,
-    algorithm: ssim ? ssim.algorithm : null,
-    scope: ssim ? ssim.scope : null,
-    ssimRaw: ssim ? ssim.ssimRaw : null,
-    ssimDisplay: ssim ? ssimDisplay(ssim.ssimRaw, identical) : null,
+    algorithm: sc ? sc.ssimulacra2.algorithm : null,
+    scope: sc ? sc.scope : null,
+    ssimulacra2: sc ? sc.ssimulacra2.score : null,
+    ssimulacra2Display: sc ? ssimulacra2Display(sc.ssimulacra2.score, identical) : null,
+    ssimRaw: sc ? sc.ssim.ssimRaw : null,
     exactPixelPct: a && a.stats ? a.stats.exactPixelPct : null,
     meanAbsError: a && a.stats ? a.stats.meanAbsError : null,
     maxError: a && a.stats ? a.stats.maxError : null,
@@ -62,7 +63,7 @@ export function decisionEvidence(fileItem) {
 export const REPORT_COLUMNS = [
   'name', 'format', 'width', 'height', 'decision', 'originalBytes', 'finalBytes',
   'savedBytes', 'savedPct', 'candidateBytes', 'candidateGeneration', 'candidateSha256',
-  'scoreStatus', 'algorithm', 'scope', 'ssimRaw', 'ssimDisplay', 'exactPixelPct',
+  'scoreStatus', 'algorithm', 'scope', 'ssimulacra2', 'ssimulacra2Display', 'ssimRaw', 'exactPixelPct',
   'meanAbsError', 'maxError', 'warnings',
 ];
 
@@ -87,8 +88,9 @@ export function reportRow(fileItem) {
     scoreStatus: e.scoreStatus,
     algorithm: e.algorithm,
     scope: e.scope,
+    ssimulacra2: e.ssimulacra2 ?? null,
+    ssimulacra2Display: e.ssimulacra2Display ?? null,
     ssimRaw: e.ssimRaw,
-    ssimDisplay: e.ssimDisplay,
     exactPixelPct: e.exactPixelPct,
     meanAbsError: e.meanAbsError,
     maxError: e.maxError,
@@ -97,14 +99,14 @@ export function reportRow(fileItem) {
 }
 
 // Totals come from sums of bytes, never from a mean of percentages. The
-// SSIM mean is a per-image mean over accepted candidates with a
+// SSIMULACRA 2 mean is a per-image mean over accepted candidates with a
 // full-resolution score, and says so.
 export function reportSummary(rows) {
   const totalOriginal = rows.reduce((s, r) => s + r.originalBytes, 0);
   const totalFinal = rows.reduce((s, r) => s + r.finalBytes, 0);
-  const full = rows.filter(r => r.scope === 'full' && r.ssimRaw !== null);
+  const full = rows.filter(r => r.scope === 'full' && r.ssimulacra2 !== null);
   const accepted = rows.filter(r => r.decision === 'accepted_compressed');
-  const acceptedFull = accepted.filter(r => r.scope === 'full' && r.ssimRaw !== null);
+  const acceptedFull = accepted.filter(r => r.scope === 'full' && r.ssimulacra2 !== null);
   return {
     files: rows.length,
     totalOriginal,
@@ -115,8 +117,8 @@ export function reportSummary(rows) {
     unscored: rows.length - full.length,
     acceptedCompressed: accepted.length,
     acceptedWithoutFullScore: accepted.length - acceptedFull.length,
-    meanSsimAccepted: acceptedFull.length
-      ? acceptedFull.reduce((s, r) => s + r.ssimRaw, 0) / acceptedFull.length
+    meanScoreAccepted: acceptedFull.length
+      ? acceptedFull.reduce((s, r) => s + r.ssimulacra2, 0) / acceptedFull.length
       : null,
   };
 }

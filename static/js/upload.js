@@ -37,6 +37,24 @@ dropzone.addEventListener('drop', e => {
   }
 });
 
+// Sample image: a smooth gradient where low quality shows banding. It is
+// fetched from the site and goes through the same path as a dropped file.
+const SAMPLE = { url: 'samples/mesh-gradient-2000x1225.jpg', name: 'mesh-gradient-2000x1225.jpg' };
+const sampleBtn = document.getElementById('sample-btn');
+sampleBtn.addEventListener('click', async () => {
+  sampleBtn.disabled = true;
+  try {
+    const res = await fetch(SAMPLE.url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    await handleUploadQueue([new File([blob], SAMPLE.name, { type: 'image/jpeg' })]);
+  } catch (err) {
+    alert(`The sample image could not be loaded: ${err.message}`);
+  } finally {
+    sampleBtn.disabled = false;
+  }
+});
+
 // Stable id per file, used to tag candidates and analysis results.
 let nextFileId = 1;
 

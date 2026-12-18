@@ -18,8 +18,12 @@ function file({ id = 1, size = 1000, decision = 'pending', candidate = null, ana
   };
 }
 
-function analysis(key, { scope = 'full', ssimRaw = 0.98, status = 'ready', stale = false } = {}) {
-  const ssim = { algorithm: 'ssim-luma-v1', scope, ssimRaw };
+function analysis(key, { scope = 'full', score = 98, status = 'ready', stale = false } = {}) {
+  const ssim = {
+    scope, measuredWidth: 40, measuredHeight: 30,
+    ssimulacra2: { algorithm: 'ssimulacra2-0.5.1', score, scoreBlack: null, scoreWhite: null },
+    ssim: { algorithm: 'ssim-luma-v1', ssimRaw: 0.99, ssimBlack: null, ssimWhite: null },
+  };
   return {
     key, stale, status, reason: null, width: 40, height: 30, warnings: [],
     stats: { exactPixelPct: 12.5, meanAbsError: 1.5, maxError: 20, identical: false },
@@ -44,7 +48,9 @@ test('evidence records the candidate and the score it had', () => {
   assert.equal(e.candidateBytes, 600);
   assert.equal(e.scoreStatus, 'ready');
   assert.equal(e.scope, 'full');
-  assert.equal(e.ssimDisplay, '98.0');
+  assert.equal(e.algorithm, 'ssimulacra2-0.5.1');
+  assert.equal(e.ssimulacra2Display, '98.0');
+  assert.equal(e.ssimRaw, 0.99);
 });
 
 test('an analysis of an older candidate is not used as evidence', () => {
@@ -52,15 +58,15 @@ test('an analysis of an older candidate is not used as evidence', () => {
   const f = file({ decision: 'accepted_compressed', candidate: c, analysis: analysis('1:3') });
   const e = decisionEvidence(f);
   assert.equal(e.scoreStatus, 'stale');
-  assert.equal(e.ssimRaw, null);
+  assert.equal(e.ssimulacra2, null);
   const stale = file({ candidate: c, analysis: analysis('1:4', { stale: true }) });
-  assert.equal(decisionEvidence(stale).ssimRaw, null);
+  assert.equal(decisionEvidence(stale).ssimulacra2, null);
 });
 
-test('summary: bytes from sums, per-image SSIM mean over full scores only, unscored counted', () => {
+test('summary: bytes from sums, per-image SSIMULACRA 2 mean over full scores only, unscored counted', () => {
   const rows = [
-    reportRow({ ...file({ id: 1, size: 1000, decision: 'accepted_compressed', candidate: blob(new Array(500).fill(0), 1), analysis: analysis('1:1', { ssimRaw: 0.9 }) }) }),
-    reportRow({ ...file({ id: 2, size: 3000, decision: 'accepted_compressed', candidate: blob(new Array(2700).fill(0), 1), analysis: analysis('2:1', { ssimRaw: 0.99 }) }) }),
+    reportRow({ ...file({ id: 1, size: 1000, decision: 'accepted_compressed', candidate: blob(new Array(500).fill(0), 1), analysis: analysis('1:1', { score: 80 }) }) }),
+    reportRow({ ...file({ id: 2, size: 3000, decision: 'accepted_compressed', candidate: blob(new Array(2700).fill(0), 1), analysis: analysis('2:1', { score: 91 }) }) }),
     reportRow({ ...file({ id: 3, size: 100, decision: 'accepted_compressed', candidate: blob(new Array(50).fill(0), 1), analysis: analysis('3:1', { scope: 'preview', status: 'scoring' }) }) }),
     reportRow(file({ id: 4, size: 400, decision: 'accepted_original' })),
   ];
@@ -72,7 +78,7 @@ test('summary: bytes from sums, per-image SSIM mean over full scores only, unsco
   assert.equal(s.scoredFull, 2);
   assert.equal(s.unscored, 2);
   assert.equal(s.acceptedWithoutFullScore, 1);
-  assert.ok(Math.abs(s.meanSsimAccepted - 0.945) < 1e-12);
+  assert.ok(Math.abs(s.meanScoreAccepted - 85.5) < 1e-12);
 });
 
 test('CSV has every column and quotes cells that need it', () => {

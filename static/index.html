@@ -876,6 +876,38 @@
       font-weight: 600;
     }
 
+    .sample-row {
+      margin: 12px 0 0;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      text-align: center;
+    }
+
+    .sample-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      color: var(--primary, #60a5fa);
+      font: inherit;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    .sample-btn:disabled {
+      cursor: wait;
+      opacity: 0.6;
+    }
+
+    .sample-note {
+      display: block;
+      margin-top: 4px;
+      font-size: 0.8rem;
+    }
+
+    .analysis-secondary {
+      color: var(--text-muted, #94a3b8);
+    }
+
     .analysis-warning {
       color: #fbbf24;
       font-size: 0.82rem;
@@ -1901,6 +1933,12 @@
           <p>Drag & drop JPEG or PNG files here, or <span>browse files</span></p>
         </div>
 
+        <p class="sample-row">
+          No photo to hand?
+          <button id="sample-btn" type="button" class="sample-btn">Try a sample image</button>
+          <span class="sample-note">A smooth colour gradient, 2000 × 1225, 1.5 MB. Low quality settings show banding in it.</span>
+        </p>
+
         <input id="files-input" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple />
 
         <div id="upload-progress-container" class="upload-progress-container">
@@ -2232,8 +2270,8 @@
                 <span id="stats-scored" class="stats-val">0 of 0</span>
               </div>
               <div class="stats-row">
-                <span title="Mean of per-image SSIM over accepted compressed photos with a full-resolution score. Not a library-wide perceptual score.">Mean SSIM, accepted compressed (per image)</span>
-                <span id="stats-mean-ssim" class="stats-val">None</span>
+                <span title="Mean of per-image SSIMULACRA 2 scores over accepted compressed photos with a full-resolution score. Not a library-wide perceptual score.">Mean SSIMULACRA 2, accepted compressed (per image)</span>
+                <span id="stats-mean-score" class="stats-val">None</span>
               </div>
             </div>
           </div>

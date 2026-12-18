@@ -15,19 +15,20 @@ import { renderQueue } from './upload.js';
 import { reportRow, reportSummary, toCsv } from './report.js';
 
 const statsScored = document.getElementById('stats-scored');
-const statsMeanSsim = document.getElementById('stats-mean-ssim');
+const statsMeanScore = document.getElementById('stats-mean-score');
 const downloadReportBtn = document.getElementById('download-report-btn');
 
 // Similarity cell: the score the decision was based on.
 function similarityCell(row) {
   // The original's bytes are kept, so no candidate score applies to it.
   if (row.decision === 'accepted_original') return '<span title="Original kept">N/A</span>';
-  if (row.ssimDisplay === null) {
+  if (row.ssimulacra2Display === null) {
     const why = row.scoreStatus === 'unavailable' || row.scoreStatus === 'error' ? row.warnings : 'Not scored at decision time';
     return `<span title="${escapeHtml(why || '')}">No score</span>`;
   }
   const scope = row.scope === 'full' ? 'full resolution' : 'preview estimate';
-  return `<span title="SSIM ${row.ssimRaw.toFixed(4)}, ${scope}">${row.ssimDisplay}/100${row.scope === 'full' ? '' : ' (preview)'}</span>`;
+  const ssim = row.ssimRaw !== null ? `, SSIM ${row.ssimRaw.toFixed(4)}` : '';
+  return `<span title="SSIMULACRA 2 ${row.ssimulacra2.toFixed(2)}${ssim}, ${scope}">${row.ssimulacra2Display}/100${row.scope === 'full' ? '' : ' (preview)'}</span>`;
 }
 
 export function renderSummary() {
@@ -91,11 +92,11 @@ export function renderSummary() {
 
   const summary = reportSummary(rows);
   statsScored.textContent = `${summary.scoredFull} of ${summary.files}`;
-  statsMeanSsim.textContent = summary.meanSsimAccepted === null
+  statsMeanScore.textContent = summary.meanScoreAccepted === null
     ? 'None'
     : (() => {
       const n = summary.acceptedCompressed - summary.acceptedWithoutFullScore;
-      return `${summary.meanSsimAccepted.toFixed(4)} (${n} image${n === 1 ? '' : 's'})`;
+      return `${summary.meanScoreAccepted.toFixed(1)} (${n} image${n === 1 ? '' : 's'})`;
     })();
 
   // Success styling if savings exist

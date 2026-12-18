@@ -1,0 +1,15 @@
+[package]
+name = "ssimulacra2-reference"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Computes reference SSIMULACRA 2 scores for the JavaScript port in
+# static/js/ssimulacra2.js. Run with: npm run reference:ssimulacra2
+
+[dependencies]
+ssimulacra2 = "=0.5.1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[profile.release]
+debug = false

@@ -1,4 +1,6 @@
-// V06: SSIM in the browser, live preview then full score, approval gate.
+// V06: scores in the browser, live preview then full score, approval gate.
+// Since the SSIMULACRA 2 change, SSIMULACRA 2 is the primary score and SSIM
+// a secondary one; both are checked against their references here.
 //
 // All tests carry @compress: they need OffscreenCanvas in a worker.
 import { test, expect } from '@playwright/test';
@@ -10,6 +12,7 @@ import {
 
 const root = new URL('../../', import.meta.url);
 const ref = JSON.parse(readFileSync(new URL('tests/reference/ssim_reference.json', root), 'utf8'));
+const ref2 = JSON.parse(readFileSync(new URL('tests/reference/ssimulacra2_reference.json', root), 'utf8')).pairs;
 const scene = fixturePath('viewer', 'scene.jpg'); // 960 x 640
 
 test.beforeEach(async ({ page }, testInfo) => {
@@ -40,7 +43,7 @@ test('browser decode and SSIM match the scikit-image reference for every pair @c
           area: 0, areaLimit: 1e9, scope: 'full', stats: false,
         });
       });
-      out.push({ name: p.name, expected: p.expected, got: r.ssim ? r.ssim.ssimRaw : null, status: r.status });
+      out.push({ name: p.name, expected: p.expected, got: r.score ? r.score.ssim.ssimRaw : null, status: r.status });
     }
     worker.terminate();
     return out;
@@ -55,11 +58,47 @@ test('browser decode and SSIM match the scikit-image reference for every pair @c
   }
 });
 
+test('browser decode and SSIMULACRA 2 match the Rust crate for every pair @compress', async ({ page }) => {
+  const pairs = Object.entries(ref2).map(([name, r]) => ({
+    name,
+    expected: r.score ?? null,
+    a: readFileSync(fileURLToPath(new URL(`tests/fixtures/ssimulacra2/${name}_a.png`, root))).toString('base64'),
+    b: readFileSync(fileURLToPath(new URL(`tests/fixtures/ssimulacra2/${name}_b.png`, root))).toString('base64'),
+  }));
+  const results = await page.evaluate(async pairs => {
+    const blob = b64 => new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], { type: 'image/png' });
+    const worker = new Worker('/js/analysis-worker.js', { type: 'module' });
+    const out = [];
+    for (const [i, p] of pairs.entries()) {
+      const r = await new Promise(resolve => {
+        worker.onmessage = e => { if (e.data.type === 'result') resolve(e.data); };
+        worker.postMessage({
+          type: 'analyze', id: i, originalKey: `a${i}`, candidateKey: `b${i}`,
+          original: blob(p.a), candidate: blob(p.b),
+          area: 0, areaLimit: 1e9, scope: 'full', stats: false,
+        });
+      });
+      out.push({ name: p.name, expected: p.expected, got: r.score ? r.score.ssimulacra2.score : null, status: r.status });
+    }
+    worker.terminate();
+    return out;
+  }, pairs);
+  for (const r of results) {
+    expect(r.status, r.name).toBe('ready');
+    if (r.expected === null) {
+      expect(r.got, r.name).toBeNull();
+    } else {
+      // Same tolerance as tests/unit/ssimulacra2.test.js, which explains it.
+      expect(Math.abs(r.got - r.expected), r.name).toBeLessThanOrEqual(0.35);
+    }
+  }
+});
+
 test('small image: full-resolution score in one pass, then Accept Compressed enables @compress', async ({ page }) => {
   await addFilesInOrder(page, [scene]);
   await page.click('#start-wizard-btn');
   await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 20_000 });
-  await expect(page.locator('#analysis-score')).toHaveText(/^Structural similarity \d+\.\d\/100 \(SSIM 0\.\d{4}\)$/);
+  await expect(page.locator('#analysis-score')).toHaveText(/^SSIMULACRA 2 (>99\.9|\d+\.\d)\/100 [a-z ]+ · SSIM -?\d\.\d{4}$/);
   await expect(page.locator('#analysis-scope')).toHaveText('Full resolution');
   await expect(acceptCompressed(page)).toBeEnabled();
   await acceptCompressed(page).click();
@@ -91,6 +130,9 @@ async function addLargeJpeg(page, width, height) {
 }
 
 test('large image: preview estimate first, then full resolution; approval waits @compress', async ({ page }) => {
+  // SSIMULACRA 2 on 6.4 MP takes about 5 s alone, several times that while
+  // three browsers run the suite in parallel.
+  test.setTimeout(120_000);
   await page.goto('/');
   await addLargeJpeg(page, 3200, 2000);
   await page.click('#start-wizard-btn');
@@ -104,7 +146,7 @@ test('large image: preview estimate first, then full resolution; approval waits 
   await page.keyboard.press('c');
   await expect(acceptCompressed(page)).not.toHaveClass(/selected/);
 
-  await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
+  await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 90_000 });
   await expect(page.locator('#analysis-scope')).toHaveText('Full resolution');
   await expect(acceptCompressed(page)).toBeEnabled();
 });

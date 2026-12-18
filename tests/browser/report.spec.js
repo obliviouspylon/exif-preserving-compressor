@@ -26,7 +26,7 @@ async function openScored(page, paths) {
 test('Results row: sizes, saving and score for the current candidate @compress', async ({ page }) => {
   await openScored(page, [scene]);
   await expect(page.locator('#analysis-sizes')).toHaveText(/^Original [\d.]+ KB → Candidate [\d.]+ KB · Saved \d+\.\d%$/);
-  await expect(page.locator('#analysis-score')).toHaveText(/^Structural similarity \d+\.\d\/100/);
+  await expect(page.locator('#analysis-score')).toHaveText(/^SSIMULACRA 2 (>99\.9|\d+\.\d)\/100 [a-z ]+ · SSIM -?\d\.\d{4}$/);
 });
 
 test('Advanced statistics: values, identity, remembered open state, no new work @compress', async ({ page }) => {
@@ -47,6 +47,7 @@ test('Advanced statistics: values, identity, remembered open state, no new work 
   await page.click('#advanced-stats summary');
   await expect(stats(page)).toBeVisible();
   const text = await stats(page).innerText();
+  expect(text).toMatch(/SSIMULACRA 2\s+-?\d+\.\d{4} \(ssimulacra2-0\.5\.1\)/);
   expect(text).toMatch(/SSIM, raw\s+0\.\d{6} \(ssim-luma-v1\)/);
   expect(text).toMatch(/Scope\s+Full resolution, 960 × 640 px/);
   expect(text).toMatch(/Exact decoded pixels\s+[\d.]+%/);
@@ -65,6 +66,7 @@ test('Transparent PNG: both composite scores and the alpha policy are listed @co
   await openScored(page, [alpha]);
   await page.click('#advanced-stats summary');
   const text = await stats(page).innerText();
+  expect(text).toMatch(/SSIMULACRA 2 over black \/ white\s+100\.0000 \/ 100\.0000, lower one used/);
   expect(text).toMatch(/SSIM over black \/ white\s+1\.000000 \/ 1\.000000, lower one used/);
   expect(text).toMatch(/RGB statistics on\s+composite over black/);
   expect(text).toMatch(/Alpha changes\s+0 pixels, largest 0/);
@@ -83,7 +85,7 @@ test('Summary: similarity per image, score totals and a CSV report @compress', a
   const rows = page.locator('#summary-table-body tr');
   await expect(rows.nth(0).locator('td').nth(4)).toHaveText(/^\d+\.\d\/100$/);
   await expect(rows.nth(1).locator('td').nth(4)).toHaveText('N/A');
-  await expect(page.locator('#stats-mean-ssim')).toHaveText(/^0\.\d{4} \(1 image\)$/);
+  await expect(page.locator('#stats-mean-score')).toHaveText(/^-?\d+\.\d \(1 image\)$/);
 
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -96,7 +98,9 @@ test('Summary: similarity per image, score totals and a CSV report @compress', a
   expect(first[col('name')]).toBe('scene.jpg');
   expect(first[col('decision')]).toBe('accepted_compressed');
   expect(first[col('scope')]).toBe('full');
-  expect(first[col('algorithm')]).toBe('ssim-luma-v1');
+  expect(first[col('algorithm')]).toBe('ssimulacra2-0.5.1');
+  expect(Number(first[col('ssimulacra2')])).toBeGreaterThan(0);
+  expect(Number(first[col('ssimRaw')])).toBeGreaterThan(0);
   expect(first[col('candidateSha256')]).toMatch(/^[0-9a-f]{64}$/);
   expect(Number(first[col('finalBytes')])).toBe(Number(first[col('candidateBytes')]));
   expect(second[col('decision')]).toBe('accepted_original');
