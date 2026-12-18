@@ -19,6 +19,7 @@ import { showFile } from './viewport.js';
 import { isTooLarge, TOO_LARGE_MESSAGE } from './canvas-limit.js';
 import { analyzeCandidate, markStale, approvalState, onAnalysisChange } from './analysis.js';
 import { ssimDisplay } from './ssim.js';
+import { render as renderDifference } from './difference-view.js';
 
 // Compress single file in worker (with promise caching to prevent duplicate tasks)
 export function getOrCompressItem(fileItem) {
@@ -653,6 +654,7 @@ function reflectAnalysis(fileItem) {
   scoreEl.innerHTML = score;
   scopeEl.textContent = scope;
   updateApprovalGate(fileItem);
+  renderDifference();
 }
 
 function escapeHtml(text) {

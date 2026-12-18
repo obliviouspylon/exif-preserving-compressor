@@ -18,12 +18,15 @@
 //   computes the statistics on the full arrays. If no downsample is needed,
 //   the preview pass is already the full score and reports scope 'full'.
 //   scope 'full' scores SSIM on the full arrays.
+//   diff: true adds the raw difference map D (one byte per pixel, full
+//   resolution), transferred to the caller.
 // Messages out:
 //   { type: 'ready', canDecode }
 //   { type: 'result', id, status, ... }
 //     status: 'ready' | 'unsupported' | 'too-large' | 'not-comparable' | 'error'
 import { checkAlignment, pixelStats, downsampleArea, hasTransparency } from './metrics.js';
 import { ssimLuma, SSIM_ALGORITHM } from './ssim.js';
+import { differenceMap } from './difference.js';
 
 const canDecode = typeof OffscreenCanvas !== 'undefined' && typeof createImageBitmap === 'function';
 
@@ -121,6 +124,12 @@ async function analyze(msg) {
   };
   timings.ssim = performance.now() - t2;
 
+  if (msg.diff) {
+    const t3 = performance.now();
+    result.diff = differenceMap(a.data, b.data, a.width, a.height);
+    timings.diff = performance.now() - t3;
+  }
+
   if (msg.samplePoints) {
     // Test hook: decoded sRGB values at given points, for the colour tests.
     result.samples = msg.samplePoints.map(([x, y]) => {
@@ -136,7 +145,8 @@ self.onmessage = async e => {
   if (msg.type !== 'analyze') return;
   try {
     const result = await analyze(msg);
-    self.postMessage({ type: 'result', id: msg.id, ...result });
+    const transfer = result.diff ? [result.diff.buffer] : [];
+    self.postMessage({ type: 'result', id: msg.id, ...result }, transfer);
   } catch (err) {
     self.postMessage({ type: 'result', id: msg.id, scope: msg.scope, status: 'error', reason: err.message || String(err), warnings: [] });
   }

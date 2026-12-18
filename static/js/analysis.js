@@ -15,8 +15,10 @@
 //
 // fileItem.analysis = {
 //   key, stale, status, reason, unavailable, width, height,
-//   stats, preview, full, warnings, timings
+//   stats, preview, full, diff, warnings, timings
 // }
+// diff: { data: Uint8Array, width, height }, the raw difference map from the
+//       preview pass. Kept only for the image on screen.
 // status: 'pending'     waiting for the first pass
 //         'scoring'     preview score shown, full score running
 //         'ready'       full-resolution score available
@@ -101,9 +103,14 @@ function applyResult(job, msg) {
     a.height = msg.height;
     a.reason = null;
     if (msg.stats) a.stats = msg.stats;
+    if (msg.diff) a.diff = { data: msg.diff, width: msg.width, height: msg.height };
     if (msg.ssim.scope === 'full') {
       a.full = msg.ssim;
       a.status = 'ready';
+    } else if (a.full) {
+      // A preview pass that ran again only to rebuild the difference map
+      // keeps the full score it already has.
+      a.preview = msg.ssim;
     } else {
       a.preview = msg.ssim;
       a.status = 'scoring';
@@ -142,6 +149,7 @@ function post(job) {
     scope: job.kind,
     previewEdge: PREVIEW_EDGE,
     stats: job.kind === 'preview',
+    diff: job.kind === 'preview',
   });
 }
 
@@ -178,20 +186,27 @@ function cancelStaleFullPass() {
 // result for the same candidate.
 export function analyzeCandidate(fileItem, blob) {
   if (!worker) startWorker();
+  // Difference maps are one byte per pixel: keep only the one on screen.
+  if (activeFile && activeFile !== fileItem && activeFile.analysis) activeFile.analysis.diff = null;
   activeFile = fileItem;
   const key = candidateKey(fileItem);
   if (fileItem.analysis && fileItem.analysis.key === key && !fileItem.analysis.stale) {
     const a = fileItem.analysis;
     // A full pass that was dropped while the user looked at another image
     // restarts from the preview result.
-    if (a.status === 'scoring' && blob) submit({ fileItem, blob, key, kind: 'full' });
+    // So does a difference map dropped when the image left the screen.
+    if (!a.diff && (a.status === 'scoring' || a.status === 'ready') && blob) {
+      submit({ fileItem, blob, key, kind: 'preview' });
+    } else if (a.status === 'scoring' && blob) {
+      submit({ fileItem, blob, key, kind: 'full' });
+    }
     emit(fileItem);
     return;
   }
   if (fileItem.analysis) clearTimeout(fileItem.analysis.settleTimer);
   fileItem.analysis = {
     key, stale: false, status: 'pending', reason: null, unavailable: null,
-    stats: null, preview: null, full: null, warnings: [], timings: {},
+    stats: null, preview: null, full: null, diff: null, warnings: [], timings: {},
   };
   if (isTooLarge(fileItem)) {
     fileItem.analysis.status = 'unavailable';

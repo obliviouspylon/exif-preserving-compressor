@@ -102,7 +102,7 @@ function renderNow() {
 // Size every image element to the image's displayed size, so one transform
 // maps image pixels to screen pixels for each layer.
 function sizeImages() {
-  comparisonContainer.querySelectorAll('.image-wrapper img').forEach(img => {
+  comparisonContainer.querySelectorAll('.image-wrapper img, .image-wrapper canvas').forEach(img => {
     img.style.width = `${view.imageW}px`;
     img.style.height = `${view.imageH}px`;
   });

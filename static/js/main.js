@@ -6,6 +6,7 @@ import './wizard.js';
 import './viewport.js';
 import './comparison.js';
 import './slider.js';
+import './difference-view.js';
 import './filmstrip.js';
 import './summary.js';
 import './layout.js';

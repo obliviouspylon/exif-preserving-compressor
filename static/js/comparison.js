@@ -6,8 +6,9 @@
 //
 // Side by side uses the two existing panes. Slider and Difference share one
 // pane, #viewport-single, with the original as the base layer and the
-// candidate above it. slider.js moves the divider. Until V05 Difference
-// shows the candidate; the pane says so.
+// candidate above it. slider.js moves the divider; difference-view.js draws
+// the difference map. A 'comparisonmodechange' event on the container tells
+// other modules about a mode change.
 import { comparisonContainer, imgOriginal, imgCompressed, sizeOriginal, sizeCompressed } from './dom.js';
 import { renderViewport } from './viewport.js';
 
@@ -22,10 +23,8 @@ const singleCompressed = document.getElementById('img-single-compressed');
 const modeNotice = document.getElementById('comparison-mode-notice');
 const modeButtons = [...document.querySelectorAll('#comparison-mode-group [data-mode]')];
 const sliderTools = document.getElementById('slider-tools');
+const differenceTools = document.getElementById('difference-tools');
 
-const NOTICES = {
-  difference: 'The difference map is not built yet. This view shows the compressed image.',
-};
 
 let currentMode = readStoredMode();
 
@@ -70,10 +69,12 @@ function applyMode() {
   }
 
   sliderTools.hidden = currentMode !== 'slider';
+  differenceTools.hidden = currentMode !== 'difference';
 
-  modeNotice.textContent = NOTICES[currentMode] || '';
-  modeNotice.hidden = !NOTICES[currentMode];
+  // Only Difference mode uses the notice, for the map's status.
+  if (currentMode !== 'difference') modeNotice.hidden = true;
   renderViewport();
+  comparisonContainer.dispatchEvent(new CustomEvent('comparisonmodechange', { detail: { mode: currentMode } }));
 }
 
 modeButtons.forEach(btn => btn.addEventListener('click', () => setComparisonMode(btn.dataset.mode)));

@@ -724,6 +724,70 @@
       display: none;
     }
 
+    /* Difference mode: the map replaces the candidate image. */
+    .diff-canvas {
+      display: none;
+    }
+
+    .viewport-single[data-mode="difference"] .layer-candidate img {
+      display: none;
+    }
+
+    .viewport-single[data-mode="difference"] .diff-canvas {
+      display: block;
+    }
+
+    .viewport-single[data-mode="difference"] .layer-candidate {
+      background: #000;
+    }
+
+    /* Nearest-neighbour pixels from 100% up, so single changed pixels stay
+       sharp when inspected. */
+    .diff-canvas.pixelated {
+      image-rendering: pixelated;
+    }
+
+    .viewport-single[data-mode="difference"].show-original .layer-original {
+      display: block;
+    }
+
+    .viewport-single[data-mode="difference"].show-original .layer-candidate {
+      display: none;
+    }
+
+    .diff-legend {
+      position: absolute;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      z-index: 6;
+      max-width: min(360px, 46%);
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: rgba(15, 18, 36, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 0.78rem;
+      color: var(--text-main);
+      pointer-events: none;
+    }
+
+    .diff-legend[hidden] {
+      display: none;
+    }
+
+    .diff-legend-bar {
+      height: 8px;
+      border-radius: 4px;
+      background: linear-gradient(to right, #000, #fff);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      margin-bottom: 6px;
+    }
+
+    .segmented-compact .segmented-btn {
+      padding: 4px 8px;
+      min-height: 28px;
+    }
+
     .viewport-label.at-right {
       left: auto;
       right: 16px;
@@ -1892,6 +1956,18 @@
                 <output id="split-value" for="split-range" class="view-tools-value">50%</output>
                 <button id="split-center-btn" type="button" class="zoom-fit-btn" title="Move the divider to the middle">Center</button>
               </div>
+              <div id="difference-tools" class="view-tools" role="group" aria-label="Difference map" hidden>
+                <span id="gain-label" class="comparison-toolbar-label">Gain</span>
+                <div id="gain-group" class="segmented segmented-compact" role="group" aria-labelledby="gain-label">
+                  <button type="button" class="segmented-btn" data-gain="1" aria-pressed="false">1×</button>
+                  <button type="button" class="segmented-btn" data-gain="2" aria-pressed="false">2×</button>
+                  <button type="button" class="segmented-btn" data-gain="4" aria-pressed="false">4×</button>
+                  <button type="button" class="segmented-btn" data-gain="8" aria-pressed="true">8×</button>
+                  <button type="button" class="segmented-btn" data-gain="16" aria-pressed="false">16×</button>
+                  <button type="button" class="segmented-btn" data-gain="32" aria-pressed="false">32×</button>
+                </div>
+                <button id="diff-show-original" type="button" class="zoom-fit-btn" aria-pressed="false" title="Show the original in place of the map">Original</button>
+              </div>
               <div class="zoom-toolbar" role="group" aria-label="Zoom">
                 <button id="zoom-out-btn" type="button" class="zoom-btn" title="Zoom out" aria-label="Zoom out">
                   <svg fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -1938,6 +2014,7 @@
                 <div class="layer layer-candidate">
                   <div class="image-wrapper">
                     <img id="img-single-compressed" alt="Compressed Photo" />
+                    <canvas id="diff-canvas" class="diff-canvas" role="img" aria-label="Absolute RGB difference map"></canvas>
                   </div>
                 </div>
                 <div class="split-divider" data-no-pan aria-hidden="true">
@@ -1946,8 +2023,12 @@
                   </div>
                 </div>
                 <div class="viewport-label">Original</div>
-                <div class="viewport-label at-right">Compressed</div>
+                <div id="single-candidate-label" class="viewport-label at-right">Compressed</div>
                 <div id="comparison-mode-notice" class="mode-notice" hidden></div>
+                <div id="diff-legend" class="diff-legend" hidden>
+                  <div class="diff-legend-bar" aria-hidden="true"></div>
+                  <div id="diff-legend-text" class="diff-legend-text"></div>
+                </div>
               </div>
             </div>
 

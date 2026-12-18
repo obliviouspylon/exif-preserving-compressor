@@ -220,7 +220,7 @@ test('The chosen mode is remembered after a reload', async ({ page }) => {
   await expect(page.locator('#comparison-mode-group [data-mode="slider"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('Single-pane modes move the badges; Difference says what is not built yet', async ({ page }) => {
+test('Single-pane modes move the badges and show their own tools', async ({ page }) => {
   await openWizard(page, [scene]);
   const notice = page.locator('#comparison-mode-notice');
   await expect(notice).toBeHidden();
@@ -235,8 +235,9 @@ test('Single-pane modes move the badges; Difference says what is not built yet',
   await expect(page.locator('#viewport-single #size-compressed')).toBeVisible();
 
   await page.click('#comparison-mode-group [data-mode="difference"]');
-  await expect(notice).toBeVisible();
-  await expect(notice).toContainText('not built yet');
+  await expect(page.locator('#single-candidate-label')).toHaveText('Absolute RGB difference | 8×');
+  await expect(page.locator('#difference-tools')).toBeVisible();
+  await expect(page.locator('#slider-tools')).toBeHidden();
   await expect(page.locator('#viewport-single .layer-original')).toBeHidden();
   await expect(page.locator('#viewport-single .split-divider')).toBeHidden();
 
