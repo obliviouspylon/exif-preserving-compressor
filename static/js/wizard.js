@@ -16,9 +16,17 @@ import { renderFilmstrip } from './filmstrip.js';
 import { scrollActiveItemIntoView } from './layout.js';
 import { setOriginalSrc, setCandidateSrc, clearImages } from './comparison.js';
 import { showFile } from './viewport.js';
+import { isTooLarge, TOO_LARGE_MESSAGE } from './canvas-limit.js';
+import { analyzeCandidate, clearAnalysis, onAnalysisChange } from './analysis.js';
 
 // Compress single file in worker (with promise caching to prevent duplicate tasks)
 export function getOrCompressItem(fileItem) {
+  // Above the browser's canvas limit the encode would fail part way, so
+  // refuse it with an explicit message (spec 1.7).
+  if (isTooLarge(fileItem)) {
+    return Promise.reject(new Error(TOO_LARGE_MESSAGE));
+  }
+
   if (fileItem.compressedBlob && fileItem.compressedBlob.qualityTag === fileItem.quality) {
     return Promise.resolve(fileItem.compressedBlob);
   }
@@ -52,6 +60,9 @@ export function getOrCompressItem(fileItem) {
       if (fileItem.compressionPromise === promise) {
         fileItem.compressedBlob = finalBlob;
         fileItem.compressedSize = finalBlob.size;
+        // A new candidate: older analysis results no longer apply.
+        fileItem.generation++;
+        finalBlob.generation = fileItem.generation;
       }
       return finalBlob;
     } catch (err) {
@@ -159,6 +170,7 @@ export async function renderWizardItem() {
   // Render Left Panel (Original)
   // A different file starts fitted; the same file keeps its zoom and pan.
   showFile(fileItem);
+  reflectAnalysis(fileItem);
   setOriginalSrc(fileItem.originalUrl);
 
   // Configure next/prev buttons immediately so navigation is never blocked
@@ -174,40 +186,9 @@ export async function renderWizardItem() {
       return;
     }
 
-    // Clean up previous compressed URL
-    if (fileItem.compressedUrl) {
-      URL.revokeObjectURL(fileItem.compressedUrl);
-    }
-    fileItem.compressedUrl = URL.createObjectURL(compressedBlob);
-
-    // Render Right Panel (Compressed)
-    setCandidateSrc(fileItem.compressedUrl);
-
-    // Sizing badges
-    const ratio = ((fileItem.size - compressedBlob.size) / fileItem.size) * 100;
-    sizeCompressed.textContent = `${formatBytes(compressedBlob.size)} (${ratio >= 0 ? '-' : '+'}${Math.abs(ratio).toFixed(1)}%)`;
-    if (ratio > 0) {
-      sizeCompressed.className = "size-badge savings";
-    } else if (ratio < 0) {
-      sizeCompressed.className = "size-badge bloated";
-    } else {
-      sizeCompressed.className = "size-badge";
-    }
-
-    updateSizeWarning(fileItem, compressedBlob.size);
-
-    // Update decision button subtexts
-    acceptOriginalBadge.textContent = formatBytes(fileItem.size);
-    acceptCompressedBadge.textContent = formatBytes(compressedBlob.size);
-
-    // Highlight active choices
-    updateDecisionButtonsActiveState(fileItem);
+    showCandidate(fileItem, compressedBlob);
   } catch (err) {
-    if (err.message !== "Task cancelled") {
-      console.error("Compression rendering error: ", err);
-      sizeCompressed.textContent = "Err compressing";
-      sizeCompressed.className = "size-badge";
-    }
+    showCompressionError(fileItem, err);
   }
 
   // Keep filmstrip active element updated
@@ -218,6 +199,48 @@ export async function renderWizardItem() {
   setTimeout(() => {
     prefetchNextItem();
   }, 300);
+}
+
+// Shows the current candidate: image, size badge, size warning, decision
+// buttons, then starts its analysis.
+function showCandidate(fileItem, compressedBlob) {
+  if (fileItem.compressedUrl) {
+    URL.revokeObjectURL(fileItem.compressedUrl);
+  }
+  fileItem.compressedUrl = URL.createObjectURL(compressedBlob);
+  setCandidateSrc(fileItem.compressedUrl);
+
+  const ratio = ((fileItem.size - compressedBlob.size) / fileItem.size) * 100;
+  sizeCompressed.textContent = `${formatBytes(compressedBlob.size)} (${ratio >= 0 ? '-' : '+'}${Math.abs(ratio).toFixed(1)}%)`;
+  if (ratio > 0) {
+    sizeCompressed.className = "size-badge savings";
+  } else if (ratio < 0) {
+    sizeCompressed.className = "size-badge bloated";
+  } else {
+    sizeCompressed.className = "size-badge";
+  }
+
+  updateSizeWarning(fileItem, compressedBlob.size);
+  acceptOriginalBadge.textContent = formatBytes(fileItem.size);
+  acceptCompressedBadge.textContent = formatBytes(compressedBlob.size);
+  updateDecisionButtonsActiveState(fileItem);
+  analyzeCandidate(fileItem, compressedBlob);
+}
+
+function showCompressionError(fileItem, err) {
+  if (err.message === "Task cancelled") return;
+  if (state.files[state.currentIndex] !== fileItem) return;
+  if (err.message === TOO_LARGE_MESSAGE) {
+    sizeCompressed.textContent = TOO_LARGE_MESSAGE;
+    sizeCompressed.className = "size-badge bloated";
+    acceptCompressedBadge.textContent = TOO_LARGE_MESSAGE;
+    analyzeCandidate(fileItem, null); // records the explicit status
+  } else {
+    console.error("Compression error: ", err);
+    sizeCompressed.textContent = "Err compressing";
+    sizeCompressed.className = "size-badge";
+  }
+  updateDecisionButtonsActiveState(fileItem);
 }
 
 function updateSizeWarning(fileItem, compressedSize) {
@@ -392,40 +415,9 @@ async function triggerCompression(fileItem) {
       return;
     }
 
-    // Clean up previous compressed URL
-    if (fileItem.compressedUrl) {
-      URL.revokeObjectURL(fileItem.compressedUrl);
-    }
-    fileItem.compressedUrl = URL.createObjectURL(compressedBlob);
-
-    // Render Right Panel (Compressed)
-    setCandidateSrc(fileItem.compressedUrl);
-
-    // Sizing badges
-    const ratio = ((fileItem.size - compressedBlob.size) / fileItem.size) * 100;
-    sizeCompressed.textContent = `${formatBytes(compressedBlob.size)} (${ratio >= 0 ? '-' : '+'}${Math.abs(ratio).toFixed(1)}%)`;
-    if (ratio > 0) {
-      sizeCompressed.className = "size-badge savings";
-    } else if (ratio < 0) {
-      sizeCompressed.className = "size-badge bloated";
-    } else {
-      sizeCompressed.className = "size-badge";
-    }
-
-    updateSizeWarning(fileItem, compressedBlob.size);
-
-    // Update decision button subtexts
-    acceptOriginalBadge.textContent = formatBytes(fileItem.size);
-    acceptCompressedBadge.textContent = formatBytes(compressedBlob.size);
-
-    // Highlight active choices
-    updateDecisionButtonsActiveState(fileItem);
+    showCandidate(fileItem, compressedBlob);
   } catch (err) {
-    if (err.message !== "Task cancelled") {
-      console.error("Live compression error: ", err);
-      sizeCompressed.textContent = "Err compressing";
-      sizeCompressed.className = "size-badge";
-    }
+    showCompressionError(fileItem, err);
   }
 }
 
@@ -610,4 +602,18 @@ window.addEventListener('keydown', e => {
       renderWizardItem();
     }
   }
+});
+
+// Analysis status of the image on screen, as data attributes on the viewer.
+// Tests read them; the visible score and status come in V06 and V07.
+function reflectAnalysis(fileItem) {
+  const container = document.getElementById('comparison-container');
+  const a = fileItem && fileItem.analysis;
+  container.dataset.analysisStatus = a ? a.status : 'none';
+  container.dataset.analysisKey = a ? a.key : '';
+  container.dataset.analysisReason = a && a.reason ? a.reason : '';
+}
+
+onAnalysisChange(fileItem => {
+  if (state.files[state.currentIndex] === fileItem) reflectAnalysis(fileItem);
 });

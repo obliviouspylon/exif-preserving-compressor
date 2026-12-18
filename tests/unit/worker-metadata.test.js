@@ -103,3 +103,10 @@ test('extractPngInfo reads bit depth and colour type', () => {
   assert.equal(info.bitDepth, 8);
   assert.equal(info.colorType, 6);
 });
+
+test('readImageDimensions reads JPEG SOF and PNG IHDR without decoding', () => {
+  const viewer = name => toArrayBuffer(readFileSync(new URL(`../fixtures/viewer/${name}`, import.meta.url)));
+  assert.deepEqual({ ...w.readImageDimensions(viewer('scene.jpg'), 'image/jpeg') }, { width: 960, height: 640 });
+  assert.deepEqual({ ...w.readImageDimensions(viewer('p3_scene.jpg'), 'image/jpeg') }, { width: 320, height: 200 });
+  assert.deepEqual({ ...w.readImageDimensions(viewer('alpha_scene.png'), 'image/png') }, { width: 480, height: 320 });
+});

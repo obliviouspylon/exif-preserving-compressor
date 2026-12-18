@@ -54,6 +54,32 @@ self.onmessage = async function (e) {
   }
 };
 
+// Width and height from the file header, before any decode, so an image above
+// the browser's canvas limit can be refused up front. Stored dimensions:
+// EXIF orientation 5 to 8 swaps them on display, which keeps the same area.
+function readImageDimensions(arrayBuffer, type) {
+  const view = new DataView(arrayBuffer);
+  if (type === 'image/png') {
+    if (arrayBuffer.byteLength < 24) return null;
+    return { width: view.getUint32(16), height: view.getUint32(20) };
+  }
+  let pos = 2;
+  while (pos + 9 < arrayBuffer.byteLength) {
+    if (view.getUint8(pos) !== 0xFF) { pos++; continue; }
+    const marker = view.getUint8(pos + 1);
+    if (marker === 0xFF) { pos++; continue; }
+    if (marker === 0xD8 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { pos += 2; continue; }
+    const len = view.getUint16(pos + 2);
+    // SOF0 to SOF15, except DHT (C4), JPG (C8) and DAC (CC).
+    if (marker >= 0xC0 && marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
+      return { height: view.getUint16(pos + 5), width: view.getUint16(pos + 7) };
+    }
+    if (marker === 0xDA || marker === 0xD9) return null;
+    pos += 2 + len;
+  }
+  return null;
+}
+
 // -----------------------------------------------------------------------------
 // TASK HANDLERS
 // -----------------------------------------------------------------------------
@@ -92,6 +118,8 @@ async function extractMetadata({ file, name, type }, id) {
     pngInfo = extractPngInfo(originalBuffer);
   }
 
+  const dimensions = readImageDimensions(originalBuffer, detectedType);
+
   // Generate a small thumbnail data URL
   let thumbnail = null;
   try {
@@ -124,7 +152,7 @@ async function extractMetadata({ file, name, type }, id) {
     console.error("Failed to generate thumbnail in worker:", err);
   }
 
-  return { originalSegments, pngInfo, thumbnail, detectedType };
+  return { originalSegments, pngInfo, thumbnail, detectedType, dimensions };
 }
 
 async function compressImage({ file, quality, originalSegments, type }, id) {

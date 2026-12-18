@@ -37,6 +37,9 @@ dropzone.addEventListener('drop', e => {
   }
 });
 
+// Stable id per file, used to tag candidates and analysis results.
+let nextFileId = 1;
+
 // Handle incoming batch of uploaded files concurrently in parallel
 export async function handleUploadQueue(fileList) {
   if (fileList.length === 0) return;
@@ -73,24 +76,28 @@ export async function handleUploadQueue(fileList) {
     try {
       const originalUrl = URL.createObjectURL(file);
       // Parse metadata inside Web Worker concurrently
-      const { originalSegments, pngInfo, thumbnail, detectedType } = await runWorkerTask('extract_metadata', {
+      const { originalSegments, pngInfo, thumbnail, detectedType, dimensions } = await runWorkerTask('extract_metadata', {
         file,
         name: file.name,
         type: file.type
       });
 
       state.files.push({
+        id: nextFileId++,
         name: file.name,
         type: detectedType,
         size: file.size,
         fileObj: file,
         originalSegments: originalSegments,
         pngInfo: pngInfo,
+        dimensions: dimensions, // from the file header, before orientation
         originalUrl: originalUrl,
         thumbnail: thumbnail,
         compressedBlob: null,
         compressedSize: 0,
         compressedUrl: null,
+        generation: 0, // counts candidates; each new compressed Blob gets the next number
+        analysis: null, // see analysis.js
         quality: state.globalQuality,
         decision: 'pending' // 'pending' | 'accepted_original' | 'accepted_compressed'
       });
