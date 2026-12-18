@@ -799,14 +799,76 @@
     }
 
     .analysis-row {
+      margin: 12px 2px 0;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .analysis-line {
       display: flex;
       flex-wrap: wrap;
       align-items: baseline;
       gap: 6px 12px;
       min-height: 22px;
-      margin: 12px 2px 0;
-      font-size: 0.9rem;
+    }
+
+    .analysis-sizes:empty {
+      display: none;
+    }
+
+    .analysis-sizes strong {
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    .analysis-sizes .grew {
+      color: var(--error);
+    }
+
+    .analysis-sizes .saved {
+      color: var(--success);
+    }
+
+    .advanced-stats {
+      margin-top: 6px;
+    }
+
+    .advanced-stats summary {
+      cursor: pointer;
+      width: fit-content;
+      font-size: 0.82rem;
       color: var(--text-muted);
+      border-radius: 6px;
+      padding: 2px 4px;
+      margin-left: -4px;
+    }
+
+    .advanced-stats summary:focus-visible {
+      outline: 2px solid var(--purple-hover);
+      outline-offset: 2px;
+    }
+
+    .advanced-stats-list {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 4px 16px;
+      margin: 8px 0 0;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(15, 18, 36, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 0.82rem;
+    }
+
+    .advanced-stats-list dt {
+      color: var(--text-muted);
+    }
+
+    .advanced-stats-list dd {
+      margin: 0;
+      color: var(--text-main);
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
     }
 
     .analysis-score strong {
@@ -2034,8 +2096,15 @@
 
             <!-- Score and status of the candidate on screen -->
             <div id="analysis-row" class="analysis-row" data-status="none">
-              <span id="analysis-score" class="analysis-score" role="status" aria-live="polite"></span>
-              <span id="analysis-scope" class="analysis-scope"></span>
+              <div class="analysis-line">
+                <span id="analysis-sizes" class="analysis-sizes"></span>
+                <span id="analysis-score" class="analysis-score" role="status" aria-live="polite"></span>
+                <span id="analysis-scope" class="analysis-scope"></span>
+              </div>
+              <details id="advanced-stats" class="advanced-stats">
+                <summary>Advanced statistics</summary>
+                <dl id="advanced-stats-list" class="advanced-stats-list"></dl>
+              </details>
             </div>
 
             <!-- Controls grid -->
@@ -2153,6 +2222,14 @@
                 <span>Photos Accepted Compressed</span>
                 <span id="stats-cnt-comp" class="stats-val">0</span>
               </div>
+              <div class="stats-row">
+                <span>Full-resolution scores</span>
+                <span id="stats-scored" class="stats-val">0 of 0</span>
+              </div>
+              <div class="stats-row">
+                <span title="Mean of per-image SSIM over accepted compressed photos with a full-resolution score. Not a library-wide perceptual score.">Mean SSIM, accepted compressed (per image)</span>
+                <span id="stats-mean-ssim" class="stats-val">None</span>
+              </div>
             </div>
           </div>
 
@@ -2164,6 +2241,9 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                   d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
               </svg>
+            </button>
+            <button id="download-report-btn" class="nav-btn" style="justify-content:center; padding:14px;">
+              <span>Download report (CSV)</span>
             </button>
             <button id="restart-btn" class="nav-btn" style="justify-content:center; padding:14px;">
               <span>Start Over / New Batch</span>
@@ -2183,6 +2263,7 @@
                 <th>Original Size</th>
                 <th>Compressed Size</th>
                 <th>Savings</th>
+                <th>Similarity</th>
                 <th>Selection</th>
                 <th style="text-align:right">Action</th>
               </tr>

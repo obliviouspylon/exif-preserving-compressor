@@ -7,6 +7,7 @@ import './viewport.js';
 import './comparison.js';
 import './slider.js';
 import './difference-view.js';
+import './stats-panel.js';
 import './filmstrip.js';
 import './summary.js';
 import './layout.js';

@@ -116,7 +116,10 @@ test('Quality change: old map kept with an updating label, then replaced @compre
 
 test('Original toggle shows the original in place of the map; zoom is shared @compress', async ({ page }) => {
   await openDifference(page, [scene]);
+  // The viewport needs the measured original before 100% means anything.
+  await expect.poll(() => container(page).getAttribute('data-center-x').then(Number)).toBeGreaterThan(0);
   await page.click('#zoom-val');
+  await expect(page.locator('#zoom-val')).toHaveText('100%');
   const rel = await container(page).getAttribute('data-rel');
   await expect(page.locator('#diff-canvas')).toHaveClass(/pixelated/);
   await page.click('#diff-show-original');

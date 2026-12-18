@@ -20,6 +20,8 @@ import { isTooLarge, TOO_LARGE_MESSAGE } from './canvas-limit.js';
 import { analyzeCandidate, markStale, approvalState, onAnalysisChange } from './analysis.js';
 import { ssimDisplay } from './ssim.js';
 import { render as renderDifference } from './difference-view.js';
+import { renderStatsPanel } from './stats-panel.js';
+import { ensureDigest, decisionEvidence } from './report.js';
 
 // Compress single file in worker (with promise caching to prevent duplicate tasks)
 export function getOrCompressItem(fileItem) {
@@ -227,6 +229,10 @@ function showCandidate(fileItem, compressedBlob) {
   acceptCompressedBadge.textContent = formatBytes(compressedBlob.size);
   updateDecisionButtonsActiveState(fileItem);
   analyzeCandidate(fileItem, compressedBlob);
+  // Candidate identity: the digest of the final bytes.
+  ensureDigest(compressedBlob).then(() => {
+    if (state.files[state.currentIndex] === fileItem && fileItem.compressedBlob === compressedBlob) reflectAnalysis(fileItem);
+  });
 }
 
 function showCompressionError(fileItem, err) {
@@ -319,6 +325,15 @@ function makeDecision(choice) {
   }
   fileItem.decision = choice;
   fileItem.userSelected = true; // Mark as explicitly set by user
+  // Freeze what the decision was based on: the candidate and its score.
+  fileItem.evidence = decisionEvidence(fileItem);
+  const blob = fileItem.compressedBlob;
+  if (choice === 'accepted_compressed' && blob && !blob.sha256) {
+    ensureDigest(blob).then(hex => {
+      const e = fileItem.evidence;
+      if (e && e.candidateGeneration === blob.generation) e.candidateSha256 = hex;
+    });
+  }
   updateDecisionButtonsActiveState(fileItem);
 
   // Clean up compressed blob immediately if original is accepted
@@ -402,6 +417,7 @@ let compressionTimeout = null;
 function invalidateCandidateApproval(fileItem) {
   if (fileItem.decision !== 'accepted_compressed') return;
   fileItem.decision = 'pending';
+  fileItem.evidence = null;
   fileItem.userSelected = false;
   updateDecisionButtonsActiveState(fileItem);
   renderFilmstrip();
@@ -525,9 +541,16 @@ async function acceptAllRemainingOptimal() {
     for (const fileItem of pendingFiles) {
       if (state.currentView !== 'wizard') break;
 
-      const compressedBlob = await getOrCompressItem(fileItem);
-      if (compressedBlob.size < fileItem.size) {
+      let compressedBlob = null;
+      try {
+        compressedBlob = await getOrCompressItem(fileItem);
+      } catch (err) {
+        // An image above the canvas limit keeps its original.
+        if (err.message !== TOO_LARGE_MESSAGE) throw err;
+      }
+      if (compressedBlob && compressedBlob.size < fileItem.size) {
         fileItem.decision = 'accepted_compressed';
+        await ensureDigest(compressedBlob);
       } else {
         fileItem.decision = 'accepted_original';
         fileItem.compressedBlob = null;
@@ -538,6 +561,9 @@ async function acceptAllRemainingOptimal() {
         }
       }
       fileItem.userSelected = true;
+      // A bulk decision has no full score unless the image was reviewed;
+      // the report counts it as unscored.
+      fileItem.evidence = decisionEvidence(fileItem);
     }
 
     renderFilmstrip();
@@ -655,6 +681,7 @@ function reflectAnalysis(fileItem) {
   scopeEl.textContent = scope;
   updateApprovalGate(fileItem);
   renderDifference();
+  renderStatsPanel(fileItem);
 }
 
 function escapeHtml(text) {

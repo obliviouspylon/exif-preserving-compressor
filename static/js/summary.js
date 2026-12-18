@@ -12,6 +12,23 @@ import { showStatus, hideStatus } from './status.js';
 import { switchView } from './views.js';
 import { getOrCompressItem } from './wizard.js';
 import { renderQueue } from './upload.js';
+import { reportRow, reportSummary, toCsv } from './report.js';
+
+const statsScored = document.getElementById('stats-scored');
+const statsMeanSsim = document.getElementById('stats-mean-ssim');
+const downloadReportBtn = document.getElementById('download-report-btn');
+
+// Similarity cell: the score the decision was based on.
+function similarityCell(row) {
+  // The original's bytes are kept, so no candidate score applies to it.
+  if (row.decision === 'accepted_original') return '<span title="Original kept">N/A</span>';
+  if (row.ssimDisplay === null) {
+    const why = row.scoreStatus === 'unavailable' || row.scoreStatus === 'error' ? row.warnings : 'Not scored at decision time';
+    return `<span title="${escapeHtml(why || '')}">No score</span>`;
+  }
+  const scope = row.scope === 'full' ? 'full resolution' : 'preview estimate';
+  return `<span title="SSIM ${row.ssimRaw.toFixed(4)}, ${scope}">${row.ssimDisplay}/100${row.scope === 'full' ? '' : ' (preview)'}</span>`;
+}
 
 export function renderSummary() {
   summaryTableBody.innerHTML = '';
@@ -20,6 +37,8 @@ export function renderSummary() {
   let totalFinalSize = 0;
   let cntOrig = 0;
   let cntComp = 0;
+
+  const rows = state.files.map(reportRow);
 
   state.files.forEach((fileItem, idx) => {
     const sizeOrig = fileItem.size;
@@ -44,6 +63,7 @@ export function renderSummary() {
       <td style="font-weight: 600; color: ${savings > 0 ? 'var(--success)' : (savings < 0 ? 'var(--error)' : 'inherit')}">
         ${savings !== 0 ? `${savingsPct}%` : '0.0%'}
       </td>
+      <td>${similarityCell(rows[idx])}</td>
       <td>
         <span class="tbl-badge ${fileItem.decision === 'accepted_original' ? 'original' : 'compressed'}">
           ${fileItem.decision === 'accepted_original' ? 'Original' : 'Compressed'}
@@ -68,6 +88,15 @@ export function renderSummary() {
 
   statsCntOrig.textContent = cntOrig;
   statsCntComp.textContent = cntComp;
+
+  const summary = reportSummary(rows);
+  statsScored.textContent = `${summary.scoredFull} of ${summary.files}`;
+  statsMeanSsim.textContent = summary.meanSsimAccepted === null
+    ? 'None'
+    : (() => {
+      const n = summary.acceptedCompressed - summary.acceptedWithoutFullScore;
+      return `${summary.meanSsimAccepted.toFixed(4)} (${n} image${n === 1 ? '' : 's'})`;
+    })();
 
   // Success styling if savings exist
   if (totalSaved > 0) {
@@ -128,6 +157,19 @@ downloadZipBtn.addEventListener('click', async () => {
   } finally {
     downloadZipBtn.disabled = false;
   }
+});
+
+// Per-image report as CSV. It stays on this device: a local download.
+downloadReportBtn.addEventListener('click', () => {
+  const csv = toCsv(state.files.map(reportRow));
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'compression-report.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
 // Revoke all created URLs and empty files list
