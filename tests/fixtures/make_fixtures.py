@@ -1,4 +1,5 @@
-"""Generate the deterministic test fixtures in tests/fixtures/phase0/.
+"""Generate the deterministic test fixtures in tests/fixtures/phase0/ and
+tests/fixtures/viewer/.
 
 All images are synthetic (gradients and seeded noise), so the repository holds
 no personal photos. Run with the repository's virtual environment:
@@ -15,6 +16,8 @@ from PIL import Image, ImageCms
 
 OUT = Path(__file__).parent / "phase0"
 OUT.mkdir(parents=True, exist_ok=True)
+VIEWER = Path(__file__).parent / "viewer"
+VIEWER.mkdir(parents=True, exist_ok=True)
 
 XMP_HEADER = b"http://ns.adobe.com/xap/1.0/\x00"
 
@@ -81,6 +84,7 @@ def save_jpeg(name, pixels, *, exif=None, icc=None, xmp=None, quality=92):
     if xmp is not None:
         data = insert_app1_xmp(data, xmp)
     (OUT / name).write_bytes(data)
+    return data
 
 
 def png_chunk(kind, payload):
@@ -131,8 +135,60 @@ def main():
     (OUT / "webp_renamed.jpg").write_bytes(buf.getvalue())
     (OUT / "real.webp").write_bytes(buf.getvalue())
 
-    for path in sorted(OUT.iterdir()):
-        print(f"{path.name}: {path.stat().st_size} bytes")
+    make_viewer_fixtures(srgb_icc)
+
+    for folder in (OUT, VIEWER):
+        for path in sorted(folder.iterdir()):
+            print(f"{folder.name}/{path.name}: {path.stat().st_size} bytes")
+
+
+def scene(width, height):
+    """A synthetic photo-like scene: smooth sky, sharp edges, fine lines and
+    saturated discs, so compression changes are visible in screenshots."""
+    y, x = np.mgrid[0:height, 0:width]
+    img = np.zeros((height, width, 3), np.float64)
+    img[..., 0] = 40 + 80 * y / height
+    img[..., 1] = 90 + 100 * y / height
+    img[..., 2] = 200 - 60 * y / height
+    ground = y > height * 0.62
+    img[ground] = [70, 110, 50]
+    # Checkerboard block with hard edges.
+    block = (x > width * 0.06) & (x < width * 0.30) & (y > height * 0.12) & (y < height * 0.48)
+    checker = ((x // 8 + y // 8) % 2).astype(bool)
+    img[block & checker] = [250, 250, 250]
+    img[block & ~checker] = [10, 10, 10]
+    # One-pixel lines with growing spacing.
+    for i, col in enumerate(range(int(width * 0.36), int(width * 0.58), 1)):
+        if (col - int(width * 0.36)) % (2 + i // 12) == 0:
+            img[int(height * 0.12):int(height * 0.48), col] = [255, 230, 0]
+    # Saturated discs.
+    for cx, cy, r, colour in [(0.72, 0.3, 0.12, [220, 30, 40]), (0.86, 0.48, 0.08, [30, 60, 220]),
+                              (0.66, 0.78, 0.1, [240, 140, 20])]:
+        disc = (x - cx * width) ** 2 + (y - cy * height) ** 2 < (r * height) ** 2
+        img[disc] = colour
+    rng = np.random.default_rng(11)
+    img[ground] += rng.normal(0, 12, size=(int(ground.sum()), 3))
+    return np.clip(np.rint(img), 0, 255).astype(np.uint8)
+
+
+def make_viewer_fixtures(srgb_icc):
+    # Photo-sized JPEG for viewer and screenshot tests.
+    buf = io.BytesIO()
+    Image.fromarray(scene(960, 640), "RGB").save(buf, "JPEG", quality=95, exif=exif_bytes())
+    (VIEWER / "scene.jpg").write_bytes(buf.getvalue())
+
+    # PNG with an alpha ramp, a fully transparent hole and opaque areas, for
+    # the slider and difference-map transparency tests.
+    w, h = 480, 320
+    y, x = np.mgrid[0:h, 0:w]
+    alpha = np.full((h, w), 255, np.uint8)
+    alpha[:, w // 3:2 * w // 3] = (255 * (y[:, w // 3:2 * w // 3] / (h - 1))).astype(np.uint8)
+    hole = (x - 0.83 * w) ** 2 + (y - 0.5 * h) ** 2 < (0.12 * h) ** 2
+    alpha[hole] = 0
+    rgba = np.dstack([scene(w, h), alpha])
+    buf = io.BytesIO()
+    Image.fromarray(rgba, "RGBA").save(buf, "PNG")
+    (VIEWER / "alpha_scene.png").write_bytes(buf.getvalue())
 
 
 if __name__ == "__main__":

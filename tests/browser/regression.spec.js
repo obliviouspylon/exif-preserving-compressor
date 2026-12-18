@@ -34,8 +34,15 @@ async function upload(page, names) {
   await page.setInputFiles('#files-input', names.map(fixturePath));
 }
 
+// The upload progress bar hides 500 ms after the queue appears, which moves
+// the Start button up. Clicking before that can miss the button.
+async function waitForQueueReady(page) {
+  await expect(page.locator('#upload-progress-container')).toBeHidden();
+}
+
 async function openWizard(page, count) {
   await expect(page.locator('#queue-count')).toHaveText(`${count} Photo${count > 1 ? 's' : ''}`);
+  await waitForQueueReady(page);
   await page.click('#start-wizard-btn');
   await expect(page.locator('#view-wizard')).toHaveClass(/active/);
 }
@@ -140,6 +147,7 @@ test('Remove from queue and restart clear state', { tag: '@compress' }, async ({
   await expect(page.locator('#queue-count')).toHaveText('2 Photos');
   await page.locator('.queue-item button').first().click();
   await expect(page.locator('#queue-count')).toHaveText('1 Photo');
+  await waitForQueueReady(page);
   await page.click('#start-wizard-btn');
   await waitForCompressedSize(page);
   await page.keyboard.press('o');
