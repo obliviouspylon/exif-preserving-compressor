@@ -220,3 +220,12 @@ test('Changing quality after Accept Original keeps the decision', { tag: '@compr
   await expect(page.locator('#accept-original-btn')).toHaveClass(/selected/);
   await expect(page.locator('#complete-wizard-btn')).toBeVisible();
 });
+
+// F3 from the V01 audit: all three views must sit inside the page container,
+// so the summary follows the Width setting like the other views.
+test('All views sit inside the page container', async ({ page }) => {
+  await page.goto('/');
+  const parents = await page.evaluate(() =>
+    ['view-upload', 'view-wizard', 'view-summary'].map(id => document.getElementById(id).parentElement.className));
+  expect(parents).toEqual(['container', 'container', 'container']);
+});
