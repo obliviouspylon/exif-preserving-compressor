@@ -1,0 +1,150 @@
+// ---------------------------------
+// STEP 3: SUMMARY & ZIP EXPORT LOGIC
+// ---------------------------------
+import { state, ui } from './state.js';
+import {
+  statsPercentage, statsTotalOrig, statsTotalRes, statsTotalSaved, statsCntOrig, statsCntComp,
+  summaryTableBody, downloadZipBtn, restartBtn, queueBox
+} from './dom.js';
+import { formatBytes, escapeHtml } from './format.js';
+import { runWorkerTask, cancelWorkerTask } from './worker-client.js';
+import { showStatus, hideStatus } from './status.js';
+import { switchView } from './views.js';
+import { getOrCompressItem } from './wizard.js';
+import { renderQueue } from './upload.js';
+
+export function renderSummary() {
+  summaryTableBody.innerHTML = '';
+
+  let totalOriginalSize = 0;
+  let totalFinalSize = 0;
+  let cntOrig = 0;
+  let cntComp = 0;
+
+  state.files.forEach((fileItem, idx) => {
+    const sizeOrig = fileItem.size;
+    const sizeRes = fileItem.decision === 'accepted_compressed' ? fileItem.compressedSize : fileItem.size;
+
+    totalOriginalSize += sizeOrig;
+    totalFinalSize += sizeRes;
+
+    if (fileItem.decision === 'accepted_original') cntOrig++;
+    else cntComp++;
+
+    const savings = sizeOrig - sizeRes;
+    const savingsPct = ((savings / sizeOrig) * 100).toFixed(1);
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>
+        <div class="tbl-name" title="${escapeHtml(fileItem.name)}">${escapeHtml(fileItem.name)}</div>
+      </td>
+      <td>${formatBytes(sizeOrig)}</td>
+      <td>${formatBytes(sizeRes)}</td>
+      <td style="font-weight: 600; color: ${savings > 0 ? 'var(--success)' : (savings < 0 ? 'var(--error)' : 'inherit')}">
+        ${savings !== 0 ? `${savingsPct}%` : '0.0%'}
+      </td>
+      <td>
+        <span class="tbl-badge ${fileItem.decision === 'accepted_original' ? 'original' : 'compressed'}">
+          ${fileItem.decision === 'accepted_original' ? 'Original' : 'Compressed'}
+        </span>
+      </td>
+      <td style="text-align: right">
+        <button class="tbl-action-edit" onclick="goToWizardItem(${idx})">Modify</button>
+      </td>
+    `;
+    summaryTableBody.appendChild(tr);
+  });
+
+  // Update aggregate badges
+  statsTotalOrig.textContent = formatBytes(totalOriginalSize);
+  statsTotalRes.textContent = formatBytes(totalFinalSize);
+
+  const totalSaved = totalOriginalSize - totalFinalSize;
+  statsTotalSaved.textContent = formatBytes(totalSaved);
+
+  const savedPct = totalOriginalSize > 0 ? ((totalSaved / totalOriginalSize) * 100).toFixed(1) : '0';
+  statsPercentage.textContent = `${savedPct}%`;
+
+  statsCntOrig.textContent = cntOrig;
+  statsCntComp.textContent = cntComp;
+
+  // Success styling if savings exist
+  if (totalSaved > 0) {
+    statsPercentage.style.color = "var(--success)";
+  } else {
+    statsPercentage.style.color = "var(--text-main)";
+  }
+}
+
+// Called from the inline onclick handler that renderSummary generates.
+window.goToWizardItem = function (idx) {
+  state.currentIndex = idx;
+  switchView('wizard');
+};
+
+// Compile accepted buffers into ZIP client-side via Worker
+downloadZipBtn.addEventListener('click', async () => {
+  downloadZipBtn.disabled = true;
+  showStatus('Compiling photos and generating download ZIP...', 'processing');
+
+  try {
+    // Ensure any active or missing compression is fully resolved
+    const filesPayload = await Promise.all(state.files.map(async fileItem => {
+      let blob;
+      if (fileItem.decision === 'accepted_compressed') {
+        if (fileItem.compressedBlob) {
+          blob = fileItem.compressedBlob;
+        } else if (fileItem.compressionPromise) {
+          blob = await fileItem.compressionPromise;
+        } else {
+          blob = await getOrCompressItem(fileItem);
+        }
+      } else {
+        blob = fileItem.fileObj;
+      }
+      return {
+        name: fileItem.name,
+        blob: blob
+      };
+    }));
+
+    const zipBlob = await runWorkerTask('generate_zip', { files: filesPayload });
+
+    // Trigger save download
+    const url = URL.createObjectURL(zipBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'compressed-photos-archive.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    showStatus('ZIP downloaded successfully!', 'success');
+  } catch (err) {
+    console.error("ZIP packaging error: ", err);
+    showStatus(`Failed compiling ZIP: ${err.message}`, 'error');
+  } finally {
+    downloadZipBtn.disabled = false;
+  }
+});
+
+// Revoke all created URLs and empty files list
+restartBtn.addEventListener('click', () => {
+  state.files.forEach(f => {
+    if (f.originalUrl) URL.revokeObjectURL(f.originalUrl);
+    if (f.compressedUrl) URL.revokeObjectURL(f.compressedUrl);
+    if (f.filmstripDom) f.filmstripDom.remove();
+    if (f.activeWorkerTaskId !== undefined && f.activeWorkerTaskId !== null) {
+      cancelWorkerTask(f.activeWorkerTaskId);
+    }
+  });
+  state.files = [];
+  state.currentIndex = 0;
+  ui.isToastDismissed = false;
+  queueBox.style.display = 'none';
+  renderQueue();
+  hideStatus();
+  switchView('upload');
+});

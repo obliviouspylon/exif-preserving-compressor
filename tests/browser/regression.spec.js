@@ -1,0 +1,162 @@
+// End-to-end regression tests for the existing flow: upload, compress,
+// decide, ZIP. They also cover the Phase 0 fixes in a real browser.
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { readZip } from '../helpers/zip.js';
+import { exifOrientation, xmpOrientation, exifIfd0, jpegSize, hasIccProfile, pngChunks } from '../helpers/image-meta.js';
+
+// Print page errors so a failing run shows the cause in the test log.
+test.beforeEach(async ({ page }) => {
+  page.on("pageerror", err => console.log("[pageerror]", err.message));
+  page.on("console", msg => { if (msg.type() === "error") console.log("[console.error]", msg.text()); });
+});
+
+// The compressor draws in OffscreenCanvas inside its worker. Playwright's
+// Windows WebKit build has no OffscreenCanvas in workers, although Safari 16.4
+// and later has it. Tests tagged @compress skip there; Safari is tested by
+// hand in V08.
+test.beforeEach(async ({ page }, testInfo) => {
+  if (!testInfo.tags.includes('@compress')) return;
+  await page.goto('/');
+  const hasWorkerCanvas = await page.evaluate(() => new Promise(resolve => {
+    const src = 'postMessage(typeof OffscreenCanvas !== "undefined")';
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = e => { resolve(e.data); w.terminate(); };
+  }));
+  test.skip(!hasWorkerCanvas, 'No OffscreenCanvas in workers in this browser build');
+});
+
+const fixturePath = name => fileURLToPath(new URL(`../fixtures/phase0/${name}`, import.meta.url));
+
+async function upload(page, names) {
+  await page.goto('/');
+  await page.setInputFiles('#files-input', names.map(fixturePath));
+}
+
+async function openWizard(page, count) {
+  await expect(page.locator('#queue-count')).toHaveText(`${count} Photo${count > 1 ? 's' : ''}`);
+  await page.click('#start-wizard-btn');
+  await expect(page.locator('#view-wizard')).toHaveClass(/active/);
+}
+
+async function waitForCompressedSize(page) {
+  await expect(page.locator('#size-compressed')).toHaveText(/(Bytes|KB|MB) \(/, { timeout: 20_000 });
+}
+
+async function finishAndDownload(page) {
+  await page.click('#complete-wizard-btn');
+  await expect(page.locator('#view-summary')).toHaveClass(/active/);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#download-zip-btn'),
+  ]);
+  expect(download.suggestedFilename()).toBe('compressed-photos-archive.zip');
+  return readZip(readFileSync(await download.path()));
+}
+
+test('JPEG: compressed output keeps EXIF and resets EXIF and XMP orientation', { tag: '@compress' }, async ({ page }) => {
+  await upload(page, ['jpeg_orient6_xmp_attr.jpg']);
+  await openWizard(page, 1);
+  await waitForCompressedSize(page);
+  await page.click('#accept-compressed-btn');
+  await expect(page.locator('#complete-wizard-btn')).toBeVisible();
+
+  const entries = await finishAndDownload(page);
+  expect(entries.map(e => e.name)).toEqual(['jpeg_orient6_xmp_attr.jpg']);
+  const out = entries[0].data;
+  expect(out.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+  expect(exifOrientation(out)).toBe(1);
+  expect(xmpOrientation(out)).toBe(1);
+  expect(exifIfd0(out).get(0x010f)).toBe('FixtureCam');
+  // Stored 64x32 with orientation 6: the output pixels are upright, 32x64.
+  expect(jpegSize(out)).toEqual({ width: 32, height: 64 });
+});
+
+test('JPEG: ICC profile survives compression', { tag: '@compress' }, async ({ page }) => {
+  await upload(page, ['jpeg_srgb_icc.jpg']);
+  await openWizard(page, 1);
+  await waitForCompressedSize(page);
+  await page.click('#accept-compressed-btn');
+  const [entry] = await finishAndDownload(page);
+  expect(hasIccProfile(entry.data)).toBe(true);
+});
+
+test('Accept original: ZIP holds the original bytes unchanged', { tag: '@compress' }, async ({ page }) => {
+  await upload(page, ['jpeg_xmp_only_orient6.jpg']);
+  await openWizard(page, 1);
+  await waitForCompressedSize(page);
+  await page.click('#accept-original-btn');
+  const [entry] = await finishAndDownload(page);
+  expect(entry.data.equals(readFileSync(fixturePath('jpeg_xmp_only_orient6.jpg')))).toBe(true);
+});
+
+test('PNG: output stays PNG and keeps gAMA and tEXt without a conflicting sRGB', { tag: '@compress' }, async ({ page }) => {
+  await upload(page, ['png_rgba_gama.png']);
+  await openWizard(page, 1);
+  await waitForCompressedSize(page);
+  await page.click('#accept-compressed-btn');
+  const [entry] = await finishAndDownload(page);
+  expect(entry.name).toBe('png_rgba_gama.png');
+  const types = pngChunks(entry.data).map(c => c.type);
+  expect(types[0]).toBe('IHDR');
+  expect(types).toContain('gAMA');
+  expect(types).toContain('tEXt');
+  expect(types).not.toContain('sRGB');
+  expect(types).not.toContain('iCCP');
+});
+
+test('Keyboard decisions and multi-file flow reach the summary', { tag: '@compress' }, async ({ page }) => {
+  await upload(page, ['jpeg_srgb_icc.jpg', 'png_icc.png']);
+  await openWizard(page, 2);
+  await waitForCompressedSize(page);
+  await page.keyboard.press('c');
+  await expect(page.locator('#wizard-step-index')).toHaveText('Image 2 of 2');
+  await waitForCompressedSize(page);
+  await page.keyboard.press('o');
+  await expect(page.locator('#complete-wizard-btn')).toBeVisible();
+  const entries = await finishAndDownload(page);
+  expect(entries.map(e => e.name).sort()).toEqual(['jpeg_srgb_icc.jpg', 'png_icc.png']);
+  await expect(page.locator('#stats-cnt-comp')).toHaveText('1');
+  await expect(page.locator('#stats-cnt-orig')).toHaveText('1');
+});
+
+test('Unsupported files are skipped with an alert, including WebP renamed to .jpg', async ({ page }) => {
+  const messages = [];
+  page.on('dialog', async dialog => {
+    messages.push(dialog.message());
+    await dialog.accept();
+  });
+  await upload(page, ['webp_renamed.jpg', 'real.webp']);
+  await expect.poll(() => messages.length).toBe(1);
+  expect(messages[0]).toContain('Skipped 2 file(s)');
+  expect(messages[0]).toContain('webp_renamed.jpg');
+  expect(messages[0]).toContain('real.webp');
+  await expect(page.locator('#queue-box')).toBeHidden();
+});
+
+test('Remove from queue and restart clear state', { tag: '@compress' }, async ({ page }) => {
+  await upload(page, ['jpeg_srgb_icc.jpg', 'png_icc.png']);
+  await expect(page.locator('#queue-count')).toHaveText('2 Photos');
+  await page.locator('.queue-item button').first().click();
+  await expect(page.locator('#queue-count')).toHaveText('1 Photo');
+  await page.click('#start-wizard-btn');
+  await waitForCompressedSize(page);
+  await page.keyboard.press('o');
+  await page.click('#complete-wizard-btn');
+  await page.click('#restart-btn');
+  await expect(page.locator('#view-upload')).toHaveClass(/active/);
+  await expect(page.locator('#queue-box')).toBeHidden();
+});
+
+test('No console errors during a normal session', { tag: '@compress' }, async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+  await upload(page, ['jpeg_srgb_icc.jpg']);
+  await openWizard(page, 1);
+  await waitForCompressedSize(page);
+  await page.click('#accept-compressed-btn');
+  await finishAndDownload(page);
+  expect(errors).toEqual([]);
+});

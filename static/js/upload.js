@@ -1,0 +1,204 @@
+// ---------------------------------
+// VIEW 1: UPLOAD LOGIC
+// ---------------------------------
+import { state } from './state.js';
+import {
+  dropzone, filesInput, queueBox, queueList, queueCount, startWizardBtn,
+  uploadProgressContainer, uploadProgressFill, uploadProgressLabel, uploadProgressPercent
+} from './dom.js';
+import { formatBytes, escapeHtml, isSupportedUpload } from './format.js';
+import { runWorkerTask, cancelWorkerTask } from './worker-client.js';
+import { switchView } from './views.js';
+
+dropzone.addEventListener('click', () => filesInput.click());
+
+filesInput.addEventListener('change', () => {
+  handleUploadQueue(filesInput.files);
+  filesInput.value = '';
+});
+
+['dragenter', 'dragover'].forEach(name => {
+  dropzone.addEventListener(name, e => {
+    e.preventDefault();
+    dropzone.classList.add('dragover');
+  });
+});
+
+['dragleave', 'drop'].forEach(name => {
+  dropzone.addEventListener(name, e => {
+    e.preventDefault();
+    dropzone.classList.remove('dragover');
+  });
+});
+
+dropzone.addEventListener('drop', e => {
+  if (e.dataTransfer.files) {
+    handleUploadQueue(e.dataTransfer.files);
+  }
+});
+
+// Handle incoming batch of uploaded files concurrently in parallel
+export async function handleUploadQueue(fileList) {
+  if (fileList.length === 0) return;
+
+  uploadProgressContainer.style.display = 'flex';
+  startWizardBtn.disabled = true;
+
+  const total = fileList.length;
+  let processed = 0;
+  updateProgressBar(0, total);
+
+  const concurrency = 4; // Process up to 4 files concurrently
+  const queue = [...fileList];
+  const skippedNames = [];
+
+  const processNext = async () => {
+    if (queue.length === 0) return;
+    const file = queue.shift();
+
+    if (!isSupportedUpload(file.name, file.type)) {
+      skippedNames.push(file.name);
+      processed++;
+      updateProgressBar(processed, total);
+      return processNext();
+    }
+
+    // Avoid duplicate uploads by signature
+    if (state.files.some(f => f.name === file.name && f.size === file.size)) {
+      processed++;
+      updateProgressBar(processed, total);
+      return processNext();
+    }
+
+    try {
+      const originalUrl = URL.createObjectURL(file);
+      // Parse metadata inside Web Worker concurrently
+      const { originalSegments, pngInfo, thumbnail, detectedType } = await runWorkerTask('extract_metadata', {
+        file,
+        name: file.name,
+        type: file.type
+      });
+
+      state.files.push({
+        name: file.name,
+        type: detectedType,
+        size: file.size,
+        fileObj: file,
+        originalSegments: originalSegments,
+        pngInfo: pngInfo,
+        originalUrl: originalUrl,
+        thumbnail: thumbnail,
+        compressedBlob: null,
+        compressedSize: 0,
+        compressedUrl: null,
+        quality: state.globalQuality,
+        decision: 'pending' // 'pending' | 'accepted_original' | 'accepted_compressed'
+      });
+    } catch (err) {
+      console.error("Error reading file metadata via worker: ", err);
+      skippedNames.push(file.name);
+    }
+
+    processed++;
+    updateProgressBar(processed, total);
+    await processNext();
+  };
+
+  const workers = [];
+  for (let i = 0; i < Math.min(concurrency, fileList.length); i++) {
+    workers.push(processNext());
+  }
+  await Promise.all(workers);
+
+  if (skippedNames.length > 0) {
+    const shown = skippedNames.slice(0, 10).join('\n');
+    const more = skippedNames.length > 10 ? `\n...and ${skippedNames.length - 10} more` : '';
+    alert(`Skipped ${skippedNames.length} file(s). Only JPEG and PNG files are supported, and output always keeps the original format.\n\n${shown}${more}`);
+  }
+
+  // Delay progress bar hide slightly for visual polish
+  setTimeout(() => {
+    uploadProgressContainer.style.display = 'none';
+    uploadProgressFill.style.width = '0%';
+  }, 500);
+
+  renderQueue();
+}
+
+function updateProgressBar(curr, total) {
+  const pct = Math.round((curr / total) * 100);
+  uploadProgressFill.style.width = pct + '%';
+  uploadProgressLabel.textContent = `Reading & extracting metadata (${curr}/${total})...`;
+  uploadProgressPercent.textContent = pct + '%';
+}
+
+// Render files queue list UI
+export function renderQueue() {
+  queueList.innerHTML = '';
+
+  if (state.files.length === 0) {
+    queueBox.style.display = 'none';
+    startWizardBtn.disabled = true;
+    return;
+  }
+
+  queueBox.style.display = 'block';
+  startWizardBtn.disabled = false;
+  queueCount.textContent = `${state.files.length} Photo${state.files.length > 1 ? 's' : ''}`;
+
+  state.files.forEach((fileItem, idx) => {
+    const item = document.createElement('div');
+    item.className = 'queue-item';
+
+    const imageSvg = `
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+      </svg>
+    `;
+
+    const trashSvg = `
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+      </svg>
+    `;
+
+    item.innerHTML = `
+      <div class="queue-info">
+        <div class="queue-icon">${imageSvg}</div>
+        <div class="queue-details">
+          <span class="queue-name" title="${escapeHtml(fileItem.name)}">${escapeHtml(fileItem.name)}</span>
+          <span class="queue-size">${formatBytes(fileItem.size)}</span>
+        </div>
+      </div>
+      <button type="button" class="btn-icon-danger" onclick="removeQueueItem(${idx})" title="Remove photo">
+        ${trashSvg}
+      </button>
+    `;
+    queueList.appendChild(item);
+  });
+}
+
+// Called from the inline onclick handler that renderQueue generates.
+window.removeQueueItem = function (idx) {
+  const fileItem = state.files[idx];
+  if (fileItem.originalUrl) {
+    URL.revokeObjectURL(fileItem.originalUrl);
+  }
+  if (fileItem.compressedUrl) {
+    URL.revokeObjectURL(fileItem.compressedUrl);
+  }
+  if (fileItem.filmstripDom) {
+    fileItem.filmstripDom.remove();
+  }
+  if (fileItem.activeWorkerTaskId !== undefined && fileItem.activeWorkerTaskId !== null) {
+    cancelWorkerTask(fileItem.activeWorkerTaskId);
+    fileItem.activeWorkerTaskId = null;
+  }
+  state.files.splice(idx, 1);
+  renderQueue();
+};
+
+startWizardBtn.addEventListener('click', () => {
+  state.currentIndex = 0;
+  switchView('wizard');
+});

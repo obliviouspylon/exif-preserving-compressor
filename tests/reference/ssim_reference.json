@@ -1,0 +1,115 @@
+{
+  "algorithm": "ssim-luma-v1",
+  "tolerance": 1e-06,
+  "generator": {
+    "python": "3.11.9",
+    "scikit-image": "0.26.0",
+    "numpy": "2.4.6",
+    "scipy": "1.17.1"
+  },
+  "parameters": {
+    "luma": [
+      0.2126,
+      0.7152,
+      0.0722
+    ],
+    "window": "gaussian",
+    "windowSize": 11,
+    "sigma": 1.5,
+    "K1": 0.01,
+    "K2": 0.03,
+    "L": 255,
+    "covariance": "population",
+    "edges": "valid interior only"
+  },
+  "pairs": [
+    {
+      "name": "identical",
+      "a": "tests/fixtures/ssim/identical_a.png",
+      "b": "tests/fixtures/ssim/identical_b.png",
+      "width": 64,
+      "height": 48,
+      "ssimRaw": 1.0
+    },
+    {
+      "name": "one_pixel_plus",
+      "a": "tests/fixtures/ssim/one_pixel_plus_a.png",
+      "b": "tests/fixtures/ssim/one_pixel_plus_b.png",
+      "width": 64,
+      "height": 48,
+      "ssimRaw": 0.9985750306592305
+    },
+    {
+      "name": "one_pixel_minus",
+      "a": "tests/fixtures/ssim/one_pixel_minus_a.png",
+      "b": "tests/fixtures/ssim/one_pixel_minus_b.png",
+      "width": 64,
+      "height": 48,
+      "ssimRaw": 0.9988666087270527
+    },
+    {
+      "name": "gaussian_noise_5",
+      "a": "tests/fixtures/ssim/gaussian_noise_5_a.png",
+      "b": "tests/fixtures/ssim/gaussian_noise_5_b.png",
+      "width": 64,
+      "height": 48,
+      "ssimRaw": 0.9747402341860721
+    },
+    {
+      "name": "box_blur_3x3",
+      "a": "tests/fixtures/ssim/box_blur_3x3_a.png",
+      "b": "tests/fixtures/ssim/box_blur_3x3_b.png",
+      "width": 64,
+      "height": 48,
+      "ssimRaw": 0.46609851725020024
+    },
+    {
+      "name": "equal_luma_colour_shift",
+      "a": "tests/fixtures/ssim/equal_luma_colour_shift_a.png",
+      "b": "tests/fixtures/ssim/equal_luma_colour_shift_b.png",
+      "width": 64,
+      "height": 48,
+      "ssimRaw": 0.9987170984021556
+    },
+    {
+      "name": "constant_vs_constant",
+      "a": "tests/fixtures/ssim/constant_vs_constant_a.png",
+      "b": "tests/fixtures/ssim/constant_vs_constant_b.png",
+      "width": 32,
+      "height": 32,
+      "ssimRaw": 0.9459578178813928
+    },
+    {
+      "name": "inverted",
+      "a": "tests/fixtures/ssim/inverted_a.png",
+      "b": "tests/fixtures/ssim/inverted_b.png",
+      "width": 64,
+      "height": 48,
+      "ssimRaw": -0.6146877270100294
+    },
+    {
+      "name": "large_blocky_300x200",
+      "a": "tests/fixtures/ssim/large_blocky_300x200_a.png",
+      "b": "tests/fixtures/ssim/large_blocky_300x200_b.png",
+      "width": 300,
+      "height": 200,
+      "ssimRaw": 0.2503319032374368
+    },
+    {
+      "name": "exactly_11x11",
+      "a": "tests/fixtures/ssim/exactly_11x11_a.png",
+      "b": "tests/fixtures/ssim/exactly_11x11_b.png",
+      "width": 11,
+      "height": 11,
+      "ssimRaw": 0.8397622484617783
+    },
+    {
+      "name": "too_small_16x10",
+      "a": "tests/fixtures/ssim/too_small_16x10_a.png",
+      "b": "tests/fixtures/ssim/too_small_16x10_b.png",
+      "width": 16,
+      "height": 10,
+      "ssimRaw": null
+    }
+  ]
+}

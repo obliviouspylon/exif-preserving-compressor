@@ -1,0 +1,8 @@
+# The image only serves static/. Keep development tooling out of the build context.
+node_modules/
+.venv/
+.cache/
+tests/
+test-results/
+playwright-report/
+.git/

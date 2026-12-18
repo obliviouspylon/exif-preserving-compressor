@@ -1,0 +1,590 @@
+// ---------------------------------
+// VIEW 2: COMPRESSION & COMPARISON WIZARD
+// ---------------------------------
+import { state, ui } from './state.js';
+import {
+  wizardStepIndex, wizardFileName, imgOriginal, imgCompressed, sizeOriginal, sizeCompressed,
+  qualitySlider, qualityValBadge, qualityGroup, pngInfoGroup, allowAbove85,
+  acceptOriginalBtn, acceptCompressedBtn, acceptOriginalBadge, acceptCompressedBadge,
+  acceptAllOptimalBtn, completeWizardBtn, nextBtn, prevBtn
+} from './dom.js';
+import { formatBytes } from './format.js';
+import { runWorkerTask, cancelWorkerTask } from './worker-client.js';
+import { showStatus, hideStatus } from './status.js';
+import { switchView } from './views.js';
+import { renderFilmstrip } from './filmstrip.js';
+import { scrollActiveItemIntoView } from './layout.js';
+
+// Compress single file in worker (with promise caching to prevent duplicate tasks)
+export function getOrCompressItem(fileItem) {
+  if (fileItem.compressedBlob && fileItem.compressedBlob.qualityTag === fileItem.quality) {
+    return Promise.resolve(fileItem.compressedBlob);
+  }
+
+  if (fileItem.compressionPromise && fileItem.compressionPromise.qualityTag === fileItem.quality) {
+    return fileItem.compressionPromise;
+  }
+
+  // Cancel any active stale worker task for this file
+  if (fileItem.activeWorkerTaskId !== undefined && fileItem.activeWorkerTaskId !== null) {
+    cancelWorkerTask(fileItem.activeWorkerTaskId);
+    fileItem.activeWorkerTaskId = null;
+  }
+
+  let currentTaskId = null;
+  const promise = (async () => {
+    try {
+      const finalBlob = await runWorkerTask('compress', {
+        file: fileItem.fileObj,
+        quality: fileItem.quality,
+        originalSegments: fileItem.originalSegments,
+        type: fileItem.type
+      }, (id) => {
+        currentTaskId = id;
+        fileItem.activeWorkerTaskId = id;
+      });
+
+      finalBlob.qualityTag = fileItem.quality;
+
+      // Only cache compressed blob if the promise has not been cancelled/cleared by GC
+      if (fileItem.compressionPromise === promise) {
+        fileItem.compressedBlob = finalBlob;
+        fileItem.compressedSize = finalBlob.size;
+      }
+      return finalBlob;
+    } catch (err) {
+      throw new Error("Failed to render and compress image via worker: " + err.message);
+    } finally {
+      if (fileItem.compressionPromise === promise) {
+        fileItem.compressionPromise = null;
+      }
+      if (fileItem.activeWorkerTaskId === currentTaskId) {
+        fileItem.activeWorkerTaskId = null;
+      }
+    }
+  })();
+
+  promise.qualityTag = fileItem.quality;
+  fileItem.compressionPromise = promise;
+  return promise;
+}
+
+async function prefetchNextItem() {
+  const nextIndex = state.currentIndex + 1;
+  if (nextIndex >= state.files.length) return;
+
+  const nextFile = state.files[nextIndex];
+  // Only prefetch if not already compressed for its quality
+  if (nextFile.compressedBlob && nextFile.compressedBlob.qualityTag === nextFile.quality) {
+    return;
+  }
+
+  try {
+    await getOrCompressItem(nextFile);
+  } catch (err) {
+    console.warn("Background prefetch compression failed: ", err);
+  }
+}
+
+// Load active image to comparison view
+export async function renderWizardItem() {
+  if (state.files.length === 0) return;
+
+  // Unload active preview images immediately to release GPU memory and prevent visual flash
+  const spacerGif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  imgOriginal.src = spacerGif;
+  imgCompressed.src = spacerGif;
+
+  // GC: Clean up unused Object URLs and compressed blobs
+  state.files.forEach((fileItem, idx) => {
+    // Revoke Object URLs for any non-active item to free GPU/texture memory
+    if (idx !== state.currentIndex) {
+      if (fileItem.compressedUrl) {
+        URL.revokeObjectURL(fileItem.compressedUrl);
+        fileItem.compressedUrl = null;
+      }
+    }
+
+    // Clear cached compressed blobs for non-active, non-prefetched pending items,
+    // or items that accepted the original file, to free CPU memory.
+    if (idx !== state.currentIndex && idx !== state.currentIndex + 1) {
+      if (fileItem.activeWorkerTaskId !== undefined && fileItem.activeWorkerTaskId !== null) {
+        cancelWorkerTask(fileItem.activeWorkerTaskId);
+        fileItem.activeWorkerTaskId = null;
+      }
+      if (fileItem.decision === 'pending' || fileItem.decision === 'accepted_original') {
+        fileItem.compressedBlob = null;
+        fileItem.compressedSize = 0;
+        fileItem.compressionPromise = null;
+      }
+    }
+  });
+
+  const fileItem = state.files[state.currentIndex];
+
+  // Update basic headers
+  wizardStepIndex.textContent = `Image ${state.currentIndex + 1} of ${state.files.length}`;
+  wizardFileName.textContent = fileItem.name;
+
+  sizeOriginal.textContent = formatBytes(fileItem.size);
+  sizeCompressed.innerHTML = `<span class="spinner"></span> Sizing...`;
+
+  // Setup inputs depending on type
+  const isPng = fileItem.type === 'image/png';
+  if (isPng) {
+    qualityGroup.style.display = 'none';
+    pngInfoGroup.style.display = 'flex';
+  } else {
+    qualityGroup.style.display = 'block';
+    pngInfoGroup.style.display = 'none';
+
+    // Configure limits based on loaded quality and checkbox state
+    if (fileItem.quality > 85) {
+      allowAbove85.checked = true;
+      qualitySlider.max = 100;
+    } else {
+      // Locked at 85 by default unless checkbox is already checked
+      if (allowAbove85.checked) {
+        qualitySlider.max = 100;
+      } else {
+        qualitySlider.max = 85;
+      }
+    }
+
+    qualitySlider.value = fileItem.quality;
+    qualityValBadge.textContent = fileItem.quality;
+    updateSliderColorAndTrack();
+  }
+
+  // Render Left Panel (Original)
+  imgOriginal.src = fileItem.originalUrl;
+
+  // Configure next/prev buttons immediately so navigation is never blocked
+  const hasPending = state.files.some(f => f.decision === 'pending');
+  nextBtn.disabled = (state.currentIndex === state.files.length - 1) && !hasPending;
+  prevBtn.disabled = state.currentIndex === 0;
+
+  try {
+    const compressedBlob = await getOrCompressItem(fileItem);
+
+    // Guard against stale callbacks if the user navigated away while compressing
+    if (state.files[state.currentIndex] !== fileItem) {
+      return;
+    }
+
+    // Clean up previous compressed URL
+    if (fileItem.compressedUrl) {
+      URL.revokeObjectURL(fileItem.compressedUrl);
+    }
+    fileItem.compressedUrl = URL.createObjectURL(compressedBlob);
+
+    // Render Right Panel (Compressed)
+    imgCompressed.src = fileItem.compressedUrl;
+
+    // Sizing badges
+    const ratio = ((fileItem.size - compressedBlob.size) / fileItem.size) * 100;
+    sizeCompressed.textContent = `${formatBytes(compressedBlob.size)} (${ratio >= 0 ? '-' : '+'}${Math.abs(ratio).toFixed(1)}%)`;
+    if (ratio > 0) {
+      sizeCompressed.className = "size-badge savings";
+    } else if (ratio < 0) {
+      sizeCompressed.className = "size-badge bloated";
+    } else {
+      sizeCompressed.className = "size-badge";
+    }
+
+    updateSizeWarning(fileItem, compressedBlob.size);
+
+    // Update decision button subtexts
+    acceptOriginalBadge.textContent = formatBytes(fileItem.size);
+    acceptCompressedBadge.textContent = formatBytes(compressedBlob.size);
+
+    // Highlight active choices
+    updateDecisionButtonsActiveState(fileItem);
+  } catch (err) {
+    if (err.message !== "Task cancelled") {
+      console.error("Compression rendering error: ", err);
+      sizeCompressed.textContent = "Err compressing";
+      sizeCompressed.className = "size-badge";
+    }
+  }
+
+  // Keep filmstrip active element updated
+  renderFilmstrip();
+  scrollActiveItemIntoView();
+
+  // Pre-compress next image in background after idle
+  setTimeout(() => {
+    prefetchNextItem();
+  }, 300);
+}
+
+function updateSizeWarning(fileItem, compressedSize) {
+  const sizeWarningGroup = document.getElementById('size-warning-group');
+  const sizeWarningExplanation = document.getElementById('size-warning-explanation');
+  if (!sizeWarningGroup || !sizeWarningExplanation) return;
+
+  if (compressedSize > fileItem.size) {
+    let explanation = "";
+    if (fileItem.type === 'image/png') {
+      explanation = "Canvas-based PNG re-encoding is lossless but converts pixel data to standard 8-bit RGBA (24/32-bit color). ";
+      if (fileItem.pngInfo) {
+        const { bitDepth, colorType } = fileItem.pngInfo;
+        const typeNames = {
+          0: "Grayscale",
+          2: "Truecolor (RGB)",
+          3: "Indexed/Palette Color",
+          4: "Grayscale with Alpha",
+          6: "Truecolor with Alpha (RGBA)"
+        };
+        const typeName = typeNames[colorType] || `Type ${colorType}`;
+        explanation += `The original PNG uses <strong>${bitDepth}-bit ${typeName}</strong>. `;
+        if (colorType === 3) {
+          explanation += "Converting indexed colors to full RGBA pixels adds significant data overhead. ";
+        } else if (bitDepth === 16) {
+          explanation += "Re-encoding downsamples 16-bit channels to standard 8-bit channels but raw RGBA formatting can still bloat highly compressed files. ";
+        } else {
+          explanation += "Re-encoding raw pixels loses the original file's specialized compression filters and optimizations (e.g. OptiPNG/Zopfli). ";
+        }
+      } else {
+        explanation += "This original file may have indexed colors, lower bit depths, or highly optimized compression filters that canvas re-encoding cannot match. ";
+      }
+    } else {
+      explanation = "Re-compressing this JPEG at the selected quality setting yields a larger file than the original. This occurs if the original image was already highly compressed, or if the quality slider is set too high. Try lowering the quality setting.";
+    }
+    sizeWarningExplanation.innerHTML = explanation;
+    sizeWarningGroup.style.display = 'flex';
+  } else {
+    sizeWarningGroup.style.display = 'none';
+  }
+}
+
+function updateDecisionButtonsActiveState(fileItem) {
+  acceptOriginalBtn.classList.remove('selected', 'recommended');
+  acceptCompressedBtn.classList.remove('selected', 'recommended');
+
+  if (fileItem.decision !== 'pending') {
+    if (fileItem.decision === 'accepted_original') {
+      acceptOriginalBtn.classList.add('selected');
+    } else if (fileItem.decision === 'accepted_compressed') {
+      acceptCompressedBtn.classList.add('selected');
+    }
+  } else {
+    // Highlight only the border/outline for the recommended (smaller) one
+    const originalSize = fileItem.size;
+    const compressedSize = fileItem.compressedSize || fileItem.size;
+
+    if (compressedSize < originalSize) {
+      acceptCompressedBtn.classList.add('recommended');
+    } else {
+      acceptOriginalBtn.classList.add('recommended');
+    }
+  }
+}
+
+// Set decision for current photo
+function makeDecision(choice) {
+  if (state.files.length === 0) return;
+  const fileItem = state.files[state.currentIndex];
+  if (fileItem.decision !== choice) {
+    ui.isToastDismissed = false;
+  }
+  fileItem.decision = choice;
+  fileItem.userSelected = true; // Mark as explicitly set by user
+  updateDecisionButtonsActiveState(fileItem);
+
+  // Clean up compressed blob immediately if original is accepted
+  if (choice === 'accepted_original') {
+    if (fileItem.activeWorkerTaskId !== undefined && fileItem.activeWorkerTaskId !== null) {
+      cancelWorkerTask(fileItem.activeWorkerTaskId);
+      fileItem.activeWorkerTaskId = null;
+    }
+    fileItem.compressedBlob = null;
+    fileItem.compressionPromise = null;
+    if (fileItem.compressedUrl) {
+      URL.revokeObjectURL(fileItem.compressedUrl);
+      fileItem.compressedUrl = null;
+    }
+  }
+
+  // Update filmstrip overlay and summary row
+  renderFilmstrip();
+
+  // Automatically advance to the next photo after a short delay
+  setTimeout(() => {
+    if (state.currentIndex < state.files.length - 1) {
+      state.currentIndex++;
+      renderWizardItem();
+    } else {
+      // Loop back to first pending item if at the bottom and some are still pending
+      const firstPendingIndex = state.files.findIndex(f => f.decision === 'pending');
+      if (firstPendingIndex !== -1) {
+        state.currentIndex = firstPendingIndex;
+        renderWizardItem();
+      } else {
+        // If it was the last photo and none are pending, focus completion button
+        completeWizardBtn.focus();
+      }
+    }
+  }, 100);
+}
+
+function updateSliderColorAndTrack() {
+  const val = parseInt(qualitySlider.value);
+  const min = parseInt(qualitySlider.min) || 1;
+  const max = parseInt(qualitySlider.max) || 85;
+  const pct = ((val - min) / (max - min)) * 100;
+
+  let color = '#10b981'; // Green (80 - 85)
+  let glow = 'rgba(16, 185, 129, 0.35)';
+  let hoverColor = '#34d399';
+
+  if (val < 80) {
+    color = '#eab308'; // Yellow
+    glow = 'rgba(234, 179, 8, 0.35)';
+    hoverColor = '#facc15';
+  } else if (val > 85) {
+    color = '#ef4444'; // Red
+    glow = 'rgba(239, 68, 68, 0.35)';
+    hoverColor = '#f87171';
+  }
+
+  // Update CSS variables
+  document.documentElement.style.setProperty('--slider-color', color);
+  document.documentElement.style.setProperty('--slider-glow', glow);
+  document.documentElement.style.setProperty('--slider-color-hover', hoverColor);
+
+  // Fill track up to thumb
+  qualitySlider.style.background = `linear-gradient(to right, ${color} 0%, ${color} ${pct}%, rgba(255, 255, 255, 0.1) ${pct}%, rgba(255, 255, 255, 0.1) 100%)`;
+
+  // Update badge styling
+  qualityValBadge.style.color = color;
+  qualityValBadge.style.borderColor = color + '40';
+  qualityValBadge.style.background = color + '15';
+}
+
+acceptOriginalBtn.addEventListener('click', () => makeDecision('accepted_original'));
+acceptCompressedBtn.addEventListener('click', () => makeDecision('accepted_compressed'));
+
+let compressionTimeout = null;
+
+// Helper to trigger compression and update only compressed side view/stats
+async function triggerCompression(fileItem) {
+  sizeCompressed.innerHTML = `<span class="spinner"></span> Sizing...`;
+
+  try {
+    const compressedBlob = await getOrCompressItem(fileItem);
+
+    // Guard against stale callbacks if the user navigated away while compressing
+    if (state.files[state.currentIndex] !== fileItem) {
+      return;
+    }
+
+    // Clean up previous compressed URL
+    if (fileItem.compressedUrl) {
+      URL.revokeObjectURL(fileItem.compressedUrl);
+    }
+    fileItem.compressedUrl = URL.createObjectURL(compressedBlob);
+
+    // Render Right Panel (Compressed)
+    imgCompressed.src = fileItem.compressedUrl;
+
+    // Sizing badges
+    const ratio = ((fileItem.size - compressedBlob.size) / fileItem.size) * 100;
+    sizeCompressed.textContent = `${formatBytes(compressedBlob.size)} (${ratio >= 0 ? '-' : '+'}${Math.abs(ratio).toFixed(1)}%)`;
+    if (ratio > 0) {
+      sizeCompressed.className = "size-badge savings";
+    } else if (ratio < 0) {
+      sizeCompressed.className = "size-badge bloated";
+    } else {
+      sizeCompressed.className = "size-badge";
+    }
+
+    updateSizeWarning(fileItem, compressedBlob.size);
+
+    // Update decision button subtexts
+    acceptOriginalBadge.textContent = formatBytes(fileItem.size);
+    acceptCompressedBadge.textContent = formatBytes(compressedBlob.size);
+
+    // Highlight active choices
+    updateDecisionButtonsActiveState(fileItem);
+  } catch (err) {
+    if (err.message !== "Task cancelled") {
+      console.error("Live compression error: ", err);
+      sizeCompressed.textContent = "Err compressing";
+      sizeCompressed.className = "size-badge";
+    }
+  }
+}
+
+// Quality slider trigger re-compression live (debounced)
+qualitySlider.addEventListener('input', () => {
+  const val = parseInt(qualitySlider.value);
+  qualityValBadge.textContent = val;
+  updateSliderColorAndTrack();
+
+  if (state.files.length === 0) return;
+  const fileItem = state.files[state.currentIndex];
+  if (fileItem.type === 'image/png') return; // PNG slider doesn't apply
+
+  fileItem.quality = val;
+
+  clearTimeout(compressionTimeout);
+  compressionTimeout = setTimeout(() => {
+    triggerCompression(fileItem);
+  }, 150);
+});
+
+// Checkbox to unlock values above 85
+allowAbove85.addEventListener('change', () => {
+  if (state.files.length === 0) return;
+  const fileItem = state.files[state.currentIndex];
+
+  if (allowAbove85.checked) {
+    qualitySlider.max = 100;
+  } else {
+    const val = parseInt(qualitySlider.value);
+    qualitySlider.max = 85;
+
+    if (val > 85) {
+      qualitySlider.value = 85;
+      qualityValBadge.textContent = 85;
+      fileItem.quality = 85;
+      triggerCompression(fileItem);
+      return;
+    }
+  }
+  updateSliderColorAndTrack();
+});
+
+// Navigation triggers
+nextBtn.addEventListener('click', () => {
+  if (state.currentIndex < state.files.length - 1) {
+    state.currentIndex++;
+    renderWizardItem();
+  } else {
+    const firstPendingIndex = state.files.findIndex(f => f.decision === 'pending');
+    if (firstPendingIndex !== -1) {
+      state.currentIndex = firstPendingIndex;
+      renderWizardItem();
+    }
+  }
+});
+
+prevBtn.addEventListener('click', () => {
+  if (state.currentIndex > 0) {
+    state.currentIndex--;
+    renderWizardItem();
+  }
+});
+
+export async function onCompleteWizard() {
+  const pendingCnt = state.files.filter(f => f.decision === 'pending').length;
+  if (pendingCnt > 0) {
+    alert(`Please explicitly choose either Original or Compressed for the remaining ${pendingCnt} pending photo(s) before continuing.`);
+    return;
+  }
+
+  // Wait for any active compressions to finish
+  const activeCompressions = state.files.filter(f => f.decision === 'accepted_compressed' && !f.compressedBlob && f.compressionPromise);
+  if (activeCompressions.length > 0) {
+    showStatus("Finishing pending compressions...", "processing");
+    try {
+      await Promise.all(activeCompressions.map(f => f.compressionPromise));
+    } catch (err) {
+      console.error("Error waiting for active compressions:", err);
+    }
+    hideStatus();
+  }
+
+  switchView('summary');
+}
+
+async function acceptAllRemainingOptimal() {
+  const pendingFiles = state.files.filter(f => f.decision === 'pending');
+  if (pendingFiles.length === 0) return;
+
+  const confirmMessage = "This will automatically select the smaller (optimal) file size for all remaining photos.\n\nWarning: For JPEGs, this will apply lossy compression, which may result in a slight loss of visual detail. Do you want to proceed?";
+  if (!confirm(confirmMessage)) return;
+
+  showStatus("Processing all remaining files...", "processing");
+  ui.isToastDismissed = false;
+  try {
+    for (const fileItem of pendingFiles) {
+      if (state.currentView !== 'wizard') break;
+
+      const compressedBlob = await getOrCompressItem(fileItem);
+      if (compressedBlob.size < fileItem.size) {
+        fileItem.decision = 'accepted_compressed';
+      } else {
+        fileItem.decision = 'accepted_original';
+        fileItem.compressedBlob = null;
+        fileItem.compressionPromise = null;
+        if (fileItem.compressedUrl) {
+          URL.revokeObjectURL(fileItem.compressedUrl);
+          fileItem.compressedUrl = null;
+        }
+      }
+      fileItem.userSelected = true;
+    }
+
+    renderFilmstrip();
+    hideStatus();
+
+    if (state.files[state.currentIndex]) {
+      renderWizardItem();
+    }
+  } catch (err) {
+    console.error("Error accepting all optimal: ", err);
+    showStatus("Error processing files: " + err.message, "error");
+  }
+}
+
+acceptAllOptimalBtn.addEventListener('click', acceptAllRemainingOptimal);
+completeWizardBtn.addEventListener('click', onCompleteWizard);
+
+// Keyboard Hotkey listener
+window.addEventListener('keydown', e => {
+  if (state.currentView !== 'wizard') return;
+
+  // Close hotkeys drawer on any keypress
+  const drawer = document.getElementById('hotkeys-drawer');
+  if (drawer && drawer.classList.contains('open')) {
+    drawer.classList.remove('open');
+  }
+
+  const key = e.key.toLowerCase();
+  if (key === 'o' || e.key === 'ArrowLeft') {
+    makeDecision('accepted_original');
+  } else if (key === 'c' || e.key === 'ArrowRight') {
+    makeDecision('accepted_compressed');
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    const fileItem = state.files[state.currentIndex];
+    if (fileItem) {
+      const originalSize = fileItem.size;
+      const compressedSize = fileItem.compressedSize || fileItem.size;
+      const choice = compressedSize < originalSize ? 'accepted_compressed' : 'accepted_original';
+      makeDecision(choice);
+    }
+  } else if (e.key === ' ') {
+    e.preventDefault(); // prevent scroll
+    // Skip or next
+    if (state.currentIndex < state.files.length - 1) {
+      state.currentIndex++;
+      renderWizardItem();
+    } else {
+      const firstPendingIndex = state.files.findIndex(f => f.decision === 'pending');
+      if (firstPendingIndex !== -1) {
+        state.currentIndex = firstPendingIndex;
+        renderWizardItem();
+      } else {
+        switchView('summary');
+      }
+    }
+  } else if (e.key === '[') {
+    if (state.currentIndex > 0) {
+      state.currentIndex--;
+      renderWizardItem();
+    }
+  }
+});

@@ -1,0 +1,9 @@
+# Development tooling, all kept inside this folder
+node_modules/
+.venv/
+.cache/
+
+# Test output
+test-results/
+playwright-report/
+tests/reference/__pycache__/
