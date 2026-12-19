@@ -101,37 +101,61 @@ const G = (() => {
 const N = G.radius;
 const RING = 2 * N + 1;
 
-// Horizontal recursive Gaussian of one row, zero outside the row.
-function blurRow(input, inOff, output, outOff, width) {
-  const [in1, in3, in5] = G.hIn;
-  const [pv1, pv3, pv5] = G.hPrev;
+// Horizontal recursive Gaussian of two rows at once, zero outside the row.
+// The two recurrences are independent, so the CPU can overlap them; each
+// row alone is bound by the latency of its own recurrence. Taps for output
+// n are left = n - N - 1 and right = n + N - 1; the loop is split where
+// they enter and leave the row, so the middle loop has no bounds checks.
+function blurRows2(inA, offA, inB, offB, out, outA, outB, width) {
+  const in1 = G.hIn[0], in3 = G.hIn[1], in5 = G.hIn[2];
+  const pv1 = G.hPrev[0], pv3 = G.hPrev[1], pv5 = G.hPrev[2];
   let p1 = 0, p3 = 0, p5 = 0, q1 = 0, q3 = 0, q5 = 0;
+  let r1 = 0, r3 = 0, r5 = 0, t1 = 0, t3 = 0, t5 = 0;
+  const leftIn = N + 1;
+  const rightOut = width - N + 1;
   for (let n = -N + 1; n < width; n++) {
-    const left = n - N - 1;
-    const right = n + N - 1;
-    const sum = ((left >= 0 ? input[inOff + left] : 0) + (right < width ? input[inOff + right] : 0));
-    const o1 = (pv1 * p1 + ((sum * in1) - q1));
-    const o3 = (pv3 * p3 + ((sum * in3) - q3));
-    const o5 = (pv5 * p5 + ((sum * in5) - q5));
-    q1 = p1; q3 = p3; q5 = p5;
-    p1 = o1; p3 = o3; p5 = o5;
-    if (n >= 0) output[outOff + n] = ((o1 + o3) + o5);
+    let sa, sb;
+    if (n >= leftIn && n < rightOut) {
+      // Both taps inside: the common case, kept branch-free below.
+      sa = inA[offA + n - N - 1] + inA[offA + n + N - 1];
+      sb = inB[offB + n - N - 1] + inB[offB + n + N - 1];
+    } else {
+      const l = n - N - 1, r = n + N - 1;
+      sa = (l >= 0 ? inA[offA + l] : 0) + (r < width ? inA[offA + r] : 0);
+      sb = (l >= 0 ? inB[offB + l] : 0) + (r < width ? inB[offB + r] : 0);
+    }
+    const o1 = pv1 * p1 + (sa * in1 - q1);
+    const o3 = pv3 * p3 + (sa * in3 - q3);
+    const o5 = pv5 * p5 + (sa * in5 - q5);
+    const u1 = pv1 * r1 + (sb * in1 - t1);
+    const u3 = pv3 * r3 + (sb * in3 - t3);
+    const u5 = pv5 * r5 + (sb * in5 - t5);
+    q1 = p1; q3 = p3; q5 = p5; p1 = o1; p3 = o3; p5 = o5;
+    t1 = r1; t3 = r3; t5 = r5; r1 = u1; r3 = u3; r5 = u5;
+    if (n >= 0) {
+      out[outA + n] = o1 + o3 + o5;
+      out[outB + n] = u1 + u3 + u5;
+    }
   }
 }
 
-// One input to XYB, made positive as SSIMULACRA 2 does.
-function toXyb(r, g, b, out, i) {
-  let m0 = (M00 * r + (M01 * g + (M02 * b + BIAS)));
-  let m1 = (M10 * r + (M11 * g + (M12 * b + BIAS)));
-  let m2 = (M20 * r + (M21 * g + (M22 * b + BIAS)));
-  m0 = ((Math.cbrt(Math.max(0, m0))) + NEG_CBRT_BIAS);
-  m1 = ((Math.cbrt(Math.max(0, m1))) + NEG_CBRT_BIAS);
-  m2 = ((Math.cbrt(Math.max(0, m2))) + NEG_CBRT_BIAS);
-  const x = (0.5 * (m0 - m1));
-  const y = (0.5 * (m0 + m1));
-  out[0][i] = (x * 14 + 0.42);
-  out[1][i] = (y + 0.01);
-  out[2][i] = ((m2 - y) + 0.55);
+// Vertical recursive Gaussian, one step for one row of one quantity:
+// sum = top + bottom input rows, state per column. An absent row is read
+// from a row of zeros.
+function verticalStep(hb, tOff, bOff, vp, vq, s, out, oOff, W, emit) {
+  const vi1 = G.vIn[0], vi3 = G.vIn[1], vi5 = G.vIn[2];
+  const vd1 = G.vPrev[0], vd3 = G.vPrev[1], vd5 = G.vPrev[2];
+  const s3 = s + W, s5 = s3 + W;
+  for (let x = 0; x < W; x++) {
+    const sum = hb[tOff + x] + hb[bOff + x];
+    const a1 = vp[s + x], a3 = vp[s3 + x], a5 = vp[s5 + x];
+    const o1 = sum * vi1 - (a1 * vd1 + vq[s + x]);
+    const o3 = sum * vi3 - (a3 * vd3 + vq[s3 + x]);
+    const o5 = sum * vi5 - (a5 * vd5 + vq[s5 + x]);
+    vq[s + x] = a1; vq[s3 + x] = a3; vq[s5 + x] = a5;
+    vp[s + x] = o1; vp[s3 + x] = o3; vp[s5 + x] = o5;
+    if (emit) out[oOff + x] = o1 + o3 + o5;
+  }
 }
 
 // Linear RGB rows of the first scale, from 8-bit RGBA. A transparent pixel
@@ -174,7 +198,11 @@ function downscaleRow(rowA, rowB, out, outOff, width) {
 
 // One scale. Returns the six SSIM averages and twelve edge averages, and
 // fills next (if given) with the linear RGB planes of the next scale.
-function scoreScale(readA, readB, width, height, next) {
+// use[c] says which terms of channel c have a non-zero weight: a channel
+// with no SSIM term skips its three product blurs, and a channel with no
+// term at all is skipped. Skipped averages are 0 and weigh 0, so the score
+// is unchanged.
+function scoreScale(readA, readB, width, height, next, use) {
   const W = width;
   const lin = () => [new Float32Array(W), new Float32Array(W), new Float32Array(W)];
   const linA = lin(), linB = lin(), prevA = lin(), prevB = lin();
@@ -183,17 +211,24 @@ function scoreScale(readA, readB, width, height, next) {
   // Raw XYB rows of both images, kept until their blurred row is ready.
   const xA = [0, 1, 2].map(() => new Float32Array(N * W));
   const xB = [0, 1, 2].map(() => new Float32Array(N * W));
-  const rowA = lin(), rowB = lin();
-  const prod = new Float32Array(W);
+  const scratch = xybScratch(W);
+  const prod = new Float32Array(W), prod2 = new Float32Array(W), prod3 = new Float32Array(W);
 
-  // 15 blurred quantities: per channel x1, x2, x1 x1, x2 x2, x1 x2.
-  const Q = 15;
-  const hb = new Float32Array(Q * RING * W);
-  const vp = new Float32Array(Q * 3 * W);
-  const vq = new Float32Array(Q * 3 * W);
-  const out = new Float32Array(Q * W);
-  const [vi1, vi3, vi5] = G.vIn;
-  const [vd1, vd3, vd5] = G.vPrev;
+  // Blurred quantities. Per channel: x1, x2, then x1 x1, x2 x2, x1 x2 when
+  // the SSIM term is used. slotOf[c] is the index of channel c's first one.
+  const slotOf = [];
+  let Q = 0;
+  for (let c = 0; c < 3; c++) {
+    slotOf.push(Q);
+    if (use[c].ssim) Q += 5;
+    else if (use[c].edge) Q += 2;
+  }
+  // The last row of hb stays zero: it stands in for rows outside the image.
+  const zeroRow = Q * RING * W;
+  const hb = new Float32Array(zeroRow + W);
+  const vp = new Float32Array(Math.max(1, Q * 3 * W));
+  const vq = new Float32Array(Math.max(1, Q * 3 * W));
+  const out = new Float32Array(Math.max(1, Q * W));
 
   const ssimSum = new Float64Array(6);
   const edgeSum = new Float64Array(12);
@@ -218,24 +253,23 @@ function scoreScale(readA, readB, width, height, next) {
           for (let c = 0; c < 3; c++) { prevA[c].set(linA[c]); prevB[c].set(linB[c]); }
         }
       }
-      for (let x = 0; x < W; x++) {
-        toXyb(linA[0][x], linA[1][x], linA[2][x], rowA, x);
-        toXyb(linB[0][x], linB[1][x], linB[2][x], rowB, x);
-      }
       const xs = (r % N) * W;
+      xyBRow(linA, xA, xs, W, scratch);
+      xyBRow(linB, xB, xs, W, scratch);
       for (let c = 0; c < 3; c++) {
-        xA[c].set(rowA[c], xs);
-        xB[c].set(rowB[c], xs);
-        const a = rowA[c], b = rowB[c];
-        const base = c * 5;
-        blurRow(a, 0, hb, ((base) * RING + slot) * W, W);
-        blurRow(b, 0, hb, ((base + 1) * RING + slot) * W, W);
-        for (let x = 0; x < W; x++) prod[x] = a[x] * a[x];
-        blurRow(prod, 0, hb, ((base + 2) * RING + slot) * W, W);
-        for (let x = 0; x < W; x++) prod[x] = b[x] * b[x];
-        blurRow(prod, 0, hb, ((base + 3) * RING + slot) * W, W);
-        for (let x = 0; x < W; x++) prod[x] = a[x] * b[x];
-        blurRow(prod, 0, hb, ((base + 4) * RING + slot) * W, W);
+        if (!use[c].ssim && !use[c].edge) continue;
+        const a = xA[c], b = xB[c];
+        const at = (k) => ((slotOf[c] + k) * RING + slot) * W;
+        blurRows2(a, xs, b, xs, hb, at(0), at(1), W);
+        if (!use[c].ssim) continue;
+        for (let x = 0; x < W; x++) {
+          const va = a[xs + x], vb = b[xs + x];
+          prod[x] = va * va;
+          prod2[x] = vb * vb;
+          prod3[x] = va * vb;
+        }
+        blurRows2(prod, 0, prod2, 0, hb, at(2), at(3), W);
+        blurRows2(prod3, 0, prod3, 0, hb, at(4), at(4), W);
       }
     }
 
@@ -245,59 +279,50 @@ function scoreScale(readA, readB, width, height, next) {
     const topSlot = top >= 0 ? top % RING : -1;
     for (let q = 0; q < Q; q++) {
       const hq = q * RING * W;
-      const bOff = r < height ? hq + slot * W : -1;
-      const tOff = topSlot >= 0 ? hq + topSlot * W : -1;
-      const s = q * 3 * W;
-      const oOff = q * W;
-      for (let x = 0; x < W; x++) {
-        const sum = ((tOff >= 0 ? hb[tOff + x] : 0) + (bOff >= 0 ? hb[bOff + x] : 0));
-        const i1 = s + x, i3 = i1 + W, i5 = i3 + W;
-        const o1 = (sum * vi1 - (vp[i1] * vd1 + vq[i1]));
-        const o3 = (sum * vi3 - (vp[i3] * vd3 + vq[i3]));
-        const o5 = (sum * vi5 - (vp[i5] * vd5 + vq[i5]));
-        vq[i1] = vp[i1]; vq[i3] = vp[i3]; vq[i5] = vp[i5];
-        vp[i1] = o1; vp[i3] = o3; vp[i5] = o5;
-        if (n >= 0) out[oOff + x] = ((o1 + o3) + o5);
-      }
+      verticalStep(hb, topSlot >= 0 ? hq + topSlot * W : zeroRow, r < height ? hq + slot * W : zeroRow,
+        vp, vq, q * 3 * W, out, q * W, W, n >= 0);
     }
     if (n < 0) continue;
 
     // Error maps of row n.
     const xs = (n % N) * W;
     for (let c = 0; c < 3; c++) {
-      const o = c * 5 * W;
+      const o = slotOf[c] * W;
       const x1 = xA[c], x2 = xB[c];
-      let s1 = 0, s4 = 0, a1 = 0, a4 = 0, d1 = 0, d4 = 0;
-      for (let x = 0; x < W; x++) {
-        const mu1 = out[o + x];
-        const mu2 = out[o + W + x];
-        const mu11 = (mu1 * mu1);
-        const mu22 = (mu2 * mu2);
-        const mu12 = (mu1 * mu2);
-        const diff = (mu1 - mu2);
-        const numM = (1 - diff * diff);
-        const numS = (2 * (out[o + 4 * W + x] - mu12) + 0.0009);
-        const denS = (((out[o + 2 * W + x] - mu11) + (out[o + 3 * W + x] - mu22)) + 0.0009);
-        let d = 1 - ((numM * numS) / denS);
-        if (d < 0) d = 0;
-        s1 += d;
-        const d2 = d * d;
-        s4 += d2 * d2;
-
-        const e = (1 + Math.abs((x2[xs + x] - mu2))) / (1 + Math.abs((x1[xs + x] - mu1))) - 1;
-        if (e > 0) {
-          a1 += e;
-          const e2 = e * e;
-          a4 += e2 * e2;
-        } else if (e < 0) {
-          d1 -= e;
-          const e2 = e * e;
-          d4 += e2 * e2;
+      if (use[c].ssim) {
+        let s1 = 0, s4 = 0;
+        for (let x = 0; x < W; x++) {
+          const mu1 = out[o + x];
+          const mu2 = out[o + W + x];
+          const diff = mu1 - mu2;
+          const numM = 1 - diff * diff;
+          const numS = 2 * (out[o + 4 * W + x] - mu1 * mu2) + 0.0009;
+          const denS = (out[o + 2 * W + x] - mu1 * mu1) + (out[o + 3 * W + x] - mu2 * mu2) + 0.0009;
+          let d = 1 - (numM * numS) / denS;
+          if (d < 0) d = 0;
+          s1 += d;
+          const d2 = d * d;
+          s4 += d2 * d2;
         }
+        ssimSum[c * 2] += s1; ssimSum[c * 2 + 1] += s4;
       }
-      ssimSum[c * 2] += s1; ssimSum[c * 2 + 1] += s4;
-      edgeSum[c * 4] += a1; edgeSum[c * 4 + 1] += a4;
-      edgeSum[c * 4 + 2] += d1; edgeSum[c * 4 + 3] += d4;
+      if (use[c].edge) {
+        let a1 = 0, a4 = 0, d1 = 0, d4 = 0;
+        for (let x = 0; x < W; x++) {
+          const e = (1 + Math.abs(x2[xs + x] - out[o + W + x])) / (1 + Math.abs(x1[xs + x] - out[o + x])) - 1;
+          if (e > 0) {
+            a1 += e;
+            const e2 = e * e;
+            a4 += e2 * e2;
+          } else if (e < 0) {
+            d1 -= e;
+            const e2 = e * e;
+            d4 += e2 * e2;
+          }
+        }
+        edgeSum[c * 4] += a1; edgeSum[c * 4 + 1] += a4;
+        edgeSum[c * 4 + 2] += d1; edgeSum[c * 4 + 3] += d4;
+      }
     }
   }
 
@@ -313,6 +338,76 @@ function scoreScale(readA, readB, width, height, next) {
     edge[c * 4 + 3] = Math.sqrt(Math.sqrt(k * edgeSum[c * 4 + 3]));
   }
   return { ssim, edge };
+}
+
+// Cube roots of a whole row, in place: the crate's fast cbrtf (FreeBSD's
+// s_cbrtf), a bit-level first guess then two Newton steps in 64-bit, which
+// is exact to 32-bit precision and faster than Math.cbrt per value.
+// Inputs are clamped to 0 or above first; 0 stays 0.
+const CBRT_B1 = 709958130;
+function cbrtRow(v, bits, W) {
+  for (let x = 0; x < W; x++) {
+    const h = bits[x] & 0x7fffffff;
+    bits[x] = h === 0 ? 0 : ((h / 3) | 0) + CBRT_B1;
+  }
+}
+function cbrtRefine(v, guess, W) {
+  for (let x = 0; x < W; x++) {
+    const xv = v[x];
+    if (xv === 0) { v[x] = 0; continue; }
+    let t = guess[x];
+    let r = t * t * t;
+    t = (t * (xv + xv + r)) / (xv + r + r);
+    r = t * t * t;
+    v[x] = (t * (xv + xv + r)) / (xv + r + r);
+  }
+}
+
+// One row of linear RGB to XYB, made positive as SSIMULACRA 2 does, written
+// into row offset xs of the three XYB ring buffers. scratch holds three
+// Float32Array rows and Uint32Array views of the same memory.
+function xyBRow(lin, xyb, xs, W, scratch) {
+  const R = lin[0], Gr = lin[1], B = lin[2];
+  const { m, g, gb } = scratch;
+  for (let x = 0; x < W; x++) {
+    const r = R[x], gg = Gr[x], b = B[x];
+    m[0][x] = Math.max(0, M00 * r + (M01 * gg + (M02 * b + BIAS)));
+    m[1][x] = Math.max(0, M10 * r + (M11 * gg + (M12 * b + BIAS)));
+    m[2][x] = Math.max(0, M20 * r + (M21 * gg + (M22 * b + BIAS)));
+  }
+  for (let c = 0; c < 3; c++) {
+    g[c].set(m[c]);
+    cbrtRow(g[c], gb[c], W);
+    cbrtRefine(m[c], g[c], W);
+  }
+  const X = xyb[0], Y = xyb[1], Bc = xyb[2];
+  const m0 = m[0], m1 = m[1], m2 = m[2];
+  for (let x = 0; x < W; x++) {
+    const a0 = m0[x] + NEG_CBRT_BIAS, a1 = m1[x] + NEG_CBRT_BIAS, a2 = m2[x] + NEG_CBRT_BIAS;
+    const y = 0.5 * (a0 + a1);
+    X[xs + x] = 0.5 * (a0 - a1) * 14 + 0.42;
+    Y[xs + x] = y + 0.01;
+    Bc[xs + x] = (a2 - y) + 0.55;
+  }
+}
+
+function xybScratch(W) {
+  // m holds 64-bit values so the Newton steps are not rounded in between.
+  const m = [0, 1, 2].map(() => new Float64Array(W));
+  const g = [0, 1, 2].map(() => new Float32Array(W));
+  return { m, g, gb: g.map(r => new Uint32Array(r.buffer)) };
+}
+
+// How many scales the crate scores for an image of this size: it checks the
+// previous scale's size, then halves, so the last scale can be below 8 px.
+function scaleCount(w, h) {
+  let n = 0;
+  for (let scale = 0; scale < NUM_SCALES; scale++) {
+    if (w < SSIMULACRA2_MIN_SIZE || h < SSIMULACRA2_MIN_SIZE) break;
+    if (scale > 0) { w = (w + 1) >> 1; h = (h + 1) >> 1; }
+    n++;
+  }
+  return n;
 }
 
 const WEIGHT = [
@@ -358,7 +453,16 @@ function finalScore(scales) {
   return s > 0 ? 100 - 10 * Math.pow(s, 0.6276336467831387) : 100;
 }
 
+function usedTerms(numScales, scale) {
+  return [0, 1, 2].map(c => {
+    const base = (c * numScales + scale) * 6;
+    const w = WEIGHT.slice(base, base + 6);
+    return { ssim: w[0] !== 0 || w[3] !== 0, edge: w[1] !== 0 || w[2] !== 0 || w[4] !== 0 || w[5] !== 0 };
+  });
+}
+
 function scoreOneBackground(a, b, width, height, bg) {
+  const numScales = scaleCount(width, height);
   let readA = byteRowReader(a, width, bg);
   let readB = byteRowReader(b, width, bg);
   let w = width;
@@ -382,7 +486,7 @@ function scoreOneBackground(a, b, width, height, bg) {
       a: [0, 1, 2].map(() => new Float32Array(size)),
       b: [0, 1, 2].map(() => new Float32Array(size)),
     } : null;
-    scales.push(scoreScale(readA, readB, w, h, next));
+    scales.push(scoreScale(readA, readB, w, h, next, usedTerms(numScales, scale)));
     scales.next = next;
   }
   return finalScore(scales);
