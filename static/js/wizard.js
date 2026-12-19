@@ -17,7 +17,7 @@ import { scrollActiveItemIntoView } from './layout.js';
 import { setOriginalSrc, setCandidateSrc, clearImages } from './comparison.js';
 import { showFile } from './viewport.js';
 import { isTooLarge, TOO_LARGE_MESSAGE } from './canvas-limit.js';
-import { analyzeCandidate, markStale, approvalState, onAnalysisChange, waitForFinalResult } from './analysis.js';
+import { analyzeCandidate, markStale, approvalState, onAnalysisChange, waitForFinalResult, recordCompressionFailure } from './analysis.js';
 import { ssimulacra2Display, ssimulacra2Band } from './ssimulacra2.js';
 import { render as renderDifference } from './difference-view.js';
 import { renderStatsPanel } from './stats-panel.js';
@@ -245,8 +245,15 @@ function showCompressionError(fileItem, err) {
     analyzeCandidate(fileItem, null); // records the explicit status
   } else {
     console.error("Compression error: ", err);
-    sizeCompressed.textContent = "Err compressing";
-    sizeCompressed.className = "size-badge";
+    const notDecoded = /decod/i.test(err.message);
+    sizeCompressed.textContent = notDecoded ? "Could not decode" : "Compression failed";
+    sizeCompressed.className = "size-badge bloated";
+    acceptCompressedBadge.textContent = "None";
+    // An explicit status, so the score line does not say "calculating" and
+    // no earlier score is shown for this file.
+    recordCompressionFailure(fileItem, notDecoded
+      ? 'the browser could not decode this image. The file may be damaged.'
+      : `compression failed (${err.message}).`);
   }
   updateDecisionButtonsActiveState(fileItem);
 }

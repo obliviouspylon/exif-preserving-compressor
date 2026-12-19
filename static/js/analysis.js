@@ -232,6 +232,17 @@ function analyzeKey(fileItem, blob) {
   submit({ fileItem, blob, key, kind: 'preview' });
 }
 
+// Records that compression failed, so there is no candidate and no score.
+// Replaces any earlier analysis of this file.
+export function recordCompressionFailure(fileItem, reason) {
+  if (fileItem.analysis) clearTimeout(fileItem.analysis.settleTimer);
+  fileItem.analysis = {
+    key: candidateKey(fileItem), stale: false, status: 'unavailable', reason,
+    unavailable: 'no-candidate', stats: null, preview: null, full: null, diff: null, warnings: [], timings: {},
+  };
+  emit(fileItem);
+}
+
 const FINAL = ['ready', 'unavailable', 'error'];
 
 // Scores a candidate that is not on screen and resolves with its final
@@ -278,6 +289,7 @@ export function markStale(fileItem) {
 // reason why there can be none (owner decision 2026-12-18).
 export function approvalState(fileItem) {
   const a = fileItem.analysis;
+  if (a && a.unavailable === 'no-candidate') return { allowed: false, label: 'No compressed file' };
   if (!fileItem.compressedBlob && !(a && a.unavailable === 'too-large')) return { allowed: false, label: 'Compressing…' };
   if (!a || a.stale || a.status === 'pending' || a.status === 'scoring') return { allowed: false, label: 'Scoring…' };
   if (a.unavailable === 'too-large') return { allowed: false, label: TOO_LARGE_MESSAGE };
