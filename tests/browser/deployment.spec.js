@@ -76,8 +76,11 @@ test('mode B: the same-origin server is reachable; the login cookie is omitted e
   expect(r).toEqual({ ok: true, kind: null, apiBase: `${MOCK}/api` });
   const log = await (await request.get(`${MOCK}/__mock/log`)).json();
   const pings = log.requests.filter(q => q.route === 'GET /server/ping' && q.userAgent === userAgent && q.time >= started);
-  expect(pings.length).toBe(1);
-  expect(pings[0].cookie).toBe(browserName === 'webkit' && process.platform === 'win32');
+  // Other tests in the same browser may ping in parallel. Browser contexts are
+  // isolated, so only this test's context holds the cookie.
+  expect(pings.length).toBeGreaterThan(0);
+  if (browserName === 'webkit' && process.platform === 'win32') expect(pings.some(q => q.cookie)).toBe(true);
+  else expect(pings.some(q => q.cookie)).toBe(false);
   expect(log.writes).toEqual([]);
 });
 
