@@ -3,7 +3,8 @@
 export const views = {
   upload: document.getElementById('view-upload'),
   wizard: document.getElementById('view-wizard'),
-  summary: document.getElementById('view-summary')
+  summary: document.getElementById('view-summary'),
+  gallery: document.getElementById('view-gallery')
 };
 
 export const dropzone = document.getElementById('dropzone');

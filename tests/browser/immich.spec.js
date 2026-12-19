@@ -1,0 +1,248 @@
+// A02 and A03: the Immich connection form and the library gallery, in real
+// browsers against the mock Immich v4.0.0 server in deployment mode B
+// (http://127.0.0.1:4174/compressor/, see playwright.config.js).
+import { test, expect } from '@playwright/test';
+
+const MOCK = 'http://127.0.0.1:4174';
+const APP = `${MOCK}/compressor/`;
+const KEY = 'test-read-key';
+
+// Playwright's Windows WebKit sends the login cookie on same-origin requests,
+// so the app refuses mode B there. The gallery tests run that browser in mode
+// C instead: the page on http://localhost:4173, the API on 127.0.0.1 with CORS.
+const modeC = browserName => browserName === 'webkit' && process.platform === 'win32';
+
+async function connect(page, key = KEY, { app = APP, server = MOCK } = {}) {
+  await page.goto(app);
+  await page.getByRole('tab', { name: 'Immich library' }).click();
+  if (app === APP) await expect(page.locator('#immich-server-url')).toHaveValue(MOCK);
+  await page.locator('#immich-server-url').fill(server);
+  await page.locator('#immich-api-key').fill(key);
+  await page.getByRole('button', { name: 'Test and connect' }).click();
+}
+
+async function openLibrary(page, browserName, server = MOCK) {
+  await connect(page, KEY, modeC(browserName) ? { app: 'http://localhost:4173/', server } : { app: server === MOCK ? APP : `${server}/compressor/`, server });
+  await page.getByRole('button', { name: 'Open library' }).click();
+  await expect(page.locator('#gallery-status')).toContainText('loaded');
+}
+
+const cardNames = page => page.locator('#gallery-grid .gallery-card-name').allTextContents();
+
+// Requests this page sent, read from the mock's log by user agent and time.
+async function requestsSince(page, request, started) {
+  const ua = await page.evaluate(() => navigator.userAgent);
+  const log = await (await request.get(`${MOCK}/__mock/log`)).json();
+  return {
+    requests: log.requests.filter(r => r.userAgent === ua && r.time >= started),
+    writes: log.writes,
+  };
+}
+
+test('local files stay the default source', async ({ page }) => {
+  await page.goto(APP);
+  await expect(page.getByRole('tab', { name: 'Local files' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#dropzone')).toBeVisible();
+  await expect(page.locator('#immich-connect-form')).toBeHidden();
+});
+
+test('connect: version, account and permissions are shown, and the key is cleared from the field', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit' && process.platform === 'win32', 'Windows WebKit sends the login cookie; see the cookie test');
+  await connect(page);
+  await expect(page.locator('#immich-connected')).toBeVisible();
+  await expect(page.locator('#immich-fact-version')).toHaveText('4.0.0 (tested)');
+  await expect(page.locator('#immich-fact-account')).toHaveText('Test Owner (owner@example.test)');
+  await expect(page.locator('#immich-permission-rows tr')).toHaveCount(7);
+  await expect(page.locator('#immich-permission-rows')).not.toContainText('Missing');
+  await expect(page.locator('#immich-warnings li')).toHaveCount(0);
+  await expect(page.locator('#immich-api-key')).toHaveValue('');
+  await expect(page.locator('#immich-connect-form')).toBeHidden();
+});
+
+test('a wrong key is reported and nothing connects', async ({ page }) => {
+  await connect(page, 'wrong-key');
+  await expect(page.locator('#immich-connect-result')).toContainText('API key not accepted');
+  await expect(page.locator('#immich-connected')).toBeHidden();
+});
+
+test('the key is in no browser storage after connecting and disconnecting', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit' && process.platform === 'win32', 'Windows WebKit cannot connect in mode B');
+  const logs = [];
+  page.on('console', m => logs.push(m.text()));
+  await page.goto(APP);
+  await page.getByRole('tab', { name: 'Immich library' }).click();
+  await page.locator('#immich-remember').check();
+  await page.locator('#immich-api-key').fill(KEY);
+  await page.getByRole('button', { name: 'Test and connect' }).click();
+  await expect(page.locator('#immich-connected')).toBeVisible();
+  const stored = await page.evaluate(async () => {
+    const all = [];
+    for (const s of [localStorage, sessionStorage]) for (let i = 0; i < s.length; i++) all.push(s.key(i), s.getItem(s.key(i)));
+    const dbs = indexedDB.databases ? await indexedDB.databases() : [];
+    return { all, dbs: dbs.map(d => d.name), cookie: document.cookie, url: location.href };
+  });
+  // Only the remembered server address; other entries are layout preferences.
+  expect(stored.all.filter(v => /immich/i.test(v))).toEqual(['immich.serverUrl']);
+  expect(stored.all).toContain(MOCK);
+  expect(stored.all.some(v => v.includes(KEY))).toBe(false);
+  expect(stored.dbs).toEqual([]);
+  expect(stored.cookie).not.toContain(KEY);
+  expect(stored.url).not.toContain(KEY);
+  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(page.locator('#immich-connect-result')).toContainText('Disconnected');
+  expect(logs.join('\n')).not.toContain(KEY);
+  expect(await page.content()).not.toContain(KEY);
+});
+
+test('a browser that sends the Immich login cookie is refused', async ({ page, browserName }) => {
+  await page.goto(APP);
+  await page.evaluate(() => { document.cookie = 'immich_access_token=test-session-token; path=/'; });
+  await connect(page);
+  if (browserName === 'webkit' && process.platform === 'win32') {
+    await expect(page.locator('#immich-connect-result')).toContainText('Login session used instead of the key');
+    await expect(page.locator('#immich-connected')).toBeHidden();
+  } else {
+    await expect(page.locator('#immich-connected')).toBeVisible();
+  }
+});
+
+test.describe('gallery', () => {
+  test('loads JPEG and PNG photos, largest first, with thumbnails and badges', async ({ page, browserName }) => {
+    await openLibrary(page, browserName);
+    await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '11');
+    const names = await cardNames(page);
+    expect(names[0]).toBe('mesh-gradient-2000x1225.jpg');
+    for (const hidden of ['real.webp', 'clip.mp4', 'archived.jpg', 'trashed.jpg', 'locked.jpg', 'live.mov']) expect(names).not.toContain(hidden);
+    await expect(page.locator('#gallery-local-note')).toBeHidden();
+    const thumb = page.locator('.gallery-card').first().locator('img');
+    await expect(thumb).toHaveAttribute('src', /^blob:/);
+    const edited = page.locator('.gallery-card', { hasText: 'edited.jpg' });
+    await expect(edited.locator('.gallery-badge')).toHaveText(['Edited']);
+    const shared = page.locator('.gallery-card', { hasText: 'shared-album-photo.jpg' });
+    await expect(shared.locator('.gallery-badge')).toHaveText(['Shared']);
+  });
+
+  test('server and local filters', async ({ page, browserName }) => {
+    await openLibrary(page, browserName);
+    await page.locator('#gallery-album').selectOption({ label: 'Trips (2)' });
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '2');
+    expect((await cardNames(page)).sort()).toEqual(['orient_6.jpg', 'scene.jpg']);
+
+    await page.getByRole('button', { name: 'Reset' }).click();
+    await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '11');
+    await page.getByLabel('Other formats').check();
+    await page.getByLabel(/Hide protected assets/).check();
+    await page.getByRole('button', { name: 'Apply' }).click();
+    const names = await cardNames(page);
+    expect(names).not.toContain('real.webp');
+    for (const p of ['edited.jpg', 'external.jpg', 'live.jpg', 'stack-primary.jpg', 'shared-album-photo.jpg']) expect(names).not.toContain(p);
+    expect(names).toContain('scene.jpg');
+
+    await page.getByLabel(/Hide protected assets/).uncheck();
+    await page.getByLabel('Include archived').check();
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '13');
+  });
+
+  test('sort by file name reorders the loaded assets', async ({ page, browserName }) => {
+    await openLibrary(page, browserName);
+    await page.locator('#gallery-sort').selectOption('name-asc');
+    await expect(page.locator('#gallery-grid .gallery-card-name').first()).toHaveText('alpha_scene.png');
+  });
+
+  test('selection: shift-click range, totals, hidden selections, deselect unsupported', async ({ page, browserName }) => {
+    await openLibrary(page, browserName);
+    const boxes = page.locator('#gallery-grid .gallery-card input[type=checkbox]');
+    await boxes.nth(0).check();
+    await boxes.nth(2).click({ modifiers: ['Shift'] });
+    await expect(page.locator('#gallery-selection-summary')).toContainText('3 selected');
+    await expect(page.locator('.gallery-card.is-selected')).toHaveCount(3);
+
+    // A filter that hides selected assets keeps them selected and counts them.
+    await page.locator('#gallery-filename').fill('scene');
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.locator('#gallery-selection-summary')).toContainText('hidden by filters');
+
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(page.locator('#gallery-selection-summary')).toHaveText('Nothing selected');
+
+    await page.locator('#gallery-filename').fill('');
+    await page.getByLabel('Other formats').check();
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await page.getByRole('button', { name: 'Select shown' }).click();
+    await expect(page.locator('#gallery-selection-summary')).toContainText('12 selected');
+    await expect(page.locator('#gallery-selection-summary')).toContainText('1 unsupported');
+    await page.getByRole('button', { name: 'Deselect unsupported' }).click();
+    await expect(page.locator('#gallery-selection-summary')).toContainText('11 selected');
+    await expect(page.locator('#gallery-open-btn')).toBeDisabled();
+  });
+
+  test('details drawer shows Immich values, albums and tags', async ({ page, browserName }) => {
+    await openLibrary(page, browserName);
+    await page.getByRole('button', { name: /^Details: scene\.jpg / }).click();
+    const drawer = page.locator('#gallery-details');
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toContainText('Harbour at dusk');
+    await expect(drawer).toContainText('38.70000, -9.14000');
+    await expect(drawer).toContainText('Europe/Lisbon');
+    await expect(drawer).toContainText('4 of 5');
+    await expect(drawer.locator('ul').first()).toHaveText('Trips');
+    await expect(drawer).toContainText('Landscape');
+    await expect(drawer.locator('img')).toHaveAttribute('src', /^blob:/);
+    await page.getByRole('button', { name: /^Details: edited\.jpg / }).click();
+    await expect(drawer).toContainText('Has edits in Immich');
+    await page.getByRole('button', { name: 'Close details' }).click();
+    await expect(drawer).toBeHidden();
+  });
+
+  test('browsing sends only reads, with the key and without cookies', async ({ page, request, browserName }) => {
+    const started = Date.now();
+    await openLibrary(page, browserName);
+    await page.getByRole('button', { name: /^Details: scene\.jpg / }).click();
+    await expect(page.locator('#gallery-details')).toContainText('Harbour at dusk');
+    const { requests, writes } = await requestsSince(page, request, started);
+    expect(writes).toEqual([]);
+    const api = requests.filter(r => r.route);
+    expect(api.length).toBeGreaterThan(5);
+    for (const r of api) {
+      expect(['GET', 'POST'].includes(r.method), r.route).toBe(true);
+      if (r.method === 'POST') expect(r.route).toBe('POST /search/metadata');
+      expect(r.cookie, r.route).toBe(false);
+      if (!['GET /server/ping', 'GET /server/version'].includes(r.route)) expect(r.keyName, r.route).toBe('Read only');
+    }
+    expect(api.some(r => r.route === 'GET /assets/{id}/original')).toBe(false);
+  });
+
+  test('disconnect clears the gallery and returns to the connection form', async ({ page, browserName }) => {
+    await openLibrary(page, browserName);
+    await page.locator('#gallery-grid .gallery-card input[type=checkbox]').first().check();
+    await page.getByRole('button', { name: 'Disconnect' }).click();
+    await expect(page.locator('#view-upload')).toBeVisible();
+    await expect(page.locator('#immich-connect-form')).toBeVisible();
+    await expect(page.locator('#immich-connect-result')).toContainText('Disconnected');
+    expect(await page.locator('#gallery-grid .gallery-card').count()).toBe(0);
+    await expect(page.locator('#gallery-selection-summary')).toHaveText('Nothing selected');
+  });
+
+  test('paging: pages load as the grid scrolls, and Load all fetches the rest', async ({ page, browserName }) => {
+    await openLibrary(page, browserName, 'http://127.0.0.1:4175');
+    await expect(page.locator('#gallery-status')).toContainText('250 assets loaded so far');
+    // The default format filter is local, so the note says what it covers.
+    await expect(page.locator('#gallery-local-note')).toBeVisible();
+    // Only the cards near the visible rows are in the page.
+    expect(await page.locator('#gallery-grid .gallery-card').count()).toBeLessThan(120);
+
+    await page.locator('#gallery-grid').evaluate(g => { g.scrollTop = g.scrollHeight; });
+    await expect(page.locator('#gallery-status')).toContainText('500 assets loaded so far');
+
+    await page.getByRole('button', { name: 'Load all' }).click();
+    await expect(page.locator('#gallery-status')).toContainText('All 1,212 matching assets loaded. Showing 1,211.', { timeout: 20_000 });
+    await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '1211');
+    await expect(page.locator('#gallery-local-note')).toBeHidden();
+    await page.locator('#gallery-grid').evaluate(g => { g.scrollTop = 0; });
+    await expect(page.locator('.gallery-card[data-asset-id] .gallery-card-name', { hasText: 'mesh-gradient' })).toBeVisible();
+    const firstTop = await page.locator('.gallery-card', { hasText: 'mesh-gradient-2000x1225.jpg' }).evaluate(c => c.style.top);
+    expect(firstTop, 'the largest file is in the first row').toBe('0px');
+  });
+});

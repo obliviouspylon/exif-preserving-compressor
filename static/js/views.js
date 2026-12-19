@@ -1,5 +1,6 @@
 // ---------------------------------
 // CORE VIEW CONTROLLER
+// Views: 'upload' | 'wizard' | 'summary' | 'gallery' (Immich library).
 // ---------------------------------
 import { state } from './state.js';
 import { views, completionToast } from './dom.js';

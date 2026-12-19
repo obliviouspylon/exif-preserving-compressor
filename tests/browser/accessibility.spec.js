@@ -104,3 +104,31 @@ test('Reduced motion turns off transitions and smooth scrolling', async ({ page 
   expect(durations.transition.split(',').every(d => parseFloat(d) <= 0.0001)).toBe(true);
   expect(durations.scroll).toBe('auto');
 });
+
+// Phase 3: the Immich connection form, the connected panel, the gallery and
+// its details drawer, against the mock server. Windows WebKit uses mode C,
+// because it sends the login cookie in mode B (see immich.spec.js).
+test('axe finds no WCAG A or AA problems in the Immich connection and gallery', async ({ page, browserName }) => {
+  const modeC = browserName === 'webkit' && process.platform === 'win32';
+  await page.goto(modeC ? 'http://localhost:4173/' : 'http://127.0.0.1:4174/compressor/');
+  const problems = [];
+  await page.getByRole('tab', { name: 'Immich library' }).click();
+  problems.push(...await scan(page, 'Immich connection form'));
+  await page.locator('#immich-server-url').fill('http://127.0.0.1:4174');
+  await page.locator('#immich-api-key').fill('wrong-key');
+  await page.getByRole('button', { name: 'Test and connect' }).click();
+  await expect(page.locator('#immich-connect-result')).toContainText('API key not accepted');
+  problems.push(...await scan(page, 'Immich connection error'));
+  await page.locator('#immich-api-key').fill('test-read-key');
+  await page.getByRole('button', { name: 'Test and connect' }).click();
+  await expect(page.locator('#immich-connected')).toBeVisible();
+  problems.push(...await scan(page, 'Immich connected'));
+  await page.getByRole('button', { name: 'Open library' }).click();
+  await expect(page.locator('#gallery-status')).toContainText('loaded');
+  await page.locator('#gallery-grid .gallery-card input[type=checkbox]').first().check();
+  problems.push(...await scan(page, 'gallery'));
+  await page.getByRole('button', { name: /^Details: scene\.jpg / }).click();
+  await expect(page.locator('#gallery-details')).toContainText('Harbour at dusk');
+  problems.push(...await scan(page, 'gallery, details'));
+  expect(problems, problems.join('\n')).toEqual([]);
+});

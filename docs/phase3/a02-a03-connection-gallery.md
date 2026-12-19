@@ -1,0 +1,74 @@
+# A02 and A03: Immich connection and library gallery
+
+Date: 2026-12-19. Both tickets are read only. No code path in them sends a write request. The browser tests check the mock server's write log after browsing, and it stays empty.
+
+## Connection (A02)
+
+Code: `static/js/immich/client.js` and `static/js/immich/connection-ui.js`.
+
+The connection test runs these steps in order and stops at the first failure:
+
+1. `GET /api/server/ping` with no key. It shows whether the page can reach the server at all (A01b).
+2. `GET /api/server/version` with no key. A version before 4.0.0 is refused. Version 4.0.0 is marked tested. Any other version connects with a warning that the app has not been tested with it. The owner always runs the latest stable release, so a new release shows this warning until its contract tests are added.
+3. `GET /api/api-keys/me` with the key. This route answers only when the API key authenticated the request. Any other answer means Immich used something else, such as a login cookie that the browser sent despite `credentials: 'omit'`. The app then refuses to connect and says why. Playwright's WebKit build for Windows does this in deployment mode B.
+4. The key's permissions are compared with the required list: `asset.read`, `asset.view`, `asset.download`, `album.read` and `user.read`. A missing one is named in the error. `server.about` and `tag.read` are optional.
+5. `GET /api/users/me` gives the account. Its ID tells the user's own assets from assets in albums others shared.
+
+A key with any permission that can change the library gets a warning that recommends a read-only key.
+
+The key exists only inside the client module. The form field is cleared after a successful connection. "Remember the server address" stores only the address, under `immich.serverUrl` in localStorage. Disconnect aborts every request in flight, drops the key, and clears the gallery, its thumbnails and the selection. A test searches localStorage, sessionStorage, IndexedDB, cookies, the URL, the page HTML and the console for the key after connecting and after disconnecting.
+
+The "Replace originals" connection type is shown but disabled. It is built only after the P0 review.
+
+## Gallery (A03)
+
+Code: `static/js/immich/gallery-model.js` (no DOM, unit tested) and `static/js/immich/gallery-ui.js`.
+
+### Filters that cover the whole library
+
+These go into the v4.0.0 `POST /search/metadata` request (`filter`, `orderBy`, `cursor`), so the server applies them before paging:
+
+- Media type: photos, videos, or both.
+- Albums, by UUID, with several allowed, or "only assets in no album".
+- File size in MB. 1 MB is 1,048,576 bytes, the same unit as the rest of the app.
+- Capture date. The dates are UTC days, because the v4.0.0 `takenAt` filter compares UTC times. The label says so.
+- Favorites only, and include archived.
+- Sort by size, capture date or rating.
+
+Every request excludes trash, locked assets and hidden assets. Hidden assets include the video half of a live photo.
+
+### Filters that cover only the loaded assets
+
+The v4.0.0 search has no filter for MIME type, and a file name match is not needed on the server for P0. These run on the assets loaded so far:
+
+- Format: JPEG, PNG, other. JPEG and PNG are on by default.
+- File name contains.
+- Hide protected assets.
+- Sort by file name, resolution or bytes per megapixel.
+
+While not every page is loaded, a note under the toolbar says these apply only to the loaded assets. "Load all" fetches every remaining page; the note then disappears.
+
+### Protection reasons
+
+Each asset shows why it cannot be compressed and replaced in this version: video, a format other than JPEG or PNG, owned by another user, edited in Immich, live photo, in a stack, external library, offline, in trash, or locked. Faces are not checked. That would need `face.read` and one request per asset, and it belongs to the P0 measurements (A04g).
+
+### Paging, grid and thumbnails
+
+- Pages hold 250 assets and load as the grid scrolls near its end. An asset that appears on a later page again keeps its first place.
+- The grid renders only the rows near the visible area. A test with 1,212 assets checks that fewer than 120 cards are in the page.
+- Thumbnails are fetched with the key header, because an `<img>` cannot send one. At most 6 load at once, and only for cards in view. The cache holds 400 object URLs and revokes the oldest that are not on screen.
+- Changing a server filter cancels the requests of the old query.
+
+### Selection
+
+Click toggles one asset; shift-click sets a range in the order shown. A selection survives filter changes and new pages. The bar counts selected assets, their total size from Immich's reported sizes, assets with an unknown size, selected assets hidden by the current filters, and unsupported ones. "Open in compressor" stays disabled until A04 downloads originals.
+
+### Details drawer
+
+The drawer loads `GET /assets/{id}`, `GET /albums?assetId=` and the preview-size thumbnail. It shows the file, the Immich capture time and time zone, location, description, rating, favorite, visibility, albums, tags and the protection reasons.
+
+## Not done
+
+- No check against a real Immich server. The mock follows the v4.0.0 document, and A04g checks the real server.
+- The connection type for replacement and the "Open in compressor" button are disabled.
+- Safari on macOS and iOS: not tested. Playwright's WebKit build for Windows refuses mode B because it sends the login cookie, so the WebKit browser tests use mode C.

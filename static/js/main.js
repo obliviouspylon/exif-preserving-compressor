@@ -12,3 +12,4 @@ import './filmstrip.js';
 import './summary.js';
 import './layout.js';
 import './views.js';
+import './immich/connection-ui.js';

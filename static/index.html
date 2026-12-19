@@ -16,6 +16,7 @@
 
   <!-- Google Fonts: Outfit -->
   <link href="fonts/outfit.css" rel="stylesheet">
+  <link href="immich.css" rel="stylesheet">
 
 
 
@@ -2180,6 +2181,11 @@
          STEP 1: UPLOAD VIEW
          ========================================== -->
     <section id="view-upload" class="view-section active">
+      <div class="source-tabs" role="tablist" aria-label="Photo source">
+        <button type="button" role="tab" id="source-tab-local" aria-selected="true" aria-controls="source-local">Local files</button>
+        <button type="button" role="tab" id="source-tab-immich" aria-selected="false" aria-controls="source-immich" tabindex="-1">Immich library</button>
+      </div>
+      <div id="source-local" role="tabpanel" aria-labelledby="source-tab-local">
       <div class="card" style="display: flex; flex-direction: column; gap: 24px;">
         <div id="dropzone" class="dropzone">
           <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -2224,6 +2230,165 @@
             </svg>
           </button>
         </div>
+      </div>
+      </div>
+
+      <div id="source-immich" role="tabpanel" aria-labelledby="source-tab-immich" hidden>
+        <div class="card immich-card">
+          <form id="immich-connect-form" class="immich-form" novalidate>
+            <h2 class="immich-heading">Connect to Immich</h2>
+            <p class="muted">Read only. Browsing, previews and downloads never change your library.</p>
+
+            <label class="immich-label" for="immich-server-url">Server address</label>
+            <input id="immich-server-url" class="immich-input" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://photos.example.com" aria-describedby="immich-server-note">
+            <p id="immich-server-note" class="field-note">The address you open Immich at. A path such as /immich is fine; /api is added for you.</p>
+
+            <label class="immich-label" for="immich-api-key">API key</label>
+            <div class="immich-key-row">
+              <input id="immich-api-key" class="immich-input" type="password" autocomplete="off" spellcheck="false" aria-describedby="immich-key-note">
+              <button type="button" id="immich-key-toggle" class="immich-secondary-btn" aria-pressed="false" aria-controls="immich-api-key">Show</button>
+            </div>
+            <p id="immich-key-note" class="field-note">Kept in this tab's memory only and never saved. After a reload you enter it again. Create a key in Immich under Account settings, API keys, with asset.read, asset.view, asset.download, album.read and user.read. server.about and tag.read are optional.</p>
+
+            <fieldset class="immich-fieldset">
+              <legend class="immich-label">Connection type</legend>
+              <label class="immich-choice"><input type="radio" name="immich-mode" value="read" checked> Read only and export</label>
+              <label class="immich-choice is-disabled"><input type="radio" name="immich-mode" value="replace" disabled> Replace originals <span class="muted">(not available: built only after the read-only review)</span></label>
+            </fieldset>
+
+            <label class="immich-choice"><input type="checkbox" id="immich-remember"> Remember the server address on this device. The key is never remembered.</label>
+
+            <div class="immich-actions">
+              <button type="submit" id="immich-connect-btn" class="immich-primary-btn">Test and connect</button>
+            </div>
+          </form>
+
+          <div id="immich-connect-result" class="immich-result" role="status" aria-live="polite"></div>
+
+          <div id="immich-connected" class="immich-connected" hidden>
+            <h2 class="immich-heading">Connected</h2>
+            <dl class="immich-facts">
+              <dt>Server</dt><dd id="immich-fact-server"></dd>
+              <dt>Immich version</dt><dd id="immich-fact-version"></dd>
+              <dt>Account</dt><dd id="immich-fact-account"></dd>
+              <dt>Connection type</dt><dd>Read only</dd>
+            </dl>
+            <ul id="immich-warnings" class="immich-warnings"></ul>
+            <table class="immich-permissions">
+              <caption>Permissions of this key</caption>
+              <thead><tr><th scope="col">Permission</th><th scope="col">Used for</th><th scope="col">Status</th></tr></thead>
+              <tbody id="immich-permission-rows"></tbody>
+            </table>
+            <div class="immich-actions">
+              <button type="button" id="immich-open-library-btn" class="immich-primary-btn">Open library</button>
+              <button type="button" id="immich-disconnect-btn" class="immich-secondary-btn">Disconnect</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==========================================
+         IMMICH LIBRARY (GALLERY) VIEW
+         ========================================== -->
+    <section id="view-gallery" class="view-section" aria-labelledby="gallery-title">
+      <div class="gallery-header">
+        <div>
+          <h2 id="gallery-title" class="immich-heading">Immich library</h2>
+          <p id="gallery-connection" class="muted"></p>
+        </div>
+        <div class="gallery-header-actions">
+          <button type="button" id="gallery-back-btn" class="immich-secondary-btn">Back</button>
+          <button type="button" id="gallery-disconnect-btn" class="immich-secondary-btn">Disconnect</button>
+        </div>
+      </div>
+
+      <div class="gallery-layout">
+        <aside class="gallery-filters card" aria-label="Filters">
+          <form id="gallery-filter-form" novalidate>
+            <h3 class="gallery-filter-title">Filters</h3>
+            <p class="field-note">Fields marked <span aria-hidden="true">◐</span><span class="sr-only">with a half circle</span> apply only to the assets loaded so far.</p>
+
+            <label class="immich-label" for="gallery-media">Media</label>
+            <select id="gallery-media" name="media" class="immich-input">
+              <option value="IMAGE">Photos</option>
+              <option value="VIDEO">Videos</option>
+              <option value="ALL">Photos and videos</option>
+            </select>
+
+            <label class="immich-label" for="gallery-album">Albums</label>
+            <select id="gallery-album" name="albumIds" class="immich-input" multiple size="4" aria-describedby="gallery-album-note"></select>
+            <p id="gallery-album-note" class="field-note">None selected means all. Ctrl or Cmd selects more than one.</p>
+            <label class="immich-choice"><input type="checkbox" name="noAlbum"> Only assets in no album</label>
+
+            <fieldset class="immich-fieldset">
+              <legend class="immich-label">File size (MB)</legend>
+              <div class="gallery-range">
+                <label><span class="sr-only">Minimum MB</span><input type="number" name="minMB" min="0" step="0.1" placeholder="Min" class="immich-input"></label>
+                <label><span class="sr-only">Maximum MB</span><input type="number" name="maxMB" min="0" step="0.1" placeholder="Max" class="immich-input"></label>
+              </div>
+            </fieldset>
+
+            <fieldset class="immich-fieldset">
+              <legend class="immich-label">Taken (UTC dates)</legend>
+              <div class="gallery-range is-stacked">
+                <label class="gallery-range-label">From <input type="date" name="takenFrom" class="immich-input"></label>
+                <label class="gallery-range-label">To <input type="date" name="takenTo" class="immich-input"></label>
+              </div>
+            </fieldset>
+
+            <label class="immich-choice"><input type="checkbox" name="favorite"> Favorites only</label>
+            <label class="immich-choice"><input type="checkbox" name="includeArchived"> Include archived</label>
+
+            <fieldset class="immich-fieldset">
+              <legend class="immich-label">Format <span aria-hidden="true">◐</span><span class="sr-only">(loaded assets only)</span></legend>
+              <label class="immich-choice"><input type="checkbox" name="formats" value="jpeg" checked> JPEG</label>
+              <label class="immich-choice"><input type="checkbox" name="formats" value="png" checked> PNG</label>
+              <label class="immich-choice"><input type="checkbox" name="formats" value="other"> Other formats</label>
+            </fieldset>
+
+            <label class="immich-label" for="gallery-filename">File name contains <span aria-hidden="true">◐</span><span class="sr-only">(loaded assets only)</span></label>
+            <input id="gallery-filename" name="filename" type="search" class="immich-input" spellcheck="false">
+
+            <label class="immich-choice"><input type="checkbox" name="excludeProtected"> Hide protected assets <span aria-hidden="true">◐</span><span class="sr-only">(loaded assets only)</span></label>
+
+            <div class="immich-actions">
+              <button type="submit" class="immich-primary-btn">Apply</button>
+              <button type="reset" class="immich-secondary-btn">Reset</button>
+            </div>
+          </form>
+        </aside>
+
+        <div class="gallery-main">
+          <div class="gallery-toolbar">
+            <label class="gallery-sort">Sort
+              <select id="gallery-sort" class="immich-input"></select>
+            </label>
+            <button type="button" id="gallery-load-all-btn" class="immich-secondary-btn">Load all</button>
+            <button type="button" id="gallery-select-shown-btn" class="immich-secondary-btn">Select shown</button>
+            <button type="button" id="gallery-deselect-unsupported-btn" class="immich-secondary-btn">Deselect unsupported</button>
+          </div>
+          <p id="gallery-status" class="gallery-status" role="status" aria-live="polite"></p>
+          <p id="gallery-local-note" class="field-note" hidden></p>
+          <div id="gallery-grid" class="gallery-grid" tabindex="-1" aria-label="Assets">
+            <div id="gallery-grid-inner" class="gallery-grid-inner" role="list"></div>
+          </div>
+        </div>
+
+        <aside id="gallery-details" class="gallery-details card" aria-labelledby="gallery-details-title" hidden>
+          <div class="gallery-details-head">
+            <h3 id="gallery-details-title" class="gallery-filter-title">Details</h3>
+            <button type="button" id="gallery-details-close" class="immich-secondary-btn" aria-label="Close details">Close</button>
+          </div>
+          <div id="gallery-details-body"></div>
+        </aside>
+      </div>
+
+      <div class="gallery-selection-bar" role="region" aria-label="Selection">
+        <span id="gallery-selection-summary" aria-live="polite">Nothing selected</span>
+        <button type="button" id="gallery-clear-selection-btn" class="immich-secondary-btn">Clear</button>
+        <button type="button" id="gallery-open-btn" class="immich-primary-btn" disabled aria-describedby="gallery-open-note">Open in compressor</button>
+        <span id="gallery-open-note" class="field-note">Downloading originals into the compressor is the next step (A04) and is not built yet.</span>
       </div>
     </section>
 

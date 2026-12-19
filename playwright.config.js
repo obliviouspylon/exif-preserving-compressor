@@ -4,6 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 4173;
 const MOCK_PORT = 4174;
+const LARGE_MOCK_PORT = 4175;
 
 export default defineConfig({
   testDir: 'tests/browser',
@@ -43,6 +44,13 @@ export default defineConfig({
       // headers to http://localhost:${PORT} only.
       command: `node scripts/mock-immich.mjs ${MOCK_PORT} --static /compressor/ --cors-origin http://localhost:${PORT}`,
       url: `http://127.0.0.1:${MOCK_PORT}/api/server/ping`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    {
+      // A larger library, for paging tests: the default assets plus 1,200.
+      command: `node scripts/mock-immich.mjs ${LARGE_MOCK_PORT} --static /compressor/ --extra 1200 --cors-origin http://localhost:${PORT}`,
+      url: `http://127.0.0.1:${LARGE_MOCK_PORT}/api/server/ping`,
       reuseExistingServer: false,
       timeout: 30_000,
     },
