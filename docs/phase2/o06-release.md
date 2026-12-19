@@ -11,7 +11,7 @@ Phase 2 adds an optimizer that finds the smallest JPEG quality whose full-resolu
 | O03 | `2028877` | Calibrated binary search (Fast, Balanced), Thorough, budgets, outcomes and the running-time estimate (`docs/phase2/o03-search.md`) |
 | O04 | `fe1a610`, `2985935` | "Optimize this image" panel: settings, progress, cancel, result, tested-candidates table |
 | O05 | `622d7cd` | "Optimize all pending": one image at a time, pause, skip, stop, foreground priority, queue states and summary |
-| O06 | this commit | Measurements, the remaining spec 2.6 tests, optimizer evidence in the report, these notes |
+| O06 | `a6868f7` | Measurements, the remaining spec 2.6 tests, optimizer evidence in the report, these notes |
 
 ## Rules the optimizer keeps
 
