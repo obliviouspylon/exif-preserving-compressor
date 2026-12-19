@@ -11,6 +11,9 @@
 
 export const POLICY_VERSION = 'optimizer-policy-v1';
 
+// The error message every optimizer step throws after a cancel.
+export const CANCELLED = 'Optimization cancelled';
+
 // Thresholds, not encoder qualities. They match the SSIMULACRA 2 bands.
 export const PRESETS = {
   conservative: { label: 'Conservative', minScore: 90, minSavedPct: 5 },
@@ -20,7 +23,9 @@ export const PRESETS = {
 
 // Spec 2.3 budgets. Thorough covers every legal quality.
 export const MODES = {
-  fast: { label: 'Fast', maxEncodes: 5, maxFullChecks: 1 },
+  // Fast has 2 full checks, not the spec's 1: the first one calibrates the
+  // preview score (search.js), the second checks the search's pick.
+  fast: { label: 'Fast', maxEncodes: 5, maxFullChecks: 2 },
   balanced: { label: 'Balanced', maxEncodes: 8, maxFullChecks: 3 },
   thorough: { label: 'Thorough', maxEncodes: Infinity, maxFullChecks: Infinity },
 };

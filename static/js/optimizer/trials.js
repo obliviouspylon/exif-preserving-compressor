@@ -23,11 +23,12 @@ import { runWorkerTask, cancelWorkerTask } from '../worker-client.js';
 import { ensureDigest } from '../report.js';
 import { isTooLarge, canvasAreaLimit, TOO_LARGE_MESSAGE } from '../canvas-limit.js';
 import {
-  encoderIdentity, PREVIEW_EDGE, pngSkipReason, savings, savingsFailure, qualifyTrial,
+  CANCELLED, encoderIdentity, PREVIEW_EDGE, pngSkipReason, savings, savingsFailure, qualifyTrial,
 } from './policy.js';
 import { formatFailure } from './format-check.js';
 
-export const CANCELLED = 'Optimization cancelled';
+export { CANCELLED };
+
 const MAX_BLOBS = 4;
 const MAX_RECORDS = 200;
 

@@ -5,11 +5,14 @@
 // @compress: they need OffscreenCanvas in a worker.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { fixturePath, skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
 
 const scene = fixturePath('viewer', 'scene.jpg');       // 960 x 640
 const orient6 = fixturePath('phase0', 'jpeg_orient6_xmp_attr.jpg');
 const alpha = fixturePath('viewer', 'alpha_scene.png'); // 480 x 320, partial alpha
+// The app's sample photo, 2000 x 1225: scores about 84 at quality 82.
+const sample = fileURLToPath(new URL('../../static/samples/mesh-gradient-2000x1225.jpg', import.meta.url));
 
 test.beforeEach(async ({ page }, testInfo) => {
   page.on('pageerror', err => console.log('[pageerror]', err.message));
@@ -154,4 +157,79 @@ test('cancel stops the runner @compress', async ({ page }) => {
   });
   expect(r.after).toBe(r.CANCELLED);
   expect([r.CANCELLED, 'Task cancelled']).toContain(r.err);
+});
+
+// ---- O03: the controller on real encodes ----
+
+test('Balanced optimization recommends a verified candidate within budget @compress', async ({ page }) => {
+  const r = await withRunner(page, sample, 'image/jpeg', async ({ item, policyMod, load }) => {
+    const { optimizeImage } = await load('/js/optimizer/controller.js');
+    const { runWorkerTask } = await load('/js/worker-client.js');
+    const { ensureDigest } = await load('/js/report.js');
+    const stages = new Set();
+    const run = optimizeImage({ ...item, quality: 82, generation: 0 }, { ...policyMod.DEFAULT_POLICY, minSavedPct: 0 }, {
+      onProgress: p => stages.add(p.stage),
+    });
+    const res = await run.promise;
+    let manual = null;
+    if (res.best) {
+      const blob = await runWorkerTask('compress', {
+        file: item.fileObj, quality: res.best.quality, originalSegments: item.originalSegments, type: item.type,
+      });
+      manual = await ensureDigest(blob);
+    }
+    return {
+      status: res.status, complete: res.complete, reasons: res.reasons, stages: [...stages],
+      tested: res.testedSettings, full: res.fullyCheckedSettings, encoder: res.encoder,
+      best: res.best && { quality: res.best.quality, score: res.best.full.ssimulacra2, rgb: res.best.full.meanRgbError, id: res.best.candidateIdentity },
+      manual, rows: res.trials.length,
+    };
+  });
+  expect(r.status, r.reasons.join('; ')).toBe('recommended');
+  expect(r.complete).toBe(false);
+  expect(r.reasons[0]).toBe('Best verified among tested candidates');
+  expect(r.tested.length).toBeLessThanOrEqual(8);
+  expect(r.full.length).toBeLessThanOrEqual(3);
+  expect(r.stages).toEqual(expect.arrayContaining(['encode', 'preview', 'full']));
+  expect(r.best.score).toBeGreaterThanOrEqual(80);
+  expect(r.best.rgb).toBeLessThanOrEqual(2);
+  expect(r.best.id).toBe(r.manual);
+  expect(r.encoder).toMatch(/^canvas-convertToBlob\|/);
+});
+
+test('a detailed image that fails at the highest quality gets no recommendation @compress', async ({ page }) => {
+  // scene.jpg scores about 72 at quality 85 and its mean RGB error is
+  // about 2.6, so nothing up to 85 meets Balanced.
+  const r = await withRunner(page, scene, 'image/jpeg', async ({ item, policyMod, load }) => {
+    const { optimizeImage } = await load('/js/optimizer/controller.js');
+    const res = await optimizeImage({ ...item, quality: 82, generation: 0 }, policyMod.DEFAULT_POLICY).promise;
+    return { status: res.status, best: res.best, reasons: res.reasons, full: res.fullyCheckedSettings };
+  });
+  expect(r.status).toBe('no-qualifying-result');
+  expect(r.best).toBeNull();
+  expect(r.full).toEqual([82, 85]); // calibration, then the highest quality
+  expect(r.reasons[0]).toBe('No qualifying result');
+});
+
+test('cancelling an optimization gives no recommendation @compress', async ({ page }) => {
+  const r = await withRunner(page, scene, 'image/jpeg', async ({ item, policyMod, load }) => {
+    const { optimizeImage } = await load('/js/optimizer/controller.js');
+    const run = optimizeImage({ ...item, quality: 82, generation: 0 }, policyMod.DEFAULT_POLICY, {
+      onProgress: p => { if (p.stage === 'preview') run.cancel(); },
+    });
+    const res = await run.promise;
+    return { status: res.status, best: res.best };
+  });
+  expect(r.status).toBe('cancelled');
+  expect(r.best).toBeNull();
+});
+
+test('a transparent PNG is reported unsupported with the reason @compress', async ({ page }) => {
+  const r = await withRunner(page, alpha, 'image/png', async ({ item, policyMod, load }) => {
+    const { optimizeImage } = await load('/js/optimizer/controller.js');
+    const res = await optimizeImage({ ...item, quality: 82, generation: 0 }, policyMod.DEFAULT_POLICY).promise;
+    return { status: res.status, reasons: res.reasons };
+  });
+  expect(r.status).toBe('unsupported');
+  expect(r.reasons[0]).toMatch(/transparency/);
 });
