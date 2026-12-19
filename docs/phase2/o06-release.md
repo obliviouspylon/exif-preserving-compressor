@@ -94,7 +94,11 @@ On these images the 2.0 limit never rejected a candidate that the score accepted
 
 ## Not done, and why
 
-- **Docker, Safari, iOS and Edge.** Still on the owner's postponed Phase 1 manual checklist. The optimizer adds one item: run "Optimize this image" on a phone photo in Safari and on iOS, and check that the panel reports a result or a clear skip reason.
+- **Docker, Safari, iOS and Edge: postponed.** On 2026-12-19 the owner postponed the Phase 2 manual tests with the Phase 1 ones and asked to continue. Until they run, Safari, iOS, Edge and Docker count as untested for the optimizer too. The Phase 2 additions to the Phase 1 checklist in `docs/phase1/v08-release.md`:
+  - In Safari and on iOS, run "Optimize this image" on a phone photo. The panel reports a recommendation, no qualifying result, or a clear skip reason.
+  - In Edge, run "Optimize all pending" on three photos, pause, resume and stop it.
+  - In Docker, open the app and run one optimization.
+  - Check the colour guard on a few of your own photos: compare the colour error column with how the candidates look.
 - **Raw-sample PNG decoder.** Not added (owner decision 2026-12-19). Transparent, 16-bit and palette PNGs are skipped.
 - **Memory of the workers.** Browsers do not report worker memory to the page. The benchmark records the main thread's peak JS heap in Chromium only. The trial cache holds at most 4 candidate files and 200 diagnostic rows per run, and the batch runs one image at a time.
 - **No release tag yet.** As with Phase 1, a tag such as `phase2-baseline` waits until the owner has run the manual checks.
