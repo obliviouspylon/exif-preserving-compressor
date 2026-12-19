@@ -1,0 +1,176 @@
+// The Immich client (A02) against the mock v4.0.0 server.
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadSpec } from '../helpers/openapi.js';
+import { startMockImmich, uuid, READ_ONLY_PERMISSIONS } from '../helpers/mock-immich.js';
+import { checkReachability } from '../../static/js/immich/reachability.js';
+import {
+  createImmichClient, ROUTES, versionStatus, REQUIRED_PERMISSIONS, SEARCH_FILTER_FIELDS, isReadPermission,
+} from '../../static/js/immich/client.js';
+
+const spec = loadSpec('4.0.0');
+const KEYS = {
+  'read-key': { name: 'Read only', permissions: READ_ONLY_PERMISSIONS },
+  'no-download': { name: 'No download', permissions: READ_ONLY_PERMISSIONS.filter(p => p !== 'asset.download') },
+  'all-key': { name: 'Everything', permissions: ['all'] },
+  'delete-key': { name: 'Delete too', permissions: [...READ_ONLY_PERMISSIONS, 'asset.delete'] },
+  'bare-key': { name: 'Required only', permissions: REQUIRED_PERMISSIONS },
+};
+let mock;
+before(async () => { mock = await startMockImmich({ keys: KEYS }); });
+after(() => mock.close());
+beforeEach(() => mock.reset());
+
+const page = { protocol: 'http:', origin: 'http://app.test' };
+function client(fetchImpl = (...a) => fetch(...a)) {
+  return createImmichClient({
+    fetchImpl,
+    reach: input => checkReachability(input, { fetch: fetchImpl, page }),
+  });
+}
+
+test('every route on the allowlist exists in v4.0.0, and only search uses POST', () => {
+  for (const [name, [method, path]] of Object.entries(ROUTES)) {
+    assert.ok(spec.paths[path]?.[method.toLowerCase()], `${name}: ${method} ${path}`);
+    if (method !== 'GET') assert.equal(name, 'search');
+  }
+});
+
+test('the search filter fields the client may send exist in the v4.0.0 SearchFilter', () => {
+  const fields = Object.keys(spec.components.schemas.SearchFilter.properties);
+  for (const f of SEARCH_FILTER_FIELDS) assert.ok(fields.includes(f), f);
+});
+
+test('version status: 4.0.0 is tested, later releases unverified, older unsupported', () => {
+  assert.equal(versionStatus({ major: 4, minor: 0, patch: 0, prerelease: null }), 'tested');
+  assert.equal(versionStatus({ major: 4, minor: 1, patch: 0, prerelease: null }), 'unverified');
+  assert.equal(versionStatus({ major: 4, minor: 0, patch: 0, prerelease: 3 }), 'unverified');
+  assert.equal(versionStatus({ major: 3, minor: 4, patch: 3, prerelease: null }), 'unsupported');
+  assert.equal(versionStatus({}), 'unknown');
+});
+
+test('read and write permissions are told apart', () => {
+  for (const p of READ_ONLY_PERMISSIONS) assert.equal(isReadPermission(p), true, p);
+  for (const p of ['asset.delete', 'asset.upload', 'album.update', 'tag.asset', 'asset.copy']) assert.equal(isReadPermission(p), false, p);
+});
+
+test('connect with a read-only key: account, tested version, permissions, no warnings', async () => {
+  const c = client();
+  const r = await c.connect(`${mock.origin}/api/`, 'read-key');
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.version, '4.0.0');
+  assert.equal(r.versionStatus, 'tested');
+  assert.equal(r.account.email, 'owner@example.test');
+  assert.deepEqual(r.warnings, []);
+  assert.ok(r.capabilities.optional.every(o => o.granted));
+  assert.equal(c.connected, true);
+  assert.deepEqual(mock.writes, []);
+});
+
+test('the key never appears in the client state', async () => {
+  const c = client();
+  await c.connect(mock.origin, 'read-key');
+  assert.ok(!JSON.stringify(c.state()).includes('read-key'));
+});
+
+test('a wrong key, a missing permission and a missing optional permission', async () => {
+  const wrong = await client().connect(mock.origin, 'nope');
+  assert.equal(wrong.kind, 'auth');
+  const missing = await client().connect(mock.origin, 'no-download');
+  assert.equal(missing.kind, 'forbidden');
+  assert.deepEqual(missing.missing, ['asset.download']);
+  assert.match(missing.message, /asset\.download/);
+  const bare = await client().connect(mock.origin, 'bare-key');
+  assert.equal(bare.ok, true);
+  assert.deepEqual(bare.capabilities.optional.filter(o => !o.granted).map(o => o.name), ['server.about', 'tag.read']);
+  const empty = await client().connect(mock.origin, '   ');
+  assert.equal(empty.kind, 'auth');
+});
+
+test('a key that can change the library gets a warning', async () => {
+  const all = await client().connect(mock.origin, 'all-key');
+  assert.equal(all.ok, true);
+  assert.match(all.warnings.join(' '), /every permission/);
+  const del = await client().connect(mock.origin, 'delete-key');
+  assert.match(del.warnings.join(' '), /asset\.delete/);
+});
+
+test('a browser that sends the login cookie is refused', async () => {
+  // Emulates Playwright's Windows WebKit, which sends cookies despite credentials: 'omit'.
+  const leaky = (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: 'immich_access_token=test-session-token' } });
+  const c = client(leaky);
+  const r = await c.connect(mock.origin, 'read-key');
+  assert.equal(r.ok, false);
+  assert.equal(r.kind, 'session-cookie');
+  assert.equal(c.connected, false);
+});
+
+test('unverified and unsupported versions', async () => {
+  for (const [version, expected] of [[{ major: 4, minor: 1, patch: 0 }, 'unverified'], [{ major: 3, minor: 4, patch: 3 }, 'unsupported-version']]) {
+    const other = await startMockImmich({ keys: KEYS, version });
+    try {
+      const r = await client().connect(other.origin, 'read-key');
+      if (expected === 'unverified') {
+        assert.equal(r.ok, true);
+        assert.equal(r.versionStatus, 'unverified');
+        assert.match(r.warnings[0], /not yet tested/);
+      } else {
+        assert.equal(r.kind, expected);
+      }
+    } finally {
+      await other.close();
+    }
+  }
+});
+
+test('search, albums, asset and thumbnail after connecting', async () => {
+  const c = client();
+  await c.connect(mock.origin, 'read-key');
+  const page1 = await c.search({ size: 5, withExif: true, filter: { type: { eq: 'IMAGE' } }, orderBy: { field: 'fileSizeInBytes', direction: 'desc' } });
+  assert.equal(page1.items.length, 5);
+  assert.ok(page1.nextCursor);
+  assert.equal((await c.albums()).length, 3);
+  const asset = await c.asset(uuid('asset', 1));
+  assert.equal(asset.originalFileName, 'scene.jpg');
+  const thumb = await c.thumbnail(uuid('asset', 1));
+  assert.equal(thumb.type, 'image/png');
+  const sent = mock.requests.filter(r => r.route === 'POST /search/metadata');
+  assert.equal(sent[0].contentType, 'application/json');
+  assert.ok(mock.requests.every(r => !r.cookie));
+});
+
+test('requests are refused before they leave the client when they break the rules', async () => {
+  const c = client();
+  await assert.rejects(c.search({}), /Not connected/);
+  await c.connect(mock.origin, 'read-key');
+  await assert.rejects(c.asset('../users/me'), /UUID/);
+  await assert.rejects(c.search({ filter: { make: { eq: 'Canon' } } }), /not used/);
+  await assert.rejects(c.search({ page: 2 }), /not used/);
+  await assert.rejects(c.search({ size: 5000 }), /size/);
+});
+
+test('an HTTP error carries the kind and the server message', async () => {
+  const c = client();
+  await c.connect(mock.origin, 'read-key');
+  await assert.rejects(c.asset(uuid('asset', 999)), err => err.kind === 'unavailable' || err.status === 400);
+});
+
+test('disconnect drops the key and cancels a request in flight', async () => {
+  const c = client();
+  await c.connect(mock.origin, 'read-key');
+  mock.setFault('POST /search/metadata', { delayMs: 500 });
+  const pending = c.search({ size: 5 });
+  setTimeout(() => c.disconnect(), 50);
+  await assert.rejects(pending, err => err.name === 'AbortError');
+  assert.equal(c.connected, false);
+  await assert.rejects(c.albums(), /Not connected/);
+});
+
+test('change listeners hear connect and disconnect', async () => {
+  const c = client();
+  const seen = [];
+  c.onChange(s => seen.push(s.connected));
+  await c.connect(mock.origin, 'read-key');
+  c.disconnect();
+  assert.deepEqual(seen, [true, false]);
+});

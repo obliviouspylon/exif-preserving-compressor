@@ -1,0 +1,286 @@
+// Browser client for the Immich REST API (A02). Read-only in Phase 3 P0.
+//
+// - The API key lives only in the `session` variable of this module. It is
+//   never written to storage, the URL, the console or an error message, and a
+//   reload drops it.
+// - Every request goes to the one server given at connect time, and only to a
+//   route on the ROUTES list below. Nothing builds a URL from page content.
+// - Every request omits cookies and refuses redirects (API_FETCH_OPTIONS).
+// - The routes, permissions and DTOs are those of the pinned Immich v4.0.0
+//   document (tests/fixtures/immich/openapi-v4.0.0.json).
+import { checkReachability, API_FETCH_OPTIONS } from './reachability.js';
+import { connectionError, kindForStatus } from './connection-errors.js';
+
+export const TESTED_VERSIONS = ['4.0.0'];
+
+// The only routes this client calls. tests/unit/immich-client.test.js checks
+// each one against the v4.0.0 document. There is no write route in P0.
+export const ROUTES = Object.freeze({
+  version: ['GET', '/server/version'],
+  about: ['GET', '/server/about'],
+  me: ['GET', '/users/me'],
+  keyMe: ['GET', '/api-keys/me'],
+  search: ['POST', '/search/metadata'],
+  asset: ['GET', '/assets/{id}'],
+  thumbnail: ['GET', '/assets/{id}/thumbnail'],
+  original: ['GET', '/assets/{id}/original'],
+  albums: ['GET', '/albums'],
+  album: ['GET', '/albums/{id}'],
+  tags: ['GET', '/tags'],
+});
+
+// Permissions a read-only session needs, and the ones it can use if present.
+export const REQUIRED_PERMISSIONS = ['asset.read', 'asset.view', 'asset.download', 'album.read', 'user.read'];
+export const OPTIONAL_PERMISSIONS = ['server.about', 'tag.read'];
+export const PERMISSION_USE = {
+  'asset.read': 'Search and asset details',
+  'asset.view': 'Thumbnails',
+  'asset.download': 'Download originals',
+  'album.read': 'Album filters',
+  'user.read': 'Your account, to tell your assets from shared ones',
+  'server.about': 'Server details',
+  'tag.read': 'Tag names',
+};
+
+// A permission that only reads.
+const READ_SUFFIXES = ['.read', '.view', '.download', '.statistics'];
+const READ_EXTRA = new Set(['server.about', 'server.apkLinks', 'server.storage', 'server.versionCheck', 'asset.edit.get']);
+export const isReadPermission = p => READ_SUFFIXES.some(s => p.endsWith(s)) || READ_EXTRA.has(p);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TIMEOUT_MS = 30_000;
+const MAX_THUMBNAIL_BYTES = 10 * 1024 * 1024;
+
+// Search request fields this client sends. The v4.0.0 document allows more;
+// the mock server implements these, and the contract tests cover them.
+const SEARCH_FIELDS = new Set(['size', 'withExif', 'filter', 'orderBy', 'cursor']);
+export const SEARCH_FILTER_FIELDS = new Set(['type', 'visibility', 'fileSizeInBytes', 'takenAt', 'isFavorite', 'hasAlbums', 'albumIds', 'tagIds', 'rating', 'id', 'or']);
+
+export function versionStatus(v) {
+  if (!v || !Number.isInteger(v.major)) return 'unknown';
+  const text = `${v.major}.${v.minor}.${v.patch}`;
+  if (v.major < 4) return 'unsupported';
+  if (v.prerelease !== null && v.prerelease !== undefined) return 'unverified';
+  return TESTED_VERSIONS.includes(text) ? 'tested' : 'unverified';
+}
+
+export class ImmichRequestError extends Error {
+  constructor(kind, message, status = null) {
+    super(message);
+    this.name = 'ImmichRequestError';
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
+// One client per page. Tests create their own with a fake fetch.
+export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a), reach = checkReachability } = {}) {
+  // { server, key, controller, info }. Null when disconnected.
+  let session = null;
+  const listeners = new Set();
+  const emit = () => listeners.forEach(fn => fn(publicState()));
+
+  function publicState() {
+    if (!session?.info) return { connected: false };
+    const { server, version, versionStatus: status, account, permissions, capabilities, warnings } = session.info;
+    return { connected: true, server: server.display, origin: server.origin, version, versionStatus: status, account, permissions, capabilities, warnings };
+  }
+
+  function buildUrl(s, routeName, params = {}, query = null) {
+    const route = ROUTES[routeName];
+    if (!route) throw new Error(`Route ${routeName} is not on the allowlist`);
+    const path = route[1].replace(/\{(\w+)\}/g, (_, name) => {
+      const value = params[name];
+      if (!UUID.test(String(value))) throw new ImmichRequestError('invalid-request', `${name} must be a UUID`);
+      return value;
+    });
+    const url = new URL(`${s.server.apiBase}${path}`);
+    if (url.origin !== s.server.origin) throw new Error('Refusing a request to another origin');
+    if (query) for (const [k, v] of Object.entries(query)) url.searchParams.set(k, String(v));
+    return { method: route[0], url: url.href };
+  }
+
+  async function rawRequest(s, routeName, { params, query, body, signal, key = s.key } = {}) {
+    const { method, url } = buildUrl(s, routeName, params, query);
+    const headers = { Accept: body === undefined && routeName !== 'thumbnail' && routeName !== 'original' ? 'application/json' : '*/*' };
+    if (key) headers['x-api-key'] = key;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const signals = [s.controller.signal, AbortSignal.timeout(TIMEOUT_MS)];
+    if (signal) signals.push(signal);
+    let res;
+    try {
+      res = await fetchImpl(url, {
+        ...API_FETCH_OPTIONS,
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.any(signals),
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      if (err?.name === 'TimeoutError') throw new ImmichRequestError('timeout', 'Immich did not answer within 30 seconds.');
+      throw new ImmichRequestError('network', 'The request to Immich failed. The server may be unreachable.');
+    }
+    if (session !== s) throw new DOMException('Disconnected', 'AbortError');
+    return res;
+  }
+
+  async function errorFor(res) {
+    let message = '';
+    try {
+      const data = await res.json();
+      if (typeof data?.message === 'string') message = data.message;
+      else if (Array.isArray(data?.message)) message = data.message.join('; ');
+    } catch {
+      // Not JSON.
+    }
+    const kind = kindForStatus(res.status) || 'unavailable';
+    return new ImmichRequestError(kind, message ? `Immich answered ${res.status}: ${message}` : `Immich answered ${res.status}.`, res.status);
+  }
+
+  async function requestJson(s, routeName, options) {
+    const res = await rawRequest(s, routeName, options);
+    if (!res.ok) throw await errorFor(res);
+    return res.json();
+  }
+
+  function current() {
+    if (!session?.info) throw new ImmichRequestError('disconnected', 'Not connected to Immich.');
+    return session;
+  }
+
+  async function connect(serverInput, key, { pageOverrides } = {}) {
+    disconnect();
+    const keyText = String(key ?? '').trim();
+    if (!keyText) return connectionError('auth', { message: 'Enter an API key.' });
+
+    const reached = await reach(serverInput, pageOverrides);
+    if (!reached.ok) return reached;
+    const s = { server: reached.server, key: keyText, controller: new AbortController(), info: null };
+    session = s;
+    const fail = (kind, extra) => {
+      if (session === s) session = null;
+      return connectionError(kind, { server: s.server, ...extra });
+    };
+
+    try {
+      const version = await requestJson(s, 'version', { key: null });
+      const status = versionStatus(version);
+      if (status === 'unsupported' || status === 'unknown') {
+        return fail('unsupported-version', { version });
+      }
+
+      // GET /api-keys/me answers only when the API key authenticated the
+      // request. Any other answer means Immich used something else, such as a
+      // login cookie the browser sent despite credentials: 'omit'.
+      const keyRes = await rawRequest(s, 'keyMe');
+      if (keyRes.status === 401) return fail('auth');
+      if (!keyRes.ok) return fail('session-cookie');
+      const keyInfo = await keyRes.json();
+      if (!Array.isArray(keyInfo?.permissions)) return fail('session-cookie');
+      const permissions = keyInfo.permissions;
+      const has = p => permissions.includes('all') || permissions.includes(p);
+
+      const missing = REQUIRED_PERMISSIONS.filter(p => !has(p));
+      if (missing.length) {
+        return fail('forbidden', {
+          missing,
+          message: `The API key lacks ${missing.length === 1 ? 'this permission' : 'these permissions'}: ${missing.join(', ')}. Edit the key in Immich under Account settings, API keys.`,
+        });
+      }
+
+      const me = await requestJson(s, 'me');
+      let about = null;
+      if (has('server.about')) {
+        try {
+          about = await requestJson(s, 'about');
+        } catch {
+          // Optional.
+        }
+      }
+
+      const warnings = [];
+      const versionText = `${version.major}.${version.minor}.${version.patch}${version.prerelease != null ? `-rc.${version.prerelease}` : ''}`;
+      if (status === 'unverified') {
+        warnings.push(`This app was tested with Immich ${TESTED_VERSIONS.join(', ')}. Version ${versionText} is not yet tested, so some results may be wrong. Browsing and downloads only read from Immich.`);
+      }
+      const writing = permissions.includes('all') ? ['all'] : permissions.filter(p => !isReadPermission(p));
+      if (writing.length) {
+        warnings.push(writing[0] === 'all'
+          ? 'This key has every permission, including deleting assets. Create a key with only the read permissions listed below.'
+          : `This key can also change your library (${writing.slice(0, 3).join(', ')}${writing.length > 3 ? ` and ${writing.length - 3} more` : ''}). Create a key with only the read permissions listed below.`);
+      }
+
+      s.info = {
+        server: s.server,
+        version: versionText,
+        versionStatus: status,
+        about: about ? { version: about.version } : null,
+        account: { id: me.id, name: me.name || '', email: me.email },
+        permissions,
+        capabilities: {
+          required: REQUIRED_PERMISSIONS.map(name => ({ name, use: PERMISSION_USE[name], granted: true })),
+          optional: OPTIONAL_PERMISSIONS.map(name => ({ name, use: PERMISSION_USE[name], granted: has(name) })),
+        },
+        warnings,
+      };
+      emit();
+      return { ok: true, ...publicState() };
+    } catch (err) {
+      if (err instanceof ImmichRequestError) return fail(err.kind === 'not-immich' ? 'not-immich' : err.kind === 'timeout' ? 'timeout' : err.kind === 'auth' ? 'auth' : err.kind === 'network' ? 'network' : 'unavailable', { status: err.status });
+      if (err?.name === 'AbortError') return fail('network', { message: 'The connection was cancelled.' });
+      throw err;
+    }
+  }
+
+  // Drops the key and stops every request in flight.
+  function disconnect() {
+    if (!session) return;
+    session.controller.abort();
+    session = null;
+    emit();
+  }
+
+  function validateSearch(body) {
+    for (const k of Object.keys(body)) {
+      if (!SEARCH_FIELDS.has(k)) throw new Error(`Search field ${k} is not used by this client`);
+    }
+    for (const k of Object.keys(body.filter || {})) {
+      if (!SEARCH_FILTER_FIELDS.has(k)) throw new Error(`Search filter field ${k} is not used by this client`);
+    }
+    if (body.size !== undefined && (body.size < 1 || body.size > 1000)) throw new Error('size must be 1 to 1000');
+  }
+
+  return {
+    get connected() { return !!session?.info; },
+    state: publicState,
+    onChange(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    connect,
+    disconnect,
+    async search(body, { signal } = {}) {
+      validateSearch(body);
+      return (await requestJson(current(), 'search', { body, signal })).assets;
+    },
+    // All albums the user can see, or those that hold one asset.
+    async albums({ assetId, signal } = {}) {
+      if (assetId !== undefined && !UUID.test(String(assetId))) throw new ImmichRequestError('invalid-request', 'assetId must be a UUID');
+      return requestJson(current(), 'albums', { signal, query: assetId ? { assetId } : null });
+    },
+    tags: async ({ signal } = {}) => requestJson(current(), 'tags', { signal }),
+    asset: async (id, { signal } = {}) => requestJson(current(), 'asset', { params: { id }, signal }),
+    async thumbnail(id, size = 'thumbnail', { signal } = {}) {
+      const res = await rawRequest(current(), 'thumbnail', { params: { id }, query: { size, edited: false }, signal });
+      if (!res.ok) throw await errorFor(res);
+      const type = res.headers.get('content-type') || '';
+      if (!type.startsWith('image/')) throw new ImmichRequestError('invalid-response', 'The thumbnail is not an image.');
+      const blob = await res.blob();
+      if (blob.size > MAX_THUMBNAIL_BYTES) throw new ImmichRequestError('invalid-response', 'The thumbnail is too large.');
+      return blob;
+    },
+  };
+}
+
+export const immich = createImmichClient();

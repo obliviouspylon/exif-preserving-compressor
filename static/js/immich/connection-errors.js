@@ -44,6 +44,14 @@ export const CONNECTION_ERRORS = {
     title: 'API key not accepted', deployment: false,
     message: 'Immich did not accept the API key. Check it, or create a new one in Immich under Account settings, API keys.',
   },
+  'session-cookie': {
+    title: 'Login session used instead of the key', deployment: true,
+    message: 'Immich did not use the API key for this request. This browser probably sent your Immich login cookie, and a login session has every permission. The app refuses to connect this way. Log out of the Immich web app in this browser, or use another browser, then connect again.',
+  },
+  'unsupported-version': {
+    title: 'Immich version not supported', deployment: false,
+    message: 'This app needs Immich 4.0.0 or later. Update Immich, then connect again.',
+  },
   forbidden: {
     title: 'Permission missing', deployment: false,
     message: 'The API key lacks a permission this action needs.',

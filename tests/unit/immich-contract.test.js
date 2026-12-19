@@ -190,6 +190,8 @@ test('albums and tags match the document', async () => {
   const one = await api(`/albums/${uuid('album', 1)}`);
   assertMatches('/albums/{id}', 'get', one.data);
   assert.equal(one.data.assetCount, 2);
+  const of2 = await api(`/albums?assetId=${uuid('asset', 2)}`);
+  assert.deepEqual(of2.data.map(a => a.albumName).sort(), ['Family', 'Trips']);
   const tags = await api('/tags');
   assertMatches('/tags', 'get', tags.data);
 });

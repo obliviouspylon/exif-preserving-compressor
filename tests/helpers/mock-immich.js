@@ -495,7 +495,13 @@ export function createMockImmich({
         },
       };
     },
-    'GET /albums': ({ auth }) => state.albums.filter(al => al.albumUsers.some(u => u.user.id === auth.user.id)),
+    'GET /albums': ({ auth, query }) => {
+      for (const k of query.keys()) if (k !== 'assetId') throw notImplemented(`the albums query parameter ${k}`);
+      const assetId = query.get('assetId');
+      const asset = assetId ? state.assets.find(a => a.dto.id === assetId) : null;
+      return state.albums.filter(al => al.albumUsers.some(u => u.user.id === auth.user.id)
+        && (!assetId || (asset && asset.albumIds.includes(al.id))));
+    },
     'GET /albums/{id}': ({ params, auth }) => {
       const album = state.albums.find(al => al.id === params.id && al.albumUsers.some(u => u.user.id === auth.user.id));
       if (!album) throw new MockError(400, 'Not found or no album.read access');
