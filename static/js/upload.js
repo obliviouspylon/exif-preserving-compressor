@@ -195,7 +195,7 @@ export function renderQueue() {
           <span class="queue-size">${formatBytes(fileItem.size)}</span>
         </div>
       </div>
-      <button type="button" class="btn-icon-danger" onclick="removeQueueItem(${idx})" title="Remove photo">
+      <button type="button" class="btn-icon-danger" data-remove-index="${idx}" title="Remove photo" aria-label="Remove ${escapeHtml(fileItem.name)}">
         ${trashSvg}
       </button>
     `;
@@ -203,8 +203,14 @@ export function renderQueue() {
   });
 }
 
-// Called from the inline onclick handler that renderQueue generates.
-window.removeQueueItem = function (idx) {
+// One listener on the list serves every remove button. The page's Content
+// Security Policy blocks inline onclick handlers.
+queueList.addEventListener('click', e => {
+  const button = e.target.closest('[data-remove-index]');
+  if (button) removeQueueItem(Number(button.dataset.removeIndex));
+});
+
+function removeQueueItem(idx) {
   const fileItem = state.files[idx];
   if (fileItem.originalUrl) {
     URL.revokeObjectURL(fileItem.originalUrl);
@@ -221,7 +227,7 @@ window.removeQueueItem = function (idx) {
   }
   state.files.splice(idx, 1);
   renderQueue();
-};
+}
 
 startWizardBtn.addEventListener('click', () => {
   state.currentIndex = 0;

@@ -23,9 +23,12 @@ test.beforeEach(async ({ page }, testInfo) => {
 // result. makeRunner(overrides) gives a trial runner for the fixture.
 async function withRunner(page, path, mime, body, arg = {}) {
   const b64 = readFileSync(path).toString('base64');
-  return page.evaluate(async ({ b64, mime, body, arg }) => {
-    // Playwright rewrites import() in test files; this keeps a real one.
-    const load = new Function('u', 'return import(u)');
+  // Playwright rewrites import() inside functions in test files, and the page's
+  // security policy blocks new Function. A script passed as a string keeps a
+  // real import() and runs as Playwright's own evaluation, which the policy
+  // does not cover.
+  const script = `(async ({ b64, mime, arg }) => {
+    const load = u => import(u);
     const trials = await load('/js/optimizer/trials.js');
     const policyMod = await load('/js/optimizer/policy.js');
     const { runWorkerTask } = await load('/js/worker-client.js');
@@ -37,10 +40,9 @@ async function withRunner(page, path, mime, body, arg = {}) {
     };
     const makeRunner = (policy = policyMod.DEFAULT_POLICY, itemOverrides = {}) =>
       trials.createTrialRunner({ ...item, ...itemOverrides }, policy);
-    // eslint-disable-next-line no-new-func
-    const fn = new Function('ctx', `return (${body})(ctx);`);
-    return fn({ makeRunner, trials, policyMod, item, arg, load });
-  }, { b64, mime, body: body.toString(), arg });
+    return (${body.toString()})({ makeRunner, trials, policyMod, item, arg, load });
+  })(${JSON.stringify({ b64, mime, arg })})`;
+  return page.evaluate(script);
 }
 
 test('a JPEG trial is encoded, checked and scored on full-resolution pixels @compress', async ({ page }) => {

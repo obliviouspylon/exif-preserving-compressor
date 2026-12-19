@@ -4,6 +4,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Content Security Policy for hosts that cannot send headers, such as GitHub
+       Pages. connect-src allows any HTTPS origin and local HTTP, because a page on
+       GitHub Pages may call the owner's Immich through CORS (deployment mode C);
+       the Immich client checks the one configured origin itself. In deployment
+       mode B the proxy also sends a header policy with connect-src 'self' and
+       frame-ancestors 'none'. Browsers enforce both policies. See
+       docs/phase3/deployment.md. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
   <title>EXIF-preserving Photo Compressor (In-Browser)</title>
 
   <!-- Google Fonts: Outfit -->

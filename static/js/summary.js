@@ -72,7 +72,7 @@ export function renderSummary() {
         </span>
       </td>
       <td style="text-align: right">
-        <button class="tbl-action-edit" onclick="goToWizardItem(${idx})">Modify</button>
+        <button type="button" class="tbl-action-edit" data-edit-index="${idx}">Modify</button>
       </td>
     `;
     summaryTableBody.appendChild(tr);
@@ -110,11 +110,14 @@ export function renderSummary() {
   }
 }
 
-// Called from the inline onclick handler that renderSummary generates.
-window.goToWizardItem = function (idx) {
-  state.currentIndex = idx;
+// One listener on the table serves every Modify button. The page's Content
+// Security Policy blocks inline onclick handlers.
+summaryTableBody.addEventListener('click', e => {
+  const button = e.target.closest('[data-edit-index]');
+  if (!button) return;
+  state.currentIndex = Number(button.dataset.editIndex);
   switchView('wizard');
-};
+});
 
 // Compile accepted buffers into ZIP client-side via Worker
 downloadZipBtn.addEventListener('click', async () => {

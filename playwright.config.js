@@ -3,6 +3,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 4173;
+const MOCK_PORT = 4174;
 
 export default defineConfig({
   testDir: 'tests/browser',
@@ -29,10 +30,21 @@ export default defineConfig({
     },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
   ],
-  webServer: {
-    command: `node scripts/serve.mjs ${PORT}`,
-    url: `http://127.0.0.1:${PORT}/`,
-    reuseExistingServer: false,
-    timeout: 30_000,
-  },
+  webServer: [
+    {
+      command: `node scripts/serve.mjs ${PORT}`,
+      url: `http://127.0.0.1:${PORT}/`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    {
+      // Mock Immich v4.0.0 (tests/helpers/mock-immich.js). It also serves the
+      // app under /compressor/ as deployment mode B, and sends mode C CORS
+      // headers to http://localhost:${PORT} only.
+      command: `node scripts/mock-immich.mjs ${MOCK_PORT} --static /compressor/ --cors-origin http://localhost:${PORT}`,
+      url: `http://127.0.0.1:${MOCK_PORT}/api/server/ping`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+  ],
 });

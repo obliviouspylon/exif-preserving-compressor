@@ -82,6 +82,18 @@ WebKit has no OffscreenCanvas in workers, so the browser tests that compress or 
 
 ---
 
+## Immich connection (in progress)
+
+Phase 3 adds an optional, read-only connection to an Immich v4.0.0 server. Immich allows browser calls from another origin only through a proxy, so the app must be served from the same address as Immich (deployment mode B) or behind a proxy that adds CORS headers (mode C). See [docs/phase3/deployment.md](docs/phase3/deployment.md) for nginx and Caddy snippets and the meaning of each connection error.
+
+The page sends a strict Content Security Policy: scripts only from its own origin, no inline scripts, no `eval`. The tests run against a mock Immich server built from the pinned v4.0.0 API document:
+
+```
+node scripts/mock-immich.mjs 2283 --static /compressor/
+```
+
+The app is then at http://127.0.0.1:2283/compressor/ and the read-only test key is `test-read-key`.
+
 ## Verify EXIF Preservation
 
 To verify that metadata matches the original:

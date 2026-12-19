@@ -12,10 +12,15 @@ export const fixturePath = (folder, name) =>
 export async function skipCompressTestsWithoutWorkerCanvas(page, testInfo) {
   if (!testInfo.tags.includes('@compress')) return;
   await page.goto('/');
+  // The page's security policy allows same-origin workers only, so this asks
+  // the analysis worker, which reports OffscreenCanvas support when it starts.
   const hasWorkerCanvas = await page.evaluate(() => new Promise(resolve => {
-    const src = 'postMessage(typeof OffscreenCanvas !== "undefined")';
-    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    w.onmessage = e => { resolve(e.data); w.terminate(); };
+    const w = new Worker('js/analysis-worker.js', { type: 'module' });
+    w.onmessage = e => {
+      if (e.data.type !== 'ready') return;
+      resolve(e.data.canDecode);
+      w.terminate();
+    };
   }));
   test.skip(!hasWorkerCanvas, 'No OffscreenCanvas in workers in this browser build');
 }
