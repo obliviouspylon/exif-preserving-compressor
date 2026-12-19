@@ -17,12 +17,13 @@ import { scrollActiveItemIntoView } from './layout.js';
 import { setOriginalSrc, setCandidateSrc, clearImages } from './comparison.js';
 import { showFile } from './viewport.js';
 import { isTooLarge, TOO_LARGE_MESSAGE } from './canvas-limit.js';
-import { analyzeCandidate, markStale, approvalState, onAnalysisChange, waitForFinalResult, recordCompressionFailure } from './analysis.js';
+import { analyzeCandidate, markStale, approvalState, onAnalysisChange, waitForFinalResult, recordCompressionFailure, analysisState } from './analysis.js';
 import { ssimulacra2Display, ssimulacra2Band } from './ssimulacra2.js';
 import { render as renderDifference } from './difference-view.js';
 import { renderStatsPanel } from './stats-panel.js';
 import { ensureDigest, decisionEvidence } from './report.js';
 import { renderOptimizer, cancelOptimizationFor } from './optimizer-ui.js';
+import './batch-ui.js';
 
 // Compress single file in worker (with promise caching to prevent duplicate tasks)
 export function getOrCompressItem(fileItem) {
@@ -434,11 +435,26 @@ function invalidateCandidateApproval(fileItem) {
 }
 
 // Helper to trigger compression and update only compressed side view/stats
+// Encodes for the image on screen. A batch optimization (O05) waits while
+// any are running, so the slider stays responsive.
+let foregroundEncodes = 0;
+
+export function foregroundBusy() {
+  const a = analysisState();
+  return foregroundEncodes > 0 || !!a.running || a.queued.length > 0;
+}
+
 async function triggerCompression(fileItem) {
   sizeCompressed.innerHTML = `<span class="spinner"></span> Sizing...`;
 
   try {
-    const compressedBlob = await getOrCompressItem(fileItem);
+    foregroundEncodes++;
+    let compressedBlob;
+    try {
+      compressedBlob = await getOrCompressItem(fileItem);
+    } finally {
+      foregroundEncodes--;
+    }
 
     // Guard against stale callbacks if the user navigated away while compressing
     if (state.files[state.currentIndex] !== fileItem) {

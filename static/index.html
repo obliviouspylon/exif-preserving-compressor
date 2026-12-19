@@ -849,9 +849,98 @@
     }
 
     /* .nav-btn sets display, which would override the hidden attribute. */
-    .optimizer-group [hidden] {
+    .optimizer-group [hidden],
+    .batch-optimizer [hidden] {
       display: none !important;
     }
+
+    .batch-optimizer {
+      width: 100%;
+      max-width: 180px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .batch-optimizer .batch-btn {
+      padding: 6px 10px;
+      font-size: 0.75rem;
+      border-radius: 8px;
+      justify-content: center;
+      width: 100%;
+    }
+
+    .batch-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .batch-optimizer .batch-controls .batch-btn {
+      width: auto;
+      flex: 1 1 auto;
+      padding: 5px 8px;
+    }
+
+    .batch-status {
+      margin: 0;
+      line-height: 1.35;
+    }
+
+    .batch-status:empty {
+      display: none;
+    }
+
+    .batch-summary {
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 2px 8px;
+      line-height: 1.35;
+    }
+
+    .batch-summary dt {
+      margin: 0;
+    }
+
+    .batch-summary dd {
+      margin: 0;
+      text-align: right;
+      color: var(--text-main);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .batch-summary .batch-note {
+      grid-column: 1 / -1;
+      margin-top: 4px;
+    }
+
+    /* Optimizer state on a filmstrip thumbnail: a dot in the corner. */
+    .filmstrip-item[data-opt-state="recommended"]::after,
+    .filmstrip-item[data-opt-state="optimizing"]::after,
+    .filmstrip-item[data-opt-state="queued"]::after,
+    .filmstrip-item[data-opt-state="no-qualifying-result"]::after,
+    .filmstrip-item[data-opt-state="needs-review"]::after,
+    .filmstrip-item[data-opt-state="failed"]::after {
+      content: '';
+      position: absolute;
+      left: 4px;
+      bottom: 4px;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(0, 0, 0, 0.6);
+      pointer-events: none;
+    }
+
+    .filmstrip-item[data-opt-state="recommended"]::after { background: #10b981; }
+    .filmstrip-item[data-opt-state="optimizing"]::after { background: #a78bfa; }
+    .filmstrip-item[data-opt-state="queued"]::after { background: #64748b; }
+    .filmstrip-item[data-opt-state="no-qualifying-result"]::after,
+    .filmstrip-item[data-opt-state="needs-review"]::after { background: #f59e0b; }
+    .filmstrip-item[data-opt-state="failed"]::after { background: #ef4444; }
 
     .optimizer-row {
       display: flex;
@@ -2182,6 +2271,18 @@
                 <button id="accept-all-optimal-btn" class="nav-btn" style="padding: 6px 12px; font-size: 0.75rem; border-radius: 8px; display: none; width: 100%; max-width: 180px; justify-content: center; text-align: center;">
                   Accept All Optimal
                 </button>
+                <!-- Phase 2 O05: batch optimization of the images not yet reviewed -->
+                <section id="batch-optimizer" class="batch-optimizer" aria-labelledby="batch-optimizer-title">
+                  <h3 id="batch-optimizer-title" class="visually-hidden">Batch optimization</h3>
+                  <button id="batch-start-btn" type="button" class="nav-btn batch-btn">Optimize all pending</button>
+                  <div id="batch-controls" class="batch-controls" hidden>
+                    <button id="batch-pause-btn" type="button" class="nav-btn batch-btn">Pause</button>
+                    <button id="batch-skip-btn" type="button" class="nav-btn batch-btn">Skip image</button>
+                    <button id="batch-stop-btn" type="button" class="nav-btn batch-btn">Stop</button>
+                  </div>
+                  <p id="batch-status" class="batch-status" role="status" aria-live="polite"></p>
+                  <dl id="batch-summary" class="batch-summary" hidden></dl>
+                </section>
               </div>
               <div id="filmstrip-pending" class="filmstrip"
                 style="min-height: 80px; padding: 4px 0; align-items: center;"></div>

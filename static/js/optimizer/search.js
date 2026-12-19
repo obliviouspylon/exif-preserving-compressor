@@ -76,9 +76,20 @@ export function trialRow(t, extra = {}) {
 //   startQuality  the user's current quality
 //   onProgress    called with { stage, quality, tested, fullyChecked, best }
 //   now           clock, for the time limit (tests pass a fake)
-export async function runSearch(runner, policy, { startQuality = null, onProgress = () => {}, now = () => performance.now() } = {}) {
+//   gate          awaited before each encode and each score; a batch run
+//                 uses it to wait while paused or while the image on screen
+//                 needs the CPU (O05). Waiting does not count as run time.
+export async function runSearch(runner, policy, { startQuality = null, onProgress = () => {}, now = () => performance.now(), gate = null } = {}) {
   const mode = MODES[policy.mode];
-  const t0 = now();
+  let t0 = now();
+  // Time spent waiting at the gate is added back, so a paused run does not
+  // hit its time limit.
+  const wait = async () => {
+    if (!gate) return;
+    const before = now();
+    await gate();
+    t0 += now() - before;
+  };
   const trials = new Map();     // quality -> trial, this run only
   const fullyChecked = new Set();
   const pruned = new Set();     // Thorough: size-pruned qualities
@@ -106,6 +117,7 @@ export async function runSearch(runner, policy, { startQuality = null, onProgres
 
   async function encode(q) {
     if (trials.has(q)) return trials.get(q);
+    await wait();
     progress('encode', q);
     const t = await runner.encode(q);
     trials.set(q, t);
@@ -113,12 +125,16 @@ export async function runSearch(runner, policy, { startQuality = null, onProgres
   }
   async function preview(t) {
     if (t.rejected || t.preview) return t;
+    await wait();
     progress('preview', t.quality);
     return runner.preview(t);
   }
   async function full(t) {
     if (t.rejected && !t.full) return t;
-    if (!t.full) progress('full', t.quality);
+    if (!t.full) {
+      await wait();
+      progress('full', t.quality);
+    }
     await runner.full(t);
     fullyChecked.add(t.quality);
     if (t.qualified && isBetter(t, best)) best = t;

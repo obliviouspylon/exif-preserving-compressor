@@ -18,7 +18,7 @@ import { runSearch, OUTCOME_LABELS } from './search.js';
 
 let nextRunId = 1;
 
-export function optimizeImage(fileItem, policy, { startQuality = fileItem.quality, onProgress = () => {}, allowAbove85 = false } = {}) {
+export function optimizeImage(fileItem, policy, { startQuality = fileItem.quality, onProgress = () => {}, allowAbove85 = false, gate = null } = {}) {
   const base = {
     runId: nextRunId++,
     fileId: fileItem.id,
@@ -27,6 +27,11 @@ export function optimizeImage(fileItem, policy, { startQuality = fileItem.qualit
   };
   let runner = null;
   let cancelled = false;
+  // A run waiting at a paused batch's gate must still end when cancelled:
+  // cancel releases the gate, and the runner's next call throws.
+  let releaseGate;
+  const cancelSignal = new Promise(resolve => { releaseGate = resolve; });
+  const gated = gate ? () => Promise.race([gate(), cancelSignal]) : null;
 
   const empty = (status, reasons) => ({
     ...base, encoder: runner ? runner.encoder : null, status, complete: false, best: null,
@@ -52,7 +57,7 @@ export function optimizeImage(fileItem, policy, { startQuality = fileItem.qualit
       const searchPolicy = fileItem.type === 'image/png'
         ? { ...policy, minQuality: policy.maxQuality, mode: 'thorough' }
         : policy;
-      const result = await runSearch(runner, searchPolicy, { startQuality, onProgress });
+      const result = await runSearch(runner, searchPolicy, { startQuality, onProgress, gate: gated });
       if (result.best && !result.best.blob) {
         // The cache let go of the winner's file: encode it again and accept
         // it only if the bytes are the same.
@@ -74,6 +79,7 @@ export function optimizeImage(fileItem, policy, { startQuality = fileItem.qualit
     promise,
     cancel() {
       cancelled = true;
+      releaseGate();
       if (runner) runner.cancel();
     },
   };

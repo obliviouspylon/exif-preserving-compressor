@@ -333,3 +333,89 @@ test.describe('optimizer panel', () => {
     await expect(container(page)).toHaveAttribute('data-analysis-key', keyBefore);
   });
 });
+
+// ---- O05: batch optimization ----
+
+test.describe('batch optimization', () => {
+  test.describe.configure({ timeout: 180_000 });
+  const batchStatus = page => page.locator('#batch-status');
+  const summary = page => page.locator('#batch-summary');
+  const thumb = (page, name) => page.locator(`.filmstrip-item[aria-label^="${name},"]`);
+
+  async function openWizard(page, paths) {
+    await addFilesInOrder(page, paths);
+    await page.click('#start-wizard-btn');
+    await expect(page.locator('#view-wizard')).toHaveClass(/active/);
+    await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
+  }
+
+  test('optimizes every pending image, accepts none, and adds up bytes @compress', async ({ page }) => {
+    await openWizard(page, [scene, sample]);
+    await page.click('#batch-start-btn');
+    await expect(page.locator('#batch-controls')).toBeVisible();
+    await expect(batchStatus(page)).toContainText('Batch finished: 2 images', { timeout: 120_000 });
+    await expect(thumb(page, 'mesh-gradient-2000x1225.jpg')).toHaveAttribute('data-opt-state', 'recommended');
+    await expect(thumb(page, 'mesh-gradient-2000x1225.jpg')).toHaveAttribute('aria-label', /optimizer: recommended/);
+    await expect(thumb(page, 'scene.jpg')).toHaveAttribute('data-opt-state', 'no-qualifying-result');
+    // Both stay in the review queue.
+    await expect(page.locator('#filmstrip-pending .filmstrip-item')).toHaveCount(2);
+    await expect(page.locator('#filmstrip-accepted .filmstrip-item')).toHaveCount(0);
+    await expect(summary(page)).toBeVisible();
+    const text = await summary(page).textContent();
+    expect(text).toMatch(/Recommended\s*1/);
+    expect(text).toMatch(/No qualifying result\s*1/);
+    expect(text).toMatch(/Not processed yet\s*0/);
+    expect(text).toMatch(/Actual savings\s*0 Bytes/);
+    expect(text).not.toMatch(/Projected savings\s*0 Bytes/);
+    // The recommendation is loaded into its image, waiting for review.
+    await thumb(page, 'mesh-gradient-2000x1225.jpg').click();
+    await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'recommended');
+    const q = Number(/Recommended: quality (\d+)/.exec(await page.locator('#optimizer-status').textContent())[1]);
+    await expect(page.locator('#wizard-quality-slider')).toHaveValue(String(q));
+    await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
+    await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
+  });
+
+  test('an image the user has decided is never queued @compress', async ({ page }) => {
+    await openWizard(page, [scene, sample]);
+    await expect(page.locator('#accept-original-btn')).toBeEnabled();
+    await page.click('#accept-original-btn');
+    await expect(page.locator('#filmstrip-accepted .filmstrip-item')).toHaveCount(1);
+    await page.click('#batch-start-btn');
+    await expect.poll(() => page.evaluate(() => window.__batchOptimizer.state().total)).toBe(1);
+    await expect(batchStatus(page)).toContainText('Batch finished: 1 image.', { timeout: 120_000 });
+    await expect(thumb(page, 'scene.jpg')).not.toHaveAttribute('data-opt-state');
+    expect(await summary(page).textContent()).toMatch(/Kept original\s*1/);
+  });
+
+  test('pause holds the batch, skip cancels one image, stop drops the rest @compress', async ({ page }) => {
+    await openWizard(page, [sample, scene, orient6]);
+    await page.click('#batch-start-btn');
+    await expect(batchStatus(page)).toContainText('Optimizing');
+    await page.click('#batch-pause-btn');
+    await expect(batchStatus(page)).toContainText('Batch paused: 0 of 3 done');
+    await expect(page.locator('#batch-pause-btn')).toHaveText('Resume');
+    // While paused, the running image makes no progress.
+    const tested = () => page.evaluate(() => {
+      const f = window.__batchOptimizer.state().current;
+      return f && f.optimizer.progress ? f.optimizer.progress.tested : 0;
+    });
+    await page.waitForTimeout(500);
+    const before = await tested();
+    await page.waitForTimeout(1500);
+    expect(await tested()).toBe(before);
+    // Skip while paused: the image is cancelled and the next one waits.
+    await page.click('#batch-skip-btn');
+    await expect(thumb(page, 'mesh-gradient-2000x1225.jpg')).toHaveAttribute('data-opt-state', 'cancelled');
+    await expect(batchStatus(page)).toContainText('Batch paused: 1 of 3 done');
+    await page.waitForTimeout(500);
+    await expect(page.locator('.filmstrip-item').nth(1)).toHaveAttribute('data-opt-state', 'queued');
+    await page.click('#batch-stop-btn');
+    await expect(batchStatus(page)).toContainText('Batch stopped');
+    await expect(page.locator('#batch-start-btn')).toBeVisible();
+    // The images that never started are back to not optimized.
+    await expect(page.locator('.filmstrip-item').nth(1)).not.toHaveAttribute('data-opt-state');
+    await expect(page.locator('.filmstrip-item').nth(2)).not.toHaveAttribute('data-opt-state');
+    expect(await summary(page).textContent()).toMatch(/Not processed yet\s*3/);
+  });
+});

@@ -71,6 +71,8 @@ function allowAbove85() {
 }
 
 // The policy for this image: its own override, else the saved one.
+export { allowAbove85, megapixels };
+
 export function policyFor(fileItem) {
   return (fileItem && fileItem.optimizerPolicy) || state.optimizerPolicy;
 }
@@ -149,36 +151,47 @@ function megapixels(fileItem) {
   return d ? (d.width * d.height) / 1e6 : 0;
 }
 
-function startOptimization() {
-  const fileItem = currentFile();
-  if (!fileItem) return;
+// Tells the batch panel and the filmstrip that an image's state changed.
+function queueChanged() {
+  document.dispatchEvent(new CustomEvent('optimizer-queue-change'));
+}
+
+export function thoroughWarning(policy, fileItems) {
+  const jpegs = fileItems.filter(f => f.type !== 'image/png');
+  if (policy.mode !== 'thorough' || jpegs.length === 0) return null;
+  const est = estimateSeconds(policy, 0);
+  const sum = jpegs.reduce((acc, f) => {
+    const e = estimateSeconds(policy, megapixels(f));
+    return { ...est, low: acc.low + e.low, high: acc.high + e.high };
+  }, { ...est, low: 0, high: 0 });
+  const n = policy.maxQuality - policy.minQuality + 1;
+  const what = jpegs.length === 1 ? 'this image' : `${jpegs.length} images`;
+  return `Thorough mode encodes all ${n} qualities and fully checks many of them. ` +
+    `For ${what} that takes ${formatEstimate(sum)} in this browser. Continue?`;
+}
+
+// Starts one optimization of one image and keeps fileItem.optimizer up to
+// date. Used by the button and by the batch (O05), which passes a gate.
+// Returns { promise, cancel }; the promise never rejects.
+export function runOptimization(fileItem, { gate = null } = {}) {
   const policy = policyFor(fileItem);
-  const errors = validatePolicy(policy, { allowAbove85: allowAbove85() });
-  if (errors.length) {
-    showErrors(errors);
-    els.settings.open = true;
-    return;
-  }
-  if (policy.mode === 'thorough' && fileItem.type !== 'image/png') {
-    const est = formatEstimate(estimateSeconds(policy, megapixels(fileItem)));
-    const n = policy.maxQuality - policy.minQuality + 1;
-    if (!confirm(`Thorough mode encodes all ${n} qualities and fully checks many of them. ` +
-      `For this image that takes ${est} in this browser. Continue?`)) return;
-  }
   const opt = { status: 'optimizing', progress: null, result: null, policy, superseded: false, startedAt: performance.now() };
   fileItem.optimizer = opt;
   opt.run = optimizeImage(fileItem, policy, {
     startQuality: fileItem.quality,
     allowAbove85: allowAbove85(),
+    gate,
     onProgress: p => {
       if (fileItem.optimizer !== opt) return;
       opt.progress = p;
       if (currentFile() === fileItem) renderStatus(fileItem);
+      queueChanged();
     },
   });
-  renderOptimizer(fileItem);
-  opt.run.promise.then(result => {
-    if (fileItem.optimizer !== opt) return; // superseded by a newer run
+  if (currentFile() === fileItem) renderOptimizer(fileItem);
+  queueChanged();
+  const promise = opt.run.promise.then(result => {
+    if (fileItem.optimizer !== opt) return result; // superseded by a newer run
     opt.result = result;
     opt.status = result.status;
     if (result.status === 'recommended') {
@@ -189,13 +202,31 @@ function startOptimization() {
       }
     }
     if (currentFile() === fileItem) renderOptimizer(fileItem);
+    queueChanged();
+    return result;
   });
+  return { promise, cancel: () => opt.run.cancel() };
+}
+
+function startOptimization() {
+  const fileItem = currentFile();
+  if (!fileItem) return;
+  const policy = policyFor(fileItem);
+  const errors = validatePolicy(policy, { allowAbove85: allowAbove85() });
+  if (errors.length) {
+    showErrors(errors);
+    els.settings.open = true;
+    return;
+  }
+  const warning = thoroughWarning(policy, [fileItem]);
+  if (warning && !confirm(warning)) return;
+  runOptimization(fileItem);
 }
 
 // Cancels this image's running optimization. Called by the slider.
 export function cancelOptimizationFor(fileItem) {
   const opt = fileItem && fileItem.optimizer;
-  if (!opt) return;
+  if (!opt || !opt.run) return;
   if (opt.status === 'optimizing') {
     opt.run.cancel();
   } else if (opt.status === 'recommended' && opt.result.best && fileItem.quality !== opt.result.best.quality) {
@@ -234,6 +265,11 @@ function fmtScore(v) {
 function renderStatus(fileItem) {
   const opt = fileItem.optimizer;
   els.load.hidden = true;
+  if (fileItem.batchQueued) {
+    els.status.textContent = 'Queued for batch optimization.';
+    els.status.dataset.status = 'queued';
+    return;
+  }
   if (!opt) {
     els.status.textContent = '';
     els.status.dataset.status = 'none';
@@ -308,7 +344,7 @@ export function renderOptimizer(fileItem) {
     writeForm(policy, fileItem.optimizerPolicy);
   }
   els.summary.textContent = describePolicy(policy);
-  const running = fileItem.optimizer && fileItem.optimizer.status === 'optimizing';
+  const running = (fileItem.optimizer && fileItem.optimizer.status === 'optimizing') || !!fileItem.batchQueued;
   els.button.disabled = running;
   els.cancel.hidden = !running;
   els.estimate.textContent = fileItem.type === 'image/png'

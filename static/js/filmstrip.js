@@ -7,6 +7,7 @@ import {
   completionToast, toastCloseBtn
 } from './dom.js';
 import { renderWizardItem, onCompleteWizard } from './wizard.js';
+import { queueState, QUEUE_STATES } from './optimizer/batch.js';
 
 function initFilmstripDOM() {
   state.files.forEach((fileItem, idx) => {
@@ -44,7 +45,22 @@ function initFilmstripDOM() {
   });
 }
 
+// Called after every filmstrip render, so the batch summary (O05) follows
+// decisions made anywhere.
+const afterRender = [];
+export function onFilmstripRender(fn) {
+  afterRender.push(fn);
+}
+
 export function renderFilmstrip() {
+  try {
+    renderFilmstripItems();
+  } finally {
+    for (const fn of afterRender) fn();
+  }
+}
+
+function renderFilmstripItems() {
   if (state.files.length > 0 && !state.files[0].filmstripDom) {
     initFilmstripDOM();
   }
@@ -69,7 +85,11 @@ export function renderFilmstrip() {
     }
     const decisionText = fileItem.decision === 'accepted_original' ? ', original accepted'
       : fileItem.decision === 'accepted_compressed' ? ', compressed accepted' : '';
-    item.setAttribute('aria-label', `${fileItem.name}, photo ${idx + 1} of ${state.files.length}${decisionText}`);
+    // Phase 2 O05: the optimizer state of a pending image.
+    const optState = fileItem.decision === 'pending' ? queueState(fileItem) : null;
+    const optText = optState && optState !== 'not-optimized' ? `, optimizer: ${QUEUE_STATES[optState]}` : '';
+    if (optText) item.dataset.optState = optState; else delete item.dataset.optState;
+    item.setAttribute('aria-label', `${fileItem.name}, photo ${idx + 1} of ${state.files.length}${decisionText}${optText}`);
 
     const badge = fileItem.filmstripBadgeDom;
     // Update choice badge overlays
