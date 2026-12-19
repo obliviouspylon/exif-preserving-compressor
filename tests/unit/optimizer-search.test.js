@@ -197,8 +197,9 @@ test('running-time estimate follows the mode budget and the browser', () => {
   assert.equal(chrome.encodes, 8);
   assert.equal(chrome.fullChecks, 3);
   assert.ok(chrome.low > 10 && chrome.high < 60, JSON.stringify(chrome));
+  // O06: Firefox 162 measured within 10% of Chromium.
   const ff = estimateSeconds(p, 24, 'firefox');
-  assert.ok(ff.high > chrome.high * 3);
+  assert.ok(ff.high >= chrome.high && ff.high < chrome.high * 1.25, JSON.stringify(ff));
   const thorough = estimateSeconds(policy({ mode: 'thorough' }), 24, 'chromium');
   assert.equal(thorough.encodes, 46);
   assert.ok(thorough.high > 6 * 60);

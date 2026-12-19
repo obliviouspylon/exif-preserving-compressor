@@ -16,6 +16,7 @@ import { reportRow, reportSummary, toCsv } from './report.js';
 
 const statsScored = document.getElementById('stats-scored');
 const statsMeanScore = document.getElementById('stats-mean-score');
+const statsFromOptimizer = document.getElementById('stats-from-optimizer');
 const downloadReportBtn = document.getElementById('download-report-btn');
 
 // Similarity cell: the score the decision was based on.
@@ -98,6 +99,8 @@ export function renderSummary() {
       const n = summary.acceptedCompressed - summary.acceptedWithoutFullScore;
       return `${summary.meanScoreAccepted.toFixed(1)} (${n} image${n === 1 ? '' : 's'})`;
     })();
+
+  statsFromOptimizer.textContent = `${summary.acceptedFromOptimizer} of ${summary.acceptedCompressed}`;
 
   // Success styling if savings exist
   if (totalSaved > 0) {

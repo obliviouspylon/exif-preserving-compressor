@@ -57,6 +57,29 @@ export function decisionEvidence(fileItem) {
     width: a ? a.width ?? null : null,
     height: a ? a.height ?? null : null,
     warnings: a ? [...(a.warnings || [])] : [],
+    // Phase 2 O06: set when the candidate is the optimizer's verified file.
+    // The optimizer puts this on the Blob it loads, so it describes these
+    // exact bytes and no other candidate.
+    optimizer: blob && blob.optimizer ? { ...blob.optimizer } : null,
+  };
+}
+
+// Phase 2 O06: the latest optimizer run for a file, whatever was decided.
+function optimizerColumns(fileItem, e) {
+  const opt = fileItem.optimizer;
+  const r = opt && opt.result;
+  const fromOptimizer = e.optimizer || null;
+  return {
+    optimizerStatus: r ? r.status : (opt ? opt.status : null),
+    optimizerQuality: r && r.best ? r.best.quality : null,
+    optimizerFullScore: r && r.best && r.best.full ? r.best.full.ssimulacra2 : null,
+    optimizerComplete: r ? r.complete : null,
+    optimizerTested: r ? r.testedSettings.join(' ') : null,
+    optimizerFullyChecked: r ? r.fullyCheckedSettings.join(' ') : null,
+    optimizerPolicy: r ? r.policyRevision : null,
+    optimizerEncoder: r ? r.encoder : null,
+    candidateFromOptimizer: !!fromOptimizer,
+    candidateOptimizerRun: fromOptimizer ? fromOptimizer.runId : null,
   };
 }
 
@@ -65,6 +88,9 @@ export const REPORT_COLUMNS = [
   'savedBytes', 'savedPct', 'candidateBytes', 'candidateGeneration', 'candidateSha256',
   'scoreStatus', 'algorithm', 'scope', 'ssimulacra2', 'ssimulacra2Display', 'ssimRaw', 'exactPixelPct',
   'meanAbsError', 'maxError', 'warnings',
+  'optimizerStatus', 'optimizerQuality', 'optimizerFullScore', 'optimizerComplete',
+  'optimizerTested', 'optimizerFullyChecked', 'optimizerPolicy', 'optimizerEncoder',
+  'candidateFromOptimizer', 'candidateOptimizerRun',
 ];
 
 export function reportRow(fileItem) {
@@ -95,6 +121,7 @@ export function reportRow(fileItem) {
     meanAbsError: e.meanAbsError,
     maxError: e.maxError,
     warnings: [e.scoreReason, ...e.warnings].filter(Boolean).join('; '),
+    ...optimizerColumns(fileItem, e),
   };
 }
 
@@ -117,6 +144,9 @@ export function reportSummary(rows) {
     unscored: rows.length - full.length,
     acceptedCompressed: accepted.length,
     acceptedWithoutFullScore: accepted.length - acceptedFull.length,
+    optimized: rows.filter(r => r.optimizerStatus && r.optimizerStatus !== 'optimizing').length,
+    optimizerRecommended: rows.filter(r => r.optimizerStatus === 'recommended').length,
+    acceptedFromOptimizer: accepted.filter(r => r.candidateFromOptimizer).length,
     meanScoreAccepted: acceptedFull.length
       ? acceptedFull.reduce((s, r) => s + r.ssimulacra2, 0) / acceptedFull.length
       : null,

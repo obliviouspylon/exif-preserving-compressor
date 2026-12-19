@@ -419,3 +419,112 @@ test.describe('batch optimization', () => {
     expect(await summary(page).textContent()).toMatch(/Not processed yet\s*3/);
   });
 });
+
+// ---- O06: navigation during a run, and the report ----
+
+// Splits one CSV line, with quoted cells (the encoder has commas).
+function csvLine(line) {
+  const out = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') quoted = false; else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') { out.push(cell); cell = ''; } else cell += ch;
+  }
+  out.push(cell);
+  return out;
+}
+
+test('a run finishes into its own image after navigation, and the report records it @compress', async ({ page }) => {
+  test.setTimeout(180_000);
+  const ready = () => expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
+  const thumb = name => page.locator(`.filmstrip-item[aria-label^="${name},"]`);
+  await addFilesInOrder(page, [sample, orient6]);
+  await page.click('#start-wizard-btn');
+  await ready();
+  await page.click('#optimize-btn');
+  await expect(page.locator('#optimizer-status')).toContainText('Testing quality');
+  // Move to the other image while the run goes on.
+  await thumb('jpeg_orient6_xmp_attr.jpg').click();
+  await ready();
+  const otherKey = await page.locator('#comparison-container').getAttribute('data-analysis-key');
+  await expect(thumb('mesh-gradient-2000x1225.jpg')).toHaveAttribute('data-opt-state', 'recommended', { timeout: 120_000 });
+  // The image on screen is untouched.
+  await expect(page.locator('#wizard-quality-slider')).toHaveValue('82');
+  await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'none');
+  await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-key', otherKey);
+  // Back on the optimized image, its recommendation is loaded.
+  await thumb('mesh-gradient-2000x1225.jpg').click();
+  await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'recommended');
+  const q = /Recommended: quality (\d+)/.exec(await page.locator('#optimizer-status').textContent())[1];
+  await expect(page.locator('#wizard-quality-slider')).toHaveValue(q);
+  await ready();
+  await expect(page.locator('#accept-compressed-btn')).toBeEnabled();
+  await page.click('#accept-compressed-btn');
+  await expect(thumb('jpeg_orient6_xmp_attr.jpg')).toHaveClass(/active/);
+  await ready();
+  await page.click('#accept-original-btn');
+  await expect(page.locator('#complete-wizard-btn')).toBeVisible({ timeout: 30_000 });
+  await page.click('#complete-wizard-btn');
+  await expect(page.locator('#view-summary')).toHaveClass(/active/);
+  await expect(page.locator('#stats-from-optimizer')).toHaveText('1 of 1');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download-report-btn')]);
+  const csv = await (await download.createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8'));
+  const [header, first, second] = csv.trim().split('\r\n').map(csvLine);
+  const col = name => header.indexOf(name);
+  expect(first[col('name')]).toBe('mesh-gradient-2000x1225.jpg');
+  expect(first[col('optimizerStatus')]).toBe('recommended');
+  expect(first[col('optimizerQuality')]).toBe(q);
+  expect(first[col('candidateFromOptimizer')]).toBe('true');
+  expect(first[col('optimizerEncoder')]).toMatch(/^canvas-convertToBlob\|/);
+  expect(first[col('optimizerComplete')]).toBe('false');
+  expect(second[col('optimizerStatus')]).toBe('');
+  expect(second[col('candidateFromOptimizer')]).toBe('false');
+});
+
+test('a different metadata plan is a different trial: new cache key, bytes counted after reinsertion @compress', async ({ page }) => {
+  const r = await withRunner(page, orient6, 'image/jpeg', async ({ makeRunner, item }) => {
+    const full = makeRunner();
+    // The same image with its APP1 segments dropped from the plan.
+    const lean = makeRunner(undefined, { originalSegments: item.originalSegments.filter(s => s.marker !== 0xE1) });
+    const [a, b] = await Promise.all([full, lean]);
+    const ta = await a.encode(80);
+    const tb = await b.encode(80);
+    const out = {
+      keys: [ta.key, tb.key], bytes: [ta.finalBytes, tb.finalBytes],
+      app1: item.originalSegments.filter(s => s.marker === 0xE1).reduce((n, s) => n + s.data.byteLength, 0),
+    };
+    a.dispose(); b.dispose();
+    return out;
+  });
+  expect(r.app1).toBeGreaterThan(0);
+  expect(r.keys[0]).not.toBe(r.keys[1]);
+  // The APP1 bytes (plus 4 bytes of marker and length per segment) are in the count.
+  expect(r.bytes[0] - r.bytes[1]).toBeGreaterThanOrEqual(r.app1);
+});
+
+test('Thorough re-encodes an evicted winner and checks it is the same bytes @compress', async ({ page }) => {
+  test.setTimeout(240_000);
+  const r = await withRunner(page, sample, 'image/jpeg', async ({ item, policyMod, load }) => {
+    const { optimizeImage } = await load('/js/optimizer/controller.js');
+    const { sha256Hex } = await load('/js/report.js');
+    const policy = { ...policyMod.DEFAULT_POLICY, mode: 'thorough', minQuality: 60, minSavedPct: 0 };
+    const res = await optimizeImage({ ...item, quality: 82, generation: 0 }, policy).promise;
+    return {
+      status: res.status, reasons: res.reasons, complete: res.complete, quality: res.best && res.best.quality,
+      hasBlob: !!(res.best && res.best.blob), id: res.best && res.best.candidateIdentity,
+      sha: res.best && res.best.blob ? await sha256Hex(res.best.blob) : null,
+      tested: res.testedSettings.length, pruned: res.trials.filter(t => t.status === 'size-pruned').length,
+    };
+  });
+  expect(r.status, r.reasons.join('; ')).toBe('recommended');
+  expect(r.complete).toBe(true);
+  expect(r.tested).toBe(26);
+  // More than 4 qualities came after the winner, so its file was evicted.
+  expect(85 - r.quality).toBeGreaterThan(4);
+  expect(r.hasBlob).toBe(true);
+  expect(r.sha).toBe(r.id);
+});

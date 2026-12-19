@@ -268,9 +268,12 @@ export async function runSearch(runner, policy, { startQuality = null, onProgres
 // Seconds per megapixel from the V08 benchmark at 24 MP on an i7-1165G7
 // (docs/phase1/v08-release.md). A full check is two decodes, the pixel
 // statistics, SSIMULACRA 2 and SSIM. Other browsers use the Chromium rates.
+// Firefox from the O06 optimizer benchmark (Firefox 162): whole optimizer
+// runs took within 10% of Chromium's, so the V08 Firefox rates (3 to 4
+// times slower) overstated the time. See docs/phase2/o06-release.md.
 export const RATES = {
   chromium: { encode: 0.014, preview: 0.055, full: 0.44 },
-  firefox: { encode: 0.042, preview: 0.24, full: 1.7 },
+  firefox: { encode: 0.016, preview: 0.06, full: 0.46 },
 };
 
 export function engineFromUserAgent(ua = (globalThis.navigator && navigator.userAgent) || '') {

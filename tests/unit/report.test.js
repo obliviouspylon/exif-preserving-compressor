@@ -89,3 +89,56 @@ test('CSV has every column and quotes cells that need it', () => {
   assert.equal(header, REPORT_COLUMNS.join(','));
   assert.ok(line.startsWith('"a, ""b"".jpg",JPEG,40,30,accepted_original,1000,1000,0,0,'));
 });
+
+// Phase 2 O06: optimizer evidence in the report.
+test('the report says whether the accepted bytes are the optimizer recommendation', () => {
+  const rec = blob([1, 2, 3], 4);
+  rec.optimizer = { runId: 7, quality: 74, candidateIdentity: 'abc', fullScore: 81.2, policyRevision: 'p1', encoder: 'enc', complete: false };
+  const result = {
+    status: 'recommended', complete: false, policyRevision: 'p1', encoder: 'enc',
+    testedSettings: [82, 85, 74], fullyCheckedSettings: [82, 74],
+    best: { quality: 74, full: { ssimulacra2: 81.2 } },
+  };
+  const f = file({ decision: 'accepted_compressed', candidate: rec, analysis: analysis('1:4') });
+  f.optimizer = { status: 'recommended', result };
+  f.evidence = decisionEvidence(f);
+  const row = reportRow(f);
+  assert.equal(row.optimizerStatus, 'recommended');
+  assert.equal(row.optimizerQuality, 74);
+  assert.equal(row.optimizerFullScore, 81.2);
+  assert.equal(row.optimizerTested, '82 85 74');
+  assert.equal(row.optimizerFullyChecked, '82 74');
+  assert.equal(row.optimizerComplete, false);
+  assert.equal(row.candidateFromOptimizer, true);
+  assert.equal(row.candidateOptimizerRun, 7);
+
+  // Same image, but the user then moved the slider and accepted other bytes.
+  const manual = blob([9, 9], 5);
+  const g = file({ decision: 'accepted_compressed', candidate: manual, analysis: analysis('1:5') });
+  g.optimizer = { status: 'recommended', result };
+  g.evidence = decisionEvidence(g);
+  assert.equal(reportRow(g).candidateFromOptimizer, false);
+  assert.equal(reportRow(g).optimizerQuality, 74);
+
+  // Never optimized: empty optimizer columns.
+  const h = file({ id: 2 });
+  const plain = reportRow(h);
+  assert.equal(plain.optimizerStatus, null);
+  assert.equal(plain.candidateFromOptimizer, false);
+
+  const s = reportSummary([row, reportRow(g), plain]);
+  assert.equal(s.optimized, 2);
+  assert.equal(s.optimizerRecommended, 2);
+  assert.equal(s.acceptedFromOptimizer, 1);
+  const csv = toCsv([row]);
+  assert.match(csv.split('\r\n')[0], /optimizerStatus,.*candidateOptimizerRun$/);
+});
+
+test('the frozen evidence keeps the optimizer label even if the Blob changes later', () => {
+  const rec = blob([1, 2], 3);
+  rec.optimizer = { runId: 1, quality: 70 };
+  const f = file({ decision: 'accepted_compressed', candidate: rec });
+  f.evidence = decisionEvidence(f);
+  rec.optimizer.quality = 99;
+  assert.equal(f.evidence.optimizer.quality, 70);
+});

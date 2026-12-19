@@ -36,4 +36,4 @@ Fast has 2 full checks instead of the spec's 1. The first one calibrates and the
 
 ## Running-time estimate
 
-`estimateSeconds` uses the V08 benchmark at 24 MP on an i7-1165G7: encode 0.014 s/MP, preview 0.055 s/MP, full check 0.44 s/MP in Chromium; 0.042, 0.24 and 1.7 s/MP in Firefox. Balanced on a 24 MP photo in Chromium comes to about 24 to 45 s, above the spec's earlier guess of 10 to 25 s. O06 replaces these rates with optimizer measurements.
+`estimateSeconds` uses the V08 benchmark at 24 MP on an i7-1165G7: encode 0.014 s/MP, preview 0.055 s/MP, full check 0.44 s/MP in Chromium; 0.042, 0.24 and 1.7 s/MP in Firefox. Balanced on a 24 MP photo in Chromium comes to about 24 to 45 s, above the spec's earlier guess of 10 to 25 s. O06 measured whole optimizer runs: Firefox 162 is within 10% of Chromium, so the Firefox rates are now 0.016, 0.06 and 0.46 s/MP. See `docs/phase2/o06-release.md`.

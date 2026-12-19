@@ -170,6 +170,22 @@ export function thoroughWarning(policy, fileItems) {
     `For ${what} that takes ${formatEstimate(sum)} in this browser. Continue?`;
 }
 
+// Loads the verified winner and labels its Blob with the run that verified
+// it, for the report (O06). Only these bytes carry the label.
+function loadRecommendation(fileItem, result) {
+  const b = result.best;
+  b.blob.optimizer = {
+    runId: result.runId,
+    quality: b.quality,
+    candidateIdentity: b.candidateIdentity,
+    fullScore: b.full ? b.full.ssimulacra2 : null,
+    policyRevision: result.policyRevision,
+    encoder: result.encoder,
+    complete: result.complete,
+  };
+  loadVerifiedCandidate(fileItem, b.quality, b.blob);
+}
+
 // Starts one optimization of one image and keeps fileItem.optimizer up to
 // date. Used by the button and by the batch (O05), which passes a gate.
 // Returns { promise, cancel }; the promise never rejects.
@@ -198,7 +214,7 @@ export function runOptimization(fileItem, { gate = null } = {}) {
       if (fileItem.decision === 'accepted_compressed') {
         opt.awaitingLoad = true; // never replace an accepted file silently
       } else {
-        loadVerifiedCandidate(fileItem, result.best.quality, result.best.blob);
+        loadRecommendation(fileItem, result);
       }
     }
     if (currentFile() === fileItem) renderOptimizer(fileItem);
@@ -245,7 +261,7 @@ els.load.addEventListener('click', () => {
   const opt = fileItem && fileItem.optimizer;
   if (!opt || !opt.result || !opt.result.best) return;
   opt.awaitingLoad = false;
-  loadVerifiedCandidate(fileItem, opt.result.best.quality, opt.result.best.blob);
+  loadRecommendation(fileItem, opt.result);
   renderOptimizer(fileItem);
 });
 els.table.addEventListener('click', e => {
