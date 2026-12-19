@@ -56,10 +56,10 @@ Browsers: Playwright 1.66.1 with Chromium 161.0.8219.4, Firefox 162.0.1 and its 
 | Fast quality changes, navigation | Passes |
 | Large, tiled fixtures | Not applicable. Phase 1 scores whole images without tiles. A 48 MP image scores without running out of memory in Chromium and Firefox |
 | Reference cross-check | Passes: SSIM against scikit-image, SSIMULACRA 2 against the Rust crate |
-| Static and Docker deployments | Static passes: the app runs from `python -m http.server` in Chromium and Firefox, sample image scored, font loaded, no console errors. Docker is not tested: Docker is not installed on the test machine |
+| Static and Docker deployments | Static passes: the app runs from `python -m http.server` in Chromium and Firefox, sample image scored, font loaded, no console errors. Docker: postponed, see the manual tests |
 | Accessibility | Passes the axe-core WCAG 2.1 A and AA scan in every view, plus keyboard, focus and reduced-motion tests. No screen reader was used |
-| Colour profile pass-through | Display P3 and Adobe RGB pass in Chromium. Firefox does not apply ICC profiles when decoding for comparison; the app detects this and shows a warning. Safari and Edge are not tested |
-| iOS canvas limit | Tested with a simulated limit only. Needs a real iOS device |
+| Colour profile pass-through | Display P3 and Adobe RGB pass in Chromium. Firefox does not apply ICC profiles when decoding for comparison; the app detects this and shows a warning. Safari and Edge: postponed, see the manual tests |
+| iOS canvas limit | Tested with a simulated limit only. Real iOS device: postponed, see the manual tests |
 | Colour-only change | Passes: unit tests |
 
 ## Performance
@@ -104,7 +104,9 @@ The spec's SSIM targets were written for SSIM alone. Since the owner decision of
 
 ## Manual tests for the owner
 
-These need hardware or software that the test machine does not have. Anything not run stays listed as untested in the table above.
+These need hardware or software that the test machine does not have.
+
+**Status: postponed.** On 2026-12-19 the owner postponed these tests and asked to continue with Phase 2. Until they run, Safari, iOS, Edge and Docker count as untested. The Phase 1 baseline tag waits for them.
 
 ### Safari on a Mac
 
