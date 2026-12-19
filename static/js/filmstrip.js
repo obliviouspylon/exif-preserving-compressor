@@ -12,7 +12,9 @@ function initFilmstripDOM() {
   state.files.forEach((fileItem, idx) => {
     if (fileItem.filmstripDom) return;
 
-    const item = document.createElement('div');
+    // A button, so the keyboard can reach each thumbnail.
+    const item = document.createElement('button');
+    item.type = 'button';
     item.className = 'filmstrip-item';
     item.dataset.index = idx;
     item.title = fileItem.name;
@@ -20,6 +22,7 @@ function initFilmstripDOM() {
     // Tiny preview image
     const img = document.createElement('img');
     img.src = fileItem.thumbnail || fileItem.originalUrl;
+    img.alt = ''; // The button carries the name.
     item.appendChild(img);
 
     // Add choice badge overlay placeholder
@@ -59,9 +62,14 @@ export function renderFilmstrip() {
     // Update active class
     if (idx === state.currentIndex) {
       item.classList.add('active');
+      item.setAttribute('aria-current', 'true');
     } else {
       item.classList.remove('active');
+      item.removeAttribute('aria-current');
     }
+    const decisionText = fileItem.decision === 'accepted_original' ? ', original accepted'
+      : fileItem.decision === 'accepted_compressed' ? ', compressed accepted' : '';
+    item.setAttribute('aria-label', `${fileItem.name}, photo ${idx + 1} of ${state.files.length}${decisionText}`);
 
     const badge = fileItem.filmstripBadgeDom;
     // Update choice badge overlays

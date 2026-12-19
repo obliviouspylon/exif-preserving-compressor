@@ -589,12 +589,19 @@ function isFormField(target) {
   return target.isContentEditable || target.matches('input, select, textarea');
 }
 
+function isActivatable(target) {
+  return target instanceof Element && target.matches('button, a[href], summary, [role="button"]');
+}
+
 // Keyboard Hotkey listener
 window.addEventListener('keydown', e => {
   if (state.currentView !== 'wizard') return;
   // Keys typed into a form field belong to that field. Without this check,
   // ArrowLeft on the quality slider also accepted the original image.
   if (isFormField(e.target)) return;
+  // Enter and Space on a focused button or link activate that control. Without
+  // this check, Enter on Accept Original ran the Enter hotkey instead.
+  if ((e.key === 'Enter' || e.key === ' ') && isActivatable(e.target)) return;
 
   // Close hotkeys drawer on any keypress
   const drawer = document.getElementById('hotkeys-drawer');

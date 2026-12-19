@@ -90,6 +90,8 @@ function renderNow() {
     });
   });
   zoomValLabel.textContent = `${Math.round(labelScale * 100)}%`;
+  // The accessible name has to contain the visible text.
+  zoomValLabel.setAttribute('aria-label', `${zoomValLabel.textContent}, zoom level. Activate to show at 100%`);
 
   // Test and debugging hooks. They describe state and change nothing.
   const d = comparisonContainer.dataset;

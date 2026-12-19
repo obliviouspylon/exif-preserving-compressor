@@ -18,9 +18,6 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 test.beforeEach(async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Screenshot baseline runs in Chromium only');
-  // Google Fonts load from a CDN. Blocking them gives the same fallback font
-  // on every run, with or without network access.
-  await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
 });
 
 // The app reads the files of one selection concurrently and queues each file

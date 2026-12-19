@@ -71,7 +71,7 @@ export function scrollActiveItemIntoView() {
     const scrollLeftTarget = itemLeft - (containerWidth / 2) + (itemWidth / 2);
     container.scrollTo({
       left: scrollLeftTarget,
-      behavior: 'smooth'
+      behavior: scrollBehavior()
     });
   } else {
     const containerHeight = container.clientHeight;
@@ -80,9 +80,13 @@ export function scrollActiveItemIntoView() {
     const scrollTopTarget = itemTop - (containerHeight / 2) + (itemHeight / 2);
     container.scrollTo({
       top: scrollTopTarget,
-      behavior: 'smooth'
+      behavior: scrollBehavior()
     });
   }
+}
+
+function scrollBehavior() {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 }
 
 layoutToggleBtn.addEventListener('click', () => {
