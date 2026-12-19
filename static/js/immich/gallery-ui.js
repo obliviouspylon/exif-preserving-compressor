@@ -10,6 +10,7 @@ import { importAssets, LARGE_IMPORT_BYTES } from './source-adapter.js';
 import { handleUploadQueue } from '../upload.js';
 import { switchView } from '../views.js';
 import { state as appState } from '../state.js';
+import './measure-ui.js';
 
 const $ = id => document.getElementById(id);
 const grid = $('gallery-grid');

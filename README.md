@@ -96,6 +96,10 @@ The app is then at http://127.0.0.1:2283/compressor/ and the read-only test key 
 
 Selected JPEG and PNG assets can be opened in the compressor. Each original is checked against the size and SHA-1 checksum Immich records before it reaches the queue; see [docs/phase3/a04-download.md](docs/phase3/a04-download.md).
 
+### P0 gate decision
+
+Not yet made. Phase 3 stops here until the owner measures the real library with the "Measure the library" panel and runs the mobile re-upload test, as [docs/phase3/a04g-p0-gate.md](docs/phase3/a04g-p0-gate.md) describes. The numbers, the versions tested and the go or stop decision for P2 (verified replacement) go in this section.
+
 ## Verify EXIF Preservation
 
 To verify that metadata matches the original:

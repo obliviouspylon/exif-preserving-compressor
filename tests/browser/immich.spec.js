@@ -304,3 +304,38 @@ test.describe('download into the compressor', () => {
     await expect(page.locator('#view-gallery')).toBeVisible();
   });
 });
+
+// A04g. Runs the real optimizer on a sample of two photos.
+test.describe('library measurement', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
+  });
+
+  test('counts the library, measures a sample and offers a JSON report, with reads only @compress', async ({ page, request, browserName }) => {
+    test.setTimeout(120_000);
+    const started = Date.now();
+    await openLibrary(page, browserName);
+    await page.getByText('Measure the library (P0 gate)').click();
+    await page.getByLabel('Sample size').fill('2');
+    await page.getByRole('button', { name: 'Start measuring' }).click();
+    await expect(page.locator('#measure-status')).toHaveText('Measurement finished. Nothing was changed in Immich.', { timeout: 100_000 });
+    const table = page.locator('#measure-result table');
+    await expect(table).toContainText('Assets read');
+    await expect(table.locator('tr', { hasText: 'Pass every rule' })).toContainText('7 (');
+    await expect(table.locator('tr').filter({ has: page.locator('th', { hasText: /^Sample$/ }) })).toContainText('2 photos');
+    await expect(table).toContainText('Projected saving');
+
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download report (JSON)' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/^immich-p0-measurement-\d{4}-\d{2}-\d{2}\.json$/);
+    const report = JSON.parse(await (await file.createReadStream()).toArray().then(c => Buffer.concat(c).toString()));
+    expect(report.census.total).toBe(14);
+    expect(report.sample).toHaveLength(2);
+    expect(JSON.stringify(report)).not.toContain('a0000000-');
+
+    const { requests, writes } = await requestsSince(page, request, started);
+    expect(writes).toEqual([]);
+    for (const r of requests.filter(q => q.route)) expect(r.cookie, r.route).toBe(false);
+  });
+});

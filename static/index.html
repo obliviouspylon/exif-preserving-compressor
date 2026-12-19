@@ -2401,6 +2401,23 @@
           <button type="button" id="gallery-import-close-btn" class="immich-secondary-btn" hidden>Close</button>
         </div>
       </div>
+
+      <details id="gallery-measure" class="gallery-measure">
+        <summary>Measure the library (P0 gate)</summary>
+        <p class="field-note">Counts every asset by format and protection rule, then downloads a random sample of the photos that pass every rule, verifies each one and runs the optimizer on it with the Balanced preset. Expect a few seconds to a minute per photo. Nothing is changed in Immich. See docs/phase3/a04g-p0-gate.md.</p>
+        <div class="gallery-measure-controls">
+          <label for="measure-sample-size">Sample size</label>
+          <input type="number" id="measure-sample-size" min="1" max="200" value="20">
+          <label><input type="checkbox" id="measure-include-names"> Include file names and asset IDs in the report</label>
+        </div>
+        <div class="gallery-import-actions">
+          <button type="button" id="measure-start-btn" class="immich-primary-btn">Start measuring</button>
+          <button type="button" id="measure-cancel-btn" class="immich-secondary-btn" hidden>Cancel</button>
+          <button type="button" id="measure-download-btn" class="immich-secondary-btn" hidden>Download report (JSON)</button>
+        </div>
+        <p id="measure-status" aria-live="polite"></p>
+        <div id="measure-result"></div>
+      </details>
     </section>
 
     <!-- ==========================================
