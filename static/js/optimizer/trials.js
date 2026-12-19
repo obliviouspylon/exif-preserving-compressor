@@ -1,0 +1,283 @@
+// ---------------------------------
+// OPTIMIZER TRIAL RUNNER (Phase 2, O02)
+// ---------------------------------
+// Tests one JPEG quality for one image on real bytes:
+//   encode   the app's own compression worker, metadata spliced back, so the
+//            bytes are exactly what a manual encode at that quality gives.
+//            Then the format and metadata check and the savings floors, which
+//            reject a candidate before any scoring (spec 2.3 step 2).
+//   preview  SSIMULACRA 2 on a 1024 px downsample, to steer the search only.
+//   full     SSIMULACRA 2 and pixel statistics on the full arrays. Only a full
+//            trial can qualify (policy.qualifyTrial), and only it measures the
+//            colour guard.
+//
+// Scoring runs in the optimizer's own analysis worker, so it never cancels or
+// delays the comparison of the image on screen (docs/phase2/o01-audit.md).
+//
+// Trials are cached by original identity, encoder identity, format, quality
+// and metadata, never by file name. The cache keeps every trial record but
+// only the most recent MAX_BLOBS candidate files; a trial whose file was
+// evicted must be encoded again before anyone can approve it.
+
+import { runWorkerTask, cancelWorkerTask } from '../worker-client.js';
+import { ensureDigest } from '../report.js';
+import { isTooLarge, canvasAreaLimit, TOO_LARGE_MESSAGE } from '../canvas-limit.js';
+import {
+  encoderIdentity, PREVIEW_EDGE, pngSkipReason, savings, savingsFailure, qualifyTrial,
+} from './policy.js';
+import { formatFailure } from './format-check.js';
+
+export const CANCELLED = 'Optimization cancelled';
+const MAX_BLOBS = 4;
+const MAX_RECORDS = 200;
+
+// ---- cache ----
+const trialCache = new Map(); // key -> trial record
+const blobOrder = [];         // keys whose blob is held, oldest first
+
+function remember(trial) {
+  trialCache.delete(trial.key);
+  trialCache.set(trial.key, trial);
+  while (trialCache.size > MAX_RECORDS) trialCache.delete(trialCache.keys().next().value);
+  touchBlob(trial);
+}
+
+function touchBlob(trial) {
+  const at = blobOrder.indexOf(trial.key);
+  if (at !== -1) blobOrder.splice(at, 1);
+  if (!trial.blob) return;
+  blobOrder.push(trial.key);
+  while (blobOrder.length > MAX_BLOBS) {
+    const old = trialCache.get(blobOrder.shift());
+    if (old && old !== trial) {
+      old.blob = null;
+      old.evicted = true;
+    }
+  }
+}
+
+// Test hook.
+export function trialCacheState() {
+  return { records: trialCache.size, blobs: blobOrder.length };
+}
+
+// ---- analysis worker for the optimizer ----
+class AnalysisClient {
+  constructor() {
+    this.pending = new Map();
+    this.nextId = 1;
+    this.start();
+  }
+
+  start() {
+    this.worker = new Worker(new URL('../analysis-worker.js', import.meta.url), { type: 'module' });
+    this.worker.onmessage = e => {
+      const msg = e.data;
+      if (msg.type !== 'result') return;
+      const p = this.pending.get(msg.id);
+      if (!p) return;
+      this.pending.delete(msg.id);
+      p.resolve(msg);
+    };
+    this.worker.onerror = e => this.failAll(new Error(e.message || 'Optimizer analysis worker failed'));
+  }
+
+  request(msg) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.worker.postMessage({ type: 'analyze', id, ...msg });
+    });
+  }
+
+  // A full pass is one long loop; terminating the worker is the only way to
+  // stop it.
+  failAll(err) {
+    this.worker.terminate();
+    for (const p of this.pending.values()) p.reject(err);
+    this.pending.clear();
+    this.start();
+  }
+
+  dispose() {
+    this.worker.terminate();
+    for (const p of this.pending.values()) p.reject(new Error(CANCELLED));
+    this.pending.clear();
+  }
+}
+
+// ---- runner ----
+// fileItem: the app's per-file object (fileObj, size, type, originalSegments,
+// pngInfo, dimensions, quality). policy: a validated optimizer policy.
+export async function createTrialRunner(fileItem, policy, { encoder = encoderIdentity() } = {}) {
+  if (isTooLarge(fileItem)) throw new Error(TOO_LARGE_MESSAGE);
+  const headerSkip = fileItem.type === 'image/png' ? pngSkipReason(fileItem.pngInfo) : null;
+  if (headerSkip) throw new Error(headerSkip); // before reading any pixels
+
+  const original = fileItem.fileObj;
+  const originalBuffer = await original.arrayBuffer();
+  const originalIdentity = await ensureDigest(original);
+  // The metadata spliced into each candidate: JPEG { marker, data } or PNG
+  // { type, data } from the upload's extract_metadata step.
+  const segmentsKey = (fileItem.originalSegments || [])
+    .map(seg => `${seg.marker ?? seg.type}:${seg.data ? seg.data.byteLength : 0}`).join(',');
+  const d = fileItem.dimensions;
+  const area = d ? d.width * d.height : 0;
+  const analysis = new AnalysisClient();
+  let cancelled = false;
+  let encodeTaskId = null;
+  const stats = { encodes: 0, previews: 0, fullChecks: 0 };
+
+  const check = () => {
+    if (cancelled) throw new Error(CANCELLED);
+  };
+
+  // A PNG may carry transparency in an alpha channel or a tRNS chunk; only
+  // the decoded pixels tell. Comparing the original with itself gives the
+  // statistics, including hasAlpha, without an encode. The score runs on a
+  // small downsample, so this costs one decode.
+  if (fileItem.type === 'image/png') {
+    const res = await analysis.request({
+      originalKey: `opt:${originalIdentity}`, candidateKey: 'opt:self', original, candidate: original,
+      area, areaLimit: canvasAreaLimit(), scope: 'preview', previewEdge: 64, stats: true,
+    });
+    const reason = res.status === 'ready'
+      ? pngSkipReason(fileItem.pngInfo, res.stats)
+      : `Could not decode the PNG: ${res.reason || res.status}`;
+    if (reason) {
+      analysis.dispose();
+      throw new Error(reason);
+    }
+  }
+
+  const keyFor = quality =>
+    `${originalIdentity}|${encoder}|${fileItem.type}|q${quality}|meta:${segmentsKey}`;
+
+  async function encode(quality) {
+    check();
+    const key = keyFor(quality);
+    const cached = trialCache.get(key);
+    if (cached && cached.blob) {
+      touchBlob(cached);
+      return cached;
+    }
+    const t0 = performance.now();
+    let blob;
+    try {
+      blob = await runWorkerTask('compress', {
+        file: original, quality, originalSegments: fileItem.originalSegments, type: fileItem.type,
+      }, id => { encodeTaskId = id; });
+    } finally {
+      encodeTaskId = null;
+    }
+    check();
+    stats.encodes++;
+    const encodeMs = performance.now() - t0;
+    const buffer = await blob.arrayBuffer();
+    const formatFail = formatFailure(originalBuffer, buffer);
+    const saveFail = savingsFailure(fileItem.size, blob.size, policy);
+    const trial = {
+      key, quality, type: fileItem.type, encoder,
+      originalIdentity, candidateIdentity: await ensureDigest(blob),
+      originalBytes: fileItem.size, finalBytes: blob.size, ...savings(fileItem.size, blob.size),
+      blob, evicted: false,
+      formatOk: !formatFail,
+      // Rejected before scoring: wrong format, missing metadata or too little
+      // saving. Kept with its reason as diagnostic evidence.
+      rejected: !!(formatFail || saveFail),
+      reasons: [formatFail, saveFail].filter(Boolean),
+      preview: null, full: null, qualified: false,
+      timings: { encode: encodeMs },
+    };
+    remember(trial);
+    return trial;
+  }
+
+  function analyze(trial, scope) {
+    return analysis.request({
+      originalKey: `opt:${originalIdentity}`,
+      candidateKey: trial.key,
+      original,
+      candidate: trial.blob,
+      area,
+      areaLimit: canvasAreaLimit(),
+      scope,
+      previewEdge: PREVIEW_EDGE,
+      stats: scope === 'full',
+    });
+  }
+
+  function applyFailure(trial, res) {
+    if (res.status === 'not-comparable') {
+      trial.formatOk = false;
+      trial.reasons.push(`Output size differs: ${res.reason}`);
+    } else {
+      trial.reasons.push(`Scoring failed: ${res.reason || res.status}`);
+    }
+    trial.rejected = true;
+  }
+
+  async function preview(trial) {
+    check();
+    if (trial.rejected || trial.preview) return trial;
+    if (!trial.blob) throw new Error('Candidate file was evicted; encode it again');
+    const res = await analyze(trial, 'preview');
+    check();
+    stats.previews++;
+    if (res.status !== 'ready') {
+      applyFailure(trial, res);
+      return trial;
+    }
+    trial.preview = {
+      scope: res.score.scope,
+      ssimulacra2: res.score.ssimulacra2.score,
+      ssim: res.score.ssim.ssimRaw,
+      measuredWidth: res.score.measuredWidth,
+      measuredHeight: res.score.measuredHeight,
+    };
+    trial.timings.preview = res.timings;
+    return trial;
+  }
+
+  async function full(trial) {
+    check();
+    if (trial.rejected || trial.full) return trial;
+    if (!trial.blob) throw new Error('Candidate file was evicted; encode it again');
+    const res = await analyze(trial, 'full');
+    check();
+    stats.fullChecks++;
+    if (res.status !== 'ready') {
+      applyFailure(trial, res);
+      return trial;
+    }
+    const s = res.stats;
+    trial.full = {
+      scope: res.score.scope,
+      ssimulacra2: res.score.ssimulacra2.score,
+      ssimulacra2Unavailable: res.score.ssimulacra2.unavailable || null,
+      ssim: res.score.ssim.ssimRaw,
+      meanRgbError: s.meanAbsError,
+      maxError: s.maxError,
+      identical: s.identical,
+      hasAlpha: s.hasAlpha,
+    };
+    trial.warnings = res.warnings || [];
+    trial.timings.full = res.timings;
+    const q = qualifyTrial(trial, policy);
+    trial.qualified = q.qualified;
+    trial.reasons.push(...q.reasons);
+    return trial;
+  }
+
+  function cancel() {
+    cancelled = true;
+    if (encodeTaskId !== null) cancelWorkerTask(encodeTaskId);
+    analysis.dispose();
+  }
+
+  return {
+    encoder, originalIdentity, stats,
+    encode, preview, full, cancel,
+    dispose: () => analysis.dispose(),
+  };
+}

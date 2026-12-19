@@ -47,5 +47,5 @@ O02 therefore starts a second instance of `analysis-worker.js` for the optimizer
 
 ## Gaps found
 
-- `pngInfo` does not record a `tRNS` chunk, so a PNG with transparency through `tRNS` is caught only after decoding. The optimizer checks `stats.hasAlpha` on the first full trial and skips the file then.
+- `pngInfo` does not record a `tRNS` chunk, so a PNG with transparency through `tRNS` is caught only after decoding. The O02 trial runner decodes every PNG once at setup, compares it with itself, and skips the file if `stats.hasAlpha` is set. No encode runs for it.
 - The compression worker has no priority. An optimizer encode queued behind a manual encode waits for it, and the reverse. Encodes are short next to scoring (326 ms at 24 MP in Chromium), so O02 accepts this.
