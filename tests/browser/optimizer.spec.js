@@ -237,6 +237,9 @@ test('a transparent PNG is reported unsupported with the reason @compress', asyn
 // ---- O04: the per-image panel in the wizard ----
 
 test.describe('optimizer panel', () => {
+  // A real optimization plus the comparison's full score: about 4 times
+  // slower in Firefox than in Chromium.
+  test.describe.configure({ timeout: 120_000 });
   const status = page => page.locator('#optimizer-status');
   const container = page => page.locator('#comparison-container');
 
