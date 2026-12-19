@@ -58,9 +58,12 @@ sampleBtn.addEventListener('click', async () => {
 // Stable id per file, used to tag candidates and analysis results.
 let nextFileId = 1;
 
-// Handle incoming batch of uploaded files concurrently in parallel
-export async function handleUploadQueue(fileList) {
-  if (fileList.length === 0) return;
+// Reads a batch into the queue, four files at a time. Each entry is a File
+// (a local file) or { file, source } (Phase 3 A04: an Immich original, with
+// source.kind 'immich'). With quiet set, skipped files are returned instead of
+// shown in an alert. Returns { added: [file ids], skipped: [names] }.
+export async function handleUploadQueue(fileList, { quiet = false } = {}) {
+  if (fileList.length === 0) return { added: [], skipped: [] };
 
   uploadProgressContainer.style.display = 'flex';
   startWizardBtn.disabled = true;
@@ -72,10 +75,13 @@ export async function handleUploadQueue(fileList) {
   const concurrency = 4; // Process up to 4 files concurrently
   const queue = [...fileList];
   const skippedNames = [];
+  const added = [];
 
   const processNext = async () => {
     if (queue.length === 0) return;
-    const file = queue.shift();
+    const entry = queue.shift();
+    const file = entry instanceof Blob ? entry : entry.file;
+    const source = entry instanceof Blob ? { kind: 'local' } : entry.source;
 
     if (!isSupportedUpload(file.name, file.type)) {
       skippedNames.push(file.name);
@@ -84,8 +90,12 @@ export async function handleUploadQueue(fileList) {
       return processNext();
     }
 
-    // Avoid duplicate uploads by signature
-    if (state.files.some(f => f.name === file.name && f.size === file.size)) {
+    // The same file twice: an Immich asset by its ID, a local file by name
+    // and size.
+    const duplicate = source.kind === 'immich'
+      ? state.files.some(f => f.source?.kind === 'immich' && f.source.assetId === source.assetId)
+      : state.files.some(f => f.source?.kind !== 'immich' && f.name === file.name && f.size === file.size);
+    if (duplicate) {
       processed++;
       updateProgressBar(processed, total);
       return processNext();
@@ -100,8 +110,11 @@ export async function handleUploadQueue(fileList) {
         type: file.type
       });
 
+      const id = nextFileId++;
+      added.push(id);
       state.files.push({
-        id: nextFileId++,
+        id,
+        source,
         name: file.name,
         type: detectedType,
         size: file.size,
@@ -135,7 +148,7 @@ export async function handleUploadQueue(fileList) {
   }
   await Promise.all(workers);
 
-  if (skippedNames.length > 0) {
+  if (skippedNames.length > 0 && !quiet) {
     const shown = skippedNames.slice(0, 10).join('\n');
     const more = skippedNames.length > 10 ? `\n...and ${skippedNames.length - 10} more` : '';
     alert(`Skipped ${skippedNames.length} file(s). Only JPEG and PNG files are supported, and output always keeps the original format.\n\n${shown}${more}`);
@@ -148,6 +161,7 @@ export async function handleUploadQueue(fileList) {
   }, 500);
 
   renderQueue();
+  return { added, skipped: skippedNames };
 }
 
 function updateProgressBar(curr, total) {
@@ -192,7 +206,7 @@ export function renderQueue() {
         <div class="queue-icon">${imageSvg}</div>
         <div class="queue-details">
           <span class="queue-name" title="${escapeHtml(fileItem.name)}">${escapeHtml(fileItem.name)}</span>
-          <span class="queue-size">${formatBytes(fileItem.size)}</span>
+          <span class="queue-size">${formatBytes(fileItem.size)}${fileItem.source?.kind === 'immich' ? ' <span class="queue-source">Immich</span>' : ''}</span>
         </div>
       </div>
       <button type="button" class="btn-icon-danger" data-remove-index="${idx}" title="Remove photo" aria-label="Remove ${escapeHtml(fileItem.name)}">

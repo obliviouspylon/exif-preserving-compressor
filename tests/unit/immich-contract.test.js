@@ -56,7 +56,7 @@ test('every P0 route used by the browser client exists in v4.0.0 with the expect
     ['/users/me', 'get', 'user.read'], ['/api-keys/me', 'get', null], ['/search/metadata', 'post', 'asset.read'],
     ['/assets/{id}', 'get', 'asset.read'], ['/assets/{id}/thumbnail', 'get', 'asset.view'],
     ['/assets/{id}/original', 'get', 'asset.download'], ['/albums', 'get', 'album.read'],
-    ['/albums/{id}', 'get', 'album.read'], ['/tags', 'get', 'tag.read'],
+    ['/albums/{id}', 'get', 'album.read'], ['/tags', 'get', 'tag.read'], ['/faces', 'get', 'face.read'],
   ];
   for (const [path, method, permission] of expected) {
     assert.ok(spec.paths[path]?.[method], `${method} ${path} is missing`);
@@ -194,6 +194,12 @@ test('albums and tags match the document', async () => {
   assert.deepEqual(of2.data.map(a => a.albumName).sort(), ['Family', 'Trips']);
   const tags = await api('/tags');
   assertMatches('/tags', 'get', tags.data);
+});
+
+test('faces match the document and carry their source type', async () => {
+  const faces = await api(`/faces?id=${uuid('asset', 2)}`);
+  assertMatches('/faces', 'get', faces.data);
+  assert.deepEqual(faces.data.map(f => f.sourceType), ['manual']);
 });
 
 test('write routes are refused and recorded', async () => {

@@ -49,7 +49,7 @@ export default defineConfig({
     },
     {
       // A larger library, for paging tests: the default assets plus 1,200.
-      command: `node scripts/mock-immich.mjs ${LARGE_MOCK_PORT} --static /compressor/ --extra 1200 --cors-origin http://localhost:${PORT}`,
+      command: `node scripts/mock-immich.mjs ${LARGE_MOCK_PORT} --static /compressor/ --extra 1200 --damage 2:truncate,3:corrupt,4:short,5:html --cors-origin http://localhost:${PORT}`,
       url: `http://127.0.0.1:${LARGE_MOCK_PORT}/api/server/ping`,
       reuseExistingServer: false,
       timeout: 30_000,

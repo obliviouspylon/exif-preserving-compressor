@@ -35,7 +35,7 @@ export const MOCK_VERSION = { major: 4, minor: 0, patch: 0 };
 export const MODE_B_CSP = "default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'";
 
 export const READ_ONLY_PERMISSIONS = [
-  'server.about', 'user.read', 'asset.read', 'asset.view', 'asset.download', 'album.read', 'tag.read',
+  'server.about', 'user.read', 'asset.read', 'asset.view', 'asset.download', 'album.read', 'tag.read', 'face.read',
 ];
 
 // ---------------------------------------------------------------------------
@@ -106,8 +106,8 @@ export function defaultLibrary({ extra = 0 } = {}) {
   const t = (day, hour = 12) => `2024-05-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00.000Z`;
   const scene = fixture('tests', 'fixtures', 'viewer', 'scene.jpg');
   const assets = [
-    { n: 1, name: 'scene.jpg', bytes: scene, mime: 'image/jpeg', taken: t(18), albums: [1], tags: [1], isFavorite: true, rating: 4, description: 'Harbour at dusk', make: 'Canon', model: 'EOS R6', city: 'Lisbon', country: 'Portugal', latitude: 38.7, longitude: -9.14, timeZone: 'Europe/Lisbon' },
-    { n: 2, name: 'orient_6.jpg', bytes: fixture('tests', 'fixtures', 'viewer', 'orient_6.jpg'), mime: 'image/jpeg', taken: t(17), albums: [1, 2], orientation: '6' },
+    { n: 1, name: 'scene.jpg', bytes: scene, mime: 'image/jpeg', taken: t(18), albums: [1], tags: [1], faces: ['machine-learning'], isFavorite: true, rating: 4, description: 'Harbour at dusk', make: 'Canon', model: 'EOS R6', city: 'Lisbon', country: 'Portugal', latitude: 38.7, longitude: -9.14, timeZone: 'Europe/Lisbon' },
+    { n: 2, name: 'orient_6.jpg', bytes: fixture('tests', 'fixtures', 'viewer', 'orient_6.jpg'), mime: 'image/jpeg', taken: t(17), albums: [1, 2], orientation: '6', faces: ['manual'] },
     { n: 3, name: 'p3_scene.jpg', bytes: fixture('tests', 'fixtures', 'viewer', 'p3_scene.jpg'), mime: 'image/jpeg', taken: t(16), albums: [2] },
     { n: 4, name: 'alpha_scene.png', bytes: fixture('tests', 'fixtures', 'viewer', 'alpha_scene.png'), mime: 'image/png', taken: t(15) },
     { n: 5, name: 'png_icc.png', bytes: fixture('tests', 'fixtures', 'phase0', 'png_icc.png'), mime: 'image/png', taken: t(14), tags: [2] },
@@ -154,6 +154,11 @@ function buildState(library) {
     const ownerId = a.ownerId || OWNER_ID;
     return {
       bytes: a.bytes,
+      faces: (a.faces || []).map((sourceType, i) => ({
+        id: `9${String(a.n).padStart(7, '0')}-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+        boundingBoxX1: 10, boundingBoxY1: 10, boundingBoxX2: 60, boundingBoxY2: 60,
+        imageWidth: width ?? 0, imageHeight: height ?? 0, person: null, sourceType,
+      })),
       albumIds: (a.albums || []).map(n => uuid('album', n)),
       thumbnail: solidPng(16, 16, [(a.n * 53) % 256, (a.n * 97) % 256, (a.n * 151) % 256]),
       dto: {
@@ -391,6 +396,12 @@ export function createMockImmich({
   staticPrefix = null,
   version = MOCK_VERSION,
   featureLevel = 1,
+  // Damaged originals, by asset number, for the A04 download checks:
+  // corrupt: one byte flipped, so the SHA-1 differs from the checksum.
+  // short: a complete response with fewer bytes than Immich records.
+  // truncate: the connection drops halfway through the body.
+  // html: a 200 answer holding a proxy error page.
+  damage = {},
 } = {}) {
   const spec = loadSpec('4.0.0');
   const validator = createValidator(spec);
@@ -486,8 +497,20 @@ export function createMockImmich({
     'GET /assets/{id}/original': ({ params, auth }) => {
       const asset = assetFor(params.id, auth.user);
       if (!asset) throw new MockError(400, 'Not found or no asset.download access');
+      const n = Number(params.id.slice(-12));
+      const kind = damage[n];
+      if (kind === 'html') {
+        return { raw: Buffer.from('<!DOCTYPE html><html><body>502 Bad Gateway</body></html>'), headers: { 'Content-Type': 'text/html' } };
+      }
+      let bytes = asset.bytes;
+      if (kind === 'corrupt') {
+        bytes = Buffer.from(bytes);
+        bytes[bytes.length >> 1] ^= 0xff;
+      }
+      if (kind === 'short') bytes = bytes.subarray(0, bytes.length - 100);
       return {
-        raw: asset.bytes,
+        raw: bytes,
+        truncate: kind === 'truncate',
         headers: {
           'Content-Type': asset.dto.originalMimeType,
           'Content-Disposition': `attachment; filename="${asset.dto.originalFileName}"`,
@@ -508,6 +531,13 @@ export function createMockImmich({
       return album;
     },
     'GET /tags': () => state.tags,
+    // The parameter is the asset ID, although the v4.0.0 document calls it
+    // "Face ID".
+    'GET /faces': ({ auth, query }) => {
+      const asset = assetFor(query.get('id') || '', auth.user);
+      if (!asset) throw new MockError(400, 'Not found or no face.read access');
+      return asset.faces;
+    },
   };
 
   async function readBody(req) {
@@ -644,6 +674,13 @@ export function createMockImmich({
 
     try {
       const result = handler({ body, params, auth, query: url.searchParams });
+      if (result?.truncate) {
+        // Announce the full length, send half, then drop the connection.
+        res.writeHead(200, { ...cors, ...result.headers, 'Content-Length': result.raw.length });
+        res.write(result.raw.subarray(0, result.raw.length >> 1));
+        setTimeout(() => res.destroy(), 50);
+        return;
+      }
       if (result?.raw) return reply(200, result.raw, result.headers);
       return reply(200, result);
     } catch (err) {

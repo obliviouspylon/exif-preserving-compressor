@@ -6,6 +6,10 @@ import {
   DEFAULT_FILTERS, SORTS, buildSearch, applyLocal, hasLocalNarrowing, GalleryIndex, Selection,
 } from './gallery-model.js';
 import { formatBytes } from '../format.js';
+import { importAssets, LARGE_IMPORT_BYTES } from './source-adapter.js';
+import { handleUploadQueue } from '../upload.js';
+import { switchView } from '../views.js';
+import { state as appState } from '../state.js';
 
 const $ = id => document.getElementById(id);
 const grid = $('gallery-grid');
@@ -297,6 +301,7 @@ function renderStatus() {
 
 function renderSelection() {
   const s = selection.summary(shownIds);
+  openBtn.disabled = importing || s.count - s.unsupported === 0;
   if (!s.count) {
     selectionSummary.textContent = 'Nothing selected';
     return;
@@ -330,6 +335,101 @@ $('gallery-clear-selection-btn').addEventListener('click', () => {
   renderSelection();
   renderGrid();
 });
+
+// --- Download into the compressor (A04) ---------------------------------------
+
+const openBtn = $('gallery-open-btn');
+const importBox = $('gallery-import');
+const importStatus = $('gallery-import-status');
+const importProgress = $('gallery-import-progress');
+const importFailures = $('gallery-import-failures');
+const importCancelBtn = $('gallery-import-cancel-btn');
+const importContinueBtn = $('gallery-import-continue-btn');
+const importCloseBtn = $('gallery-import-close-btn');
+let importing = false;
+let importController = null;
+let importFirstId = null;
+
+function showImportEnd(text, { canContinue }) {
+  importStatus.textContent = text;
+  importProgress.hidden = true;
+  importCancelBtn.hidden = true;
+  importContinueBtn.hidden = !canContinue;
+  importCloseBtn.hidden = false;
+}
+
+function openCompressorAt(fileId) {
+  const i = appState.files.findIndex(f => f.id === fileId);
+  appState.currentIndex = i === -1 ? 0 : i;
+  switchView('wizard');
+}
+
+openBtn.addEventListener('click', async () => {
+  if (importing) return;
+  const items = [...selection.items.values()];
+  const supported = items.filter(i => i.supported);
+  if (!supported.length) return;
+  const total = supported.reduce((sum, i) => sum + (i.bytes ?? 0), 0);
+  if (total > LARGE_IMPORT_BYTES
+    && !confirm(`These originals total ${formatBytes(total)}. The browser keeps them all in memory, which may make it slow or close the tab. Continue?`)) return;
+
+  importing = true;
+  importController = new AbortController();
+  importFirstId = null;
+  renderSelection();
+  importBox.hidden = false;
+  importFailures.replaceChildren();
+  importProgress.hidden = false;
+  importProgress.max = supported.length;
+  importProgress.value = 0;
+  importCancelBtn.hidden = false;
+  importContinueBtn.hidden = true;
+  importCloseBtn.hidden = true;
+  importStatus.textContent = `Downloading and verifying 0 of ${supported.length.toLocaleString()} originals…`;
+
+  try {
+    const result = await importAssets(items, {
+      signal: importController.signal,
+      serverVersion: immich.state().version ?? null,
+      onProgress: ({ done, total: count, failed }) => {
+        importProgress.value = done;
+        importStatus.textContent = `Downloading and verifying ${done.toLocaleString()} of ${count.toLocaleString()} originals…${failed ? ` ${failed} failed.` : ''}`;
+      },
+    });
+    const { added } = await handleUploadQueue(result.entries, { quiet: true });
+    importFirstId = added[0] ?? null;
+    for (const f of result.failed) {
+      const li = document.createElement('li');
+      li.textContent = `${f.name}: ${f.label}. ${f.message}`;
+      importFailures.append(li);
+    }
+    const already = result.entries.length - added.length;
+    const parts = [`${added.length.toLocaleString()} ${added.length === 1 ? 'original' : 'originals'} verified and added to the compressor.`];
+    if (already > 0) parts.push(`${already} ${already === 1 ? 'was' : 'were'} already in it.`);
+    if (result.failed.length) parts.push(`${result.failed.length} failed and ${result.failed.length === 1 ? 'was' : 'were'} not added:`);
+    if (result.skipped.length) parts.push(`${result.skipped.length} unsupported ${result.skipped.length === 1 ? 'item was' : 'items were'} skipped.`);
+    if (!result.failed.length && added.length) {
+      importBox.hidden = true;
+      openCompressorAt(importFirstId);
+    } else {
+      showImportEnd(parts.join(' '), { canContinue: appState.files.length > 0 });
+    }
+  } catch (err) {
+    if (err?.name === 'AbortError') showImportEnd('Download cancelled. Nothing was added to the compressor.', { canContinue: appState.files.length > 0 });
+    else showImportEnd(`The download stopped: ${err?.message || err}`, { canContinue: false });
+  } finally {
+    importing = false;
+    importController = null;
+    renderSelection();
+  }
+});
+
+importCancelBtn.addEventListener('click', () => importController?.abort());
+importContinueBtn.addEventListener('click', () => {
+  importBox.hidden = true;
+  openCompressorAt(importFirstId);
+});
+importCloseBtn.addEventListener('click', () => { importBox.hidden = true; });
 
 // --- Loading -----------------------------------------------------------------
 
@@ -613,6 +713,8 @@ export function closeGallery() {
   generation++;
   controller?.abort();
   controller = null;
+  importController?.abort();
+  importBox.hidden = true;
   sessionController?.abort();
   sessionController = null;
   opened = false;

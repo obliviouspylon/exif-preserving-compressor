@@ -10,6 +10,7 @@
 //   document (tests/fixtures/immich/openapi-v4.0.0.json).
 import { checkReachability, API_FETCH_OPTIONS } from './reachability.js';
 import { connectionError, kindForStatus } from './connection-errors.js';
+import { verifyOriginal } from './verify-original.js';
 
 export const TESTED_VERSIONS = ['4.0.0'];
 
@@ -27,11 +28,12 @@ export const ROUTES = Object.freeze({
   albums: ['GET', '/albums'],
   album: ['GET', '/albums/{id}'],
   tags: ['GET', '/tags'],
+  faces: ['GET', '/faces'],
 });
 
 // Permissions a read-only session needs, and the ones it can use if present.
 export const REQUIRED_PERMISSIONS = ['asset.read', 'asset.view', 'asset.download', 'album.read', 'user.read'];
-export const OPTIONAL_PERMISSIONS = ['server.about', 'tag.read'];
+export const OPTIONAL_PERMISSIONS = ['server.about', 'tag.read', 'face.read'];
 export const PERMISSION_USE = {
   'asset.read': 'Search and asset details',
   'asset.view': 'Thumbnails',
@@ -40,6 +42,7 @@ export const PERMISSION_USE = {
   'user.read': 'Your account, to tell your assets from shared ones',
   'server.about': 'Server details',
   'tag.read': 'Tag names',
+  'face.read': 'Manual face counts, for the library measurement',
 };
 
 // A permission that only reads.
@@ -49,6 +52,8 @@ export const isReadPermission = p => READ_SUFFIXES.some(s => p.endsWith(s)) || R
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TIMEOUT_MS = 30_000;
+// An original can be hundreds of megabytes. The download may take this long.
+const ORIGINAL_TIMEOUT_MS = 10 * 60_000;
 const MAX_THUMBNAIL_BYTES = 10 * 1024 * 1024;
 
 // Search request fields this client sends. The v4.0.0 document allows more;
@@ -100,12 +105,12 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     return { method: route[0], url: url.href };
   }
 
-  async function rawRequest(s, routeName, { params, query, body, signal, key = s.key } = {}) {
+  async function rawRequest(s, routeName, { params, query, body, signal, key = s.key, timeoutMs = TIMEOUT_MS } = {}) {
     const { method, url } = buildUrl(s, routeName, params, query);
     const headers = { Accept: body === undefined && routeName !== 'thumbnail' && routeName !== 'original' ? 'application/json' : '*/*' };
     if (key) headers['x-api-key'] = key;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const signals = [s.controller.signal, AbortSignal.timeout(TIMEOUT_MS)];
+    const signals = [s.controller.signal, AbortSignal.timeout(timeoutMs)];
     if (signal) signals.push(signal);
     let res;
     try {
@@ -118,7 +123,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
       });
     } catch (err) {
       if (err?.name === 'AbortError') throw err;
-      if (err?.name === 'TimeoutError') throw new ImmichRequestError('timeout', 'Immich did not answer within 30 seconds.');
+      if (err?.name === 'TimeoutError') throw new ImmichRequestError('timeout', `Immich did not answer within ${Math.round(timeoutMs / 1000)} seconds.`);
       throw new ImmichRequestError('network', 'The request to Immich failed. The server may be unreachable.');
     }
     if (session !== s) throw new DOMException('Disconnected', 'AbortError');
@@ -279,6 +284,38 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
       const blob = await res.blob();
       if (blob.size > MAX_THUMBNAIL_BYTES) throw new ImmichRequestError('invalid-response', 'The thumbnail is too large.');
       return blob;
+    },
+    // Faces on one asset. Needs face.read. The parameter is the asset ID.
+    async faces(assetId, { signal } = {}) {
+      if (!UUID.test(String(assetId))) throw new ImmichRequestError('invalid-request', 'assetId must be a UUID');
+      return requestJson(current(), 'faces', { query: { id: assetId }, signal });
+    },
+    // Downloads the unedited original and verifies it (verify-original.js).
+    // expected: { checksum, bytes, mime } from the asset record. Returns
+    // { ok: true, blob, sha1, type } or { ok: false, code, message }; a
+    // cancelled download throws AbortError.
+    async original(id, expected, { signal } = {}) {
+      const s = current();
+      const res = await rawRequest(s, 'original', { params: { id }, query: { edited: false }, signal, timeoutMs: ORIGINAL_TIMEOUT_MS });
+      if (!res.ok) {
+        const err = await errorFor(res);
+        return { ok: false, code: 'http', message: err.message };
+      }
+      let blob;
+      try {
+        blob = await res.blob();
+      } catch (err) {
+        if (session !== s || signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+        if (err?.name === 'TimeoutError') return { ok: false, code: 'timeout', message: 'The download took longer than 10 minutes.' };
+        return { ok: false, code: 'truncated', message: 'The connection dropped before the download finished.' };
+      }
+      const length = res.headers.get('content-length');
+      const result = await verifyOriginal(blob, {
+        status: res.status,
+        contentType: res.headers.get('content-type'),
+        contentLength: length === null || res.headers.get('content-encoding') ? null : Number(length),
+      }, expected);
+      return result.ok ? { ...result, blob } : result;
     },
   };
 }

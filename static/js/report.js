@@ -91,9 +91,32 @@ export const REPORT_COLUMNS = [
   'optimizerStatus', 'optimizerQuality', 'optimizerFullScore', 'optimizerComplete',
   'optimizerTested', 'optimizerFullyChecked', 'optimizerPolicy', 'optimizerEncoder',
   'candidateFromOptimizer', 'candidateOptimizerRun',
+  // Phase 3 A04: where the original came from. An Immich library often
+  // holds several files with one name, so zipName says which entry is which.
+  'zipName', 'source', 'immichAssetId', 'immichChecksum', 'originalSha1Verified', 'immichProtection',
 ];
 
-export function reportRow(fileItem) {
+// The names the ZIP uses: a repeated name gets _1, _2 and so on before the
+// extension, in queue order. The worker receives these names unchanged.
+export function zipNames(names) {
+  const seen = new Set();
+  return names.map(original => {
+    let name = original;
+    const ext = name.split('.').pop().toLowerCase();
+    const base = name.substring(0, name.lastIndexOf('.')) || name;
+    for (let counter = 1; seen.has(name); counter++) name = `${base}_${counter}.${ext}`;
+    seen.add(name);
+    return name;
+  });
+}
+
+// One row per file, with the ZIP entry name for each.
+export function reportRows(files) {
+  const names = zipNames(files.map(f => f.name));
+  return files.map((f, i) => reportRow(f, names[i]));
+}
+
+export function reportRow(fileItem, zipName = null) {
   const e = fileItem.evidence || decisionEvidence(fileItem);
   const accepted = fileItem.decision === 'accepted_compressed';
   const finalBytes = accepted ? (e.candidateBytes ?? fileItem.compressedSize) : fileItem.size;
@@ -122,6 +145,20 @@ export function reportRow(fileItem) {
     maxError: e.maxError,
     warnings: [e.scoreReason, ...e.warnings].filter(Boolean).join('; '),
     ...optimizerColumns(fileItem, e),
+    ...sourceColumns(fileItem, zipName),
+  };
+}
+
+function sourceColumns(fileItem, zipName) {
+  const src = fileItem.source || { kind: 'local' };
+  const immich = src.kind === 'immich';
+  return {
+    zipName,
+    source: src.kind,
+    immichAssetId: immich ? src.assetId : null,
+    immichChecksum: immich ? src.checksum : null,
+    originalSha1Verified: immich ? !!src.sha1Verified : null,
+    immichProtection: immich ? (src.protection || []).join(' ') : null,
   };
 }
 

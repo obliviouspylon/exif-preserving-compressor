@@ -12,7 +12,7 @@ import { showStatus, hideStatus } from './status.js';
 import { switchView } from './views.js';
 import { getOrCompressItem } from './wizard.js';
 import { renderQueue } from './upload.js';
-import { reportRow, reportSummary, toCsv } from './report.js';
+import { reportRows, reportSummary, toCsv, zipNames } from './report.js';
 
 const statsScored = document.getElementById('stats-scored');
 const statsMeanScore = document.getElementById('stats-mean-score');
@@ -40,7 +40,7 @@ export function renderSummary() {
   let cntOrig = 0;
   let cntComp = 0;
 
-  const rows = state.files.map(reportRow);
+  const rows = reportRows(state.files);
 
   state.files.forEach((fileItem, idx) => {
     const sizeOrig = fileItem.size;
@@ -126,7 +126,8 @@ downloadZipBtn.addEventListener('click', async () => {
 
   try {
     // Ensure any active or missing compression is fully resolved
-    const filesPayload = await Promise.all(state.files.map(async fileItem => {
+    const names = zipNames(state.files.map(f => f.name));
+    const filesPayload = await Promise.all(state.files.map(async (fileItem, i) => {
       let blob;
       if (fileItem.decision === 'accepted_compressed') {
         if (fileItem.compressedBlob) {
@@ -140,7 +141,7 @@ downloadZipBtn.addEventListener('click', async () => {
         blob = fileItem.fileObj;
       }
       return {
-        name: fileItem.name,
+        name: names[i],
         blob: blob
       };
     }));
@@ -168,7 +169,7 @@ downloadZipBtn.addEventListener('click', async () => {
 
 // Per-image report as CSV. It stays on this device: a local download.
 downloadReportBtn.addEventListener('click', () => {
-  const csv = toCsv(state.files.map(reportRow));
+  const csv = toCsv(reportRows(state.files));
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   const a = document.createElement('a');
   a.href = url;

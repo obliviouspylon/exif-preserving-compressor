@@ -52,7 +52,9 @@
 .immich-form[hidden],
 .immich-connected[hidden],
 .gallery-details[hidden],
-#gallery-local-note[hidden] {
+#gallery-local-note[hidden],
+.gallery-import[hidden],
+.gallery-import [hidden] {
   display: none;
 }
 
@@ -537,6 +539,49 @@
   border: 1px solid var(--card-border);
   background: rgba(10, 12, 24, 0.95);
   z-index: 5;
+}
+
+.gallery-import {
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--card-border);
+  background: rgba(10, 12, 24, 0.6);
+}
+
+.gallery-import p {
+  margin: 0 0 8px;
+  color: var(--text-main);
+}
+
+.gallery-import progress {
+  width: 100%;
+  height: 10px;
+}
+
+.gallery-import-failures {
+  margin: 8px 0;
+  padding-left: 18px;
+  font-size: 0.88rem;
+  color: var(--text-main);
+}
+
+.gallery-import-failures:empty {
+  display: none;
+}
+
+.gallery-import-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.queue-source {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--card-border);
+  font-size: 0.75rem;
 }
 
 #gallery-selection-summary {

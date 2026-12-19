@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  sha256Hex, ensureDigest, decisionEvidence, reportRow, reportSummary, toCsv, REPORT_COLUMNS,
+  sha256Hex, ensureDigest, decisionEvidence, reportRow, reportRows, reportSummary, toCsv, zipNames, REPORT_COLUMNS,
 } from '../../static/js/report.js';
 
 function blob(bytes, generation) {
@@ -131,7 +131,7 @@ test('the report says whether the accepted bytes are the optimizer recommendatio
   assert.equal(s.optimizerRecommended, 2);
   assert.equal(s.acceptedFromOptimizer, 1);
   const csv = toCsv([row]);
-  assert.match(csv.split('\r\n')[0], /optimizerStatus,.*candidateOptimizerRun$/);
+  assert.match(csv.split('\r\n')[0], /optimizerStatus,.*candidateOptimizerRun,zipName,/);
 });
 
 test('the frozen evidence keeps the optimizer label even if the Blob changes later', () => {
@@ -141,4 +141,27 @@ test('the frozen evidence keeps the optimizer label even if the Blob changes lat
   f.evidence = decisionEvidence(f);
   rec.optimizer.quality = 99;
   assert.equal(f.evidence.optimizer.quality, 70);
+});
+
+test('Immich source columns, and ZIP names for repeated file names (A04)', () => {
+  assert.deepEqual(zipNames(['a.jpg', 'a.jpg', 'b.PNG', 'a.jpg', 'b.PNG']), ['a.jpg', 'a_1.jpg', 'b.PNG', 'a_2.jpg', 'b_1.png']);
+  const local = file({ id: 1 });
+  const fromImmich = {
+    ...file({ id: 2 }), name: 'f1.jpg',
+    source: { kind: 'immich', assetId: 'a0000000-0000-4000-8000-000000000001', checksum: 'abc=', sha1Verified: true, protection: ['edited', 'stack'] },
+  };
+  const [r1, r2] = reportRows([local, fromImmich]);
+  assert.equal(r1.source, 'local');
+  assert.equal(r1.immichAssetId, null);
+  assert.equal(r1.originalSha1Verified, null);
+  assert.equal(r1.zipName, 'f1.jpg');
+  assert.equal(r2.source, 'immich');
+  assert.equal(r2.zipName, 'f1_1.jpg');
+  assert.equal(r2.immichAssetId, 'a0000000-0000-4000-8000-000000000001');
+  assert.equal(r2.immichChecksum, 'abc=');
+  assert.equal(r2.originalSha1Verified, true);
+  assert.equal(r2.immichProtection, 'edited stack');
+  assert.equal(reportRow(local).zipName, null);
+  const csv = toCsv([r2]).split('\r\n')[1];
+  assert.match(csv, /,f1_1\.jpg,immich,a0000000-0000-4000-8000-000000000001,abc=,true,edited stack$/);
 });

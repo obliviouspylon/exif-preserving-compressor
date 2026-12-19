@@ -94,6 +94,8 @@ node scripts/mock-immich.mjs 2283 --static /compressor/
 
 The app is then at http://127.0.0.1:2283/compressor/ and the read-only test key is `test-read-key`.
 
+Selected JPEG and PNG assets can be opened in the compressor. Each original is checked against the size and SHA-1 checksum Immich records before it reaches the queue; see [docs/phase3/a04-download.md](docs/phase3/a04-download.md).
+
 ## Verify EXIF Preservation
 
 To verify that metadata matches the original:

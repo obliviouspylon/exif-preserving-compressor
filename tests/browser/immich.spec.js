@@ -1,7 +1,9 @@
-// A02 and A03: the Immich connection form and the library gallery, in real
-// browsers against the mock Immich v4.0.0 server in deployment mode B
-// (http://127.0.0.1:4174/compressor/, see playwright.config.js).
+// A02, A03 and A04: the Immich connection form, the library gallery and the
+// verified download into the compressor, in real browsers against the mock
+// Immich v4.0.0 server in deployment mode B (http://127.0.0.1:4174/compressor/,
+// see playwright.config.js).
 import { test, expect } from '@playwright/test';
+import { skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
 
 const MOCK = 'http://127.0.0.1:4174';
 const APP = `${MOCK}/compressor/`;
@@ -52,7 +54,7 @@ test('connect: version, account and permissions are shown, and the key is cleare
   await expect(page.locator('#immich-connected')).toBeVisible();
   await expect(page.locator('#immich-fact-version')).toHaveText('4.0.0 (tested)');
   await expect(page.locator('#immich-fact-account')).toHaveText('Test Owner (owner@example.test)');
-  await expect(page.locator('#immich-permission-rows tr')).toHaveCount(7);
+  await expect(page.locator('#immich-permission-rows tr')).toHaveCount(8);
   await expect(page.locator('#immich-permission-rows')).not.toContainText('Missing');
   await expect(page.locator('#immich-warnings li')).toHaveCount(0);
   await expect(page.locator('#immich-api-key')).toHaveValue('');
@@ -175,6 +177,8 @@ test.describe('gallery', () => {
     await expect(page.locator('#gallery-selection-summary')).toContainText('1 unsupported');
     await page.getByRole('button', { name: 'Deselect unsupported' }).click();
     await expect(page.locator('#gallery-selection-summary')).toContainText('11 selected');
+    await expect(page.locator('#gallery-open-btn')).toBeEnabled();
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
     await expect(page.locator('#gallery-open-btn')).toBeDisabled();
   });
 
@@ -244,5 +248,59 @@ test.describe('gallery', () => {
     await expect(page.locator('.gallery-card[data-asset-id] .gallery-card-name', { hasText: 'mesh-gradient' })).toBeVisible();
     const firstTop = await page.locator('.gallery-card', { hasText: 'mesh-gradient-2000x1225.jpg' }).evaluate(c => c.style.top);
     expect(firstTop, 'the largest file is in the first row').toBe('0px');
+  });
+});
+
+// A04. The thumbnail step of reading a file needs OffscreenCanvas in a worker,
+// so these skip in Windows WebKit like the other @compress tests.
+test.describe('download into the compressor', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
+  });
+
+  const select = (page, name) => page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+
+  test('verified originals open in the compressor, marked as Immich, with reads only @compress', async ({ page, request, browserName }) => {
+    const started = Date.now();
+    await openLibrary(page, browserName);
+    await select(page, 'scene.jpg');
+    await select(page, 'png_icc.png');
+    await page.getByRole('button', { name: 'Open in compressor' }).click();
+    await expect(page.locator('#view-wizard')).toBeVisible();
+    await expect(page.locator('#wizard-file-name')).toHaveText(/^(scene\.jpg|png_icc\.png)$/);
+    await expect(page.locator('.filmstrip-item')).toHaveCount(2);
+
+    const { requests, writes } = await requestsSince(page, request, started);
+    expect(writes).toEqual([]);
+    const originals = requests.filter(r => r.route === 'GET /assets/{id}/original');
+    expect(originals).toHaveLength(2);
+    for (const r of originals) {
+      expect(r.query).toBe('?edited=false');
+      expect(r.cookie).toBe(false);
+      expect(r.keyName).toBe('Read only');
+    }
+
+    // The queue marks where each file came from.
+    await expect(page.locator('#queue-list .queue-source')).toHaveText(['Immich', 'Immich']);
+  });
+
+  test('damaged downloads are refused and listed, and nothing reaches the queue @compress', async ({ page, browserName }) => {
+    // On this mock orient_6.jpg drops the connection and p3_scene.jpg has a
+    // flipped byte (playwright.config.js, --damage).
+    await openLibrary(page, browserName, 'http://127.0.0.1:4175');
+    await page.locator('#gallery-album').selectOption({ label: 'Family (2)' });
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '2');
+    await page.getByRole('button', { name: 'Select shown' }).click();
+    await page.getByRole('button', { name: 'Open in compressor' }).click();
+    const box = page.locator('#gallery-import');
+    await expect(box).toContainText('0 originals verified and added to the compressor. 2 failed');
+    await expect(page.locator('#gallery-import-failures li')).toHaveCount(2);
+    await expect(box).toContainText('p3_scene.jpg: The checksum differs');
+    await expect(box).toContainText('orient_6.jpg: The download was incomplete');
+    await expect(page.locator('#gallery-import-continue-btn')).toBeHidden();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(box).toBeHidden();
+    await expect(page.locator('#view-gallery')).toBeVisible();
   });
 });

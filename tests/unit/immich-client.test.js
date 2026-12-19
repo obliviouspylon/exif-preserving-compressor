@@ -82,7 +82,7 @@ test('a wrong key, a missing permission and a missing optional permission', asyn
   assert.match(missing.message, /asset\.download/);
   const bare = await client().connect(mock.origin, 'bare-key');
   assert.equal(bare.ok, true);
-  assert.deepEqual(bare.capabilities.optional.filter(o => !o.granted).map(o => o.name), ['server.about', 'tag.read']);
+  assert.deepEqual(bare.capabilities.optional.filter(o => !o.granted).map(o => o.name), ['server.about', 'tag.read', 'face.read']);
   const empty = await client().connect(mock.origin, '   ');
   assert.equal(empty.kind, 'auth');
 });

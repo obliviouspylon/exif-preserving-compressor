@@ -61,7 +61,7 @@ Each asset shows why it cannot be compressed and replaced in this version: video
 
 ### Selection
 
-Click toggles one asset; shift-click sets a range in the order shown. A selection survives filter changes and new pages. The bar counts selected assets, their total size from Immich's reported sizes, assets with an unknown size, selected assets hidden by the current filters, and unsupported ones. "Open in compressor" stays disabled until A04 downloads originals.
+Click toggles one asset; shift-click sets a range in the order shown. A selection survives filter changes and new pages. The bar counts selected assets, their total size from Immich's reported sizes, assets with an unknown size, selected assets hidden by the current filters, and unsupported ones. "Open in compressor" downloads the supported selected assets into the compressor; see [a04-download.md](a04-download.md).
 
 ### Details drawer
 
