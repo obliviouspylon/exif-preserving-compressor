@@ -35,6 +35,18 @@ Because all operations occur entirely in your browser, **your photos never leave
 * **Same-format output:** Only JPEG and PNG files are accepted. The real format is detected from the file signature, and the output always keeps that format. Other files, including ones dropped onto the page, are skipped with a message.
 * **Smart Quality Guard:** The JPEG quality slider is color-coded (Yellow for < 80, Green for 80-85, Red for > 85) to guide you. Max quality is capped at `85` by default to prevent inefficient file sizes; check the toggle underneath to unlock.
 
+### 3. Comparison and scoring
+
+* **Three comparison modes:** Side by side, Slider and Difference. All three share one zoom and pan. The mode is remembered.
+* **Slider:** Drag the divider, or focus it and use the arrow keys, Home and End. Dragging elsewhere pans.
+* **Difference:** A grey map of the absolute RGB difference with a gain of 1× to 32×. Changing the gain redraws the map and starts no new encode.
+* **SSIMULACRA 2 score:** The main similarity score, 0 to 100, with a quality band such as "very high quality". It reacts to banding that SSIM misses. The score is a JavaScript port of the `ssimulacra2` Rust crate 0.5.1 and stays within 0.35 points of it on the test fixtures. Luma SSIM is shown as a second value.
+* **Preview, then full resolution:** Large images get a preview score at 1600 px first, then the full-resolution score. Accept Compressed waits for the full score. If an image cannot be scored, the reason is shown instead of a number.
+* **Advanced statistics:** Exact-pixel share, mean and maximum RGB error, PSNR, alpha handling, candidate identity (SHA-256) and timings.
+* **Summary report:** The summary lists each image's score, and a CSV report records the candidate, its score and the decision.
+* **Sample image:** "Try a sample image" on the upload page adds a smooth colour gradient that shows banding at low quality.
+* **Limits:** An image above the browser's canvas limit shows "Too large for this browser". A file the browser cannot decode says so and gets no score. In Firefox, files with an ICC profile get a warning, because Firefox does not apply colour profiles when it decodes them for comparison.
+
 ---
 ## Github Pages
 https://obliviouspylon.github.io/exif-preserving-compressor/static/
@@ -52,6 +64,21 @@ python -m http.server 8080 --directory static
 ```
 
 Open http://localhost:8080
+
+---
+
+## Development and tests
+
+The site has no build step. The tools below are for development only and install inside the repository (`node_modules` and `.cache`).
+
+```bash
+npm install
+npm run browsers:install   # Chromium, Firefox and WebKit for Playwright
+npm test                   # unit tests, then browser tests in all three browsers
+node scripts/local-env.mjs node scripts/bench.mjs   # timings per step, 0.2 to 48 MP
+```
+
+WebKit has no OffscreenCanvas in workers, so the browser tests that compress or score skip there. Release notes and measured timings for Phase 1 are in [docs/phase1/v08-release.md](docs/phase1/v08-release.md).
 
 ---
 

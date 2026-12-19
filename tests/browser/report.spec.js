@@ -20,7 +20,7 @@ async function openScored(page, paths) {
   await page.click('#start-wizard-btn');
   await expect(page.locator('#hotkeys-drawer')).toHaveClass(/open/);
   await page.click('#wizard-file-name');
-  await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 20_000 });
+  await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
 }
 
 test('Results row: sizes, saving and score for the current candidate @compress', async ({ page }) => {

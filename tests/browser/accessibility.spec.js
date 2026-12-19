@@ -44,6 +44,8 @@ test('axe finds no WCAG A or AA problems in any view @compress', async ({ page }
   problems.push(...await scan(page, 'wizard, difference'));
 
   await page.click('#accept-compressed-btn');
+  // Wait for the move to image 2, or the next check can still see image 1.
+  await expect(page.locator('#wizard-file-name')).toHaveText('alpha_scene.png');
   await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
   await page.click('#accept-original-btn');
   await page.click('#complete-wizard-btn');
