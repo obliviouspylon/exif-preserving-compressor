@@ -168,6 +168,10 @@ export async function createTrialRunner(fileItem, policy, { encoder = encoderIde
       blob = await runWorkerTask('compress', {
         file: original, quality, originalSegments: fileItem.originalSegments, type: fileItem.type,
       }, id => { encodeTaskId = id; });
+    } catch (err) {
+      // The compression worker reports its own message for a cancelled task.
+      if (cancelled) throw new Error(CANCELLED);
+      throw err;
     } finally {
       encodeTaskId = null;
     }

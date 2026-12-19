@@ -837,6 +837,148 @@
       margin-top: 6px;
     }
 
+    /* Phase 2 O04: optimizer panel */
+    .optimizer-group {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--card-border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.85rem;
+    }
+
+    /* .nav-btn sets display, which would override the hidden attribute. */
+    .optimizer-group [hidden] {
+      display: none !important;
+    }
+
+    .optimizer-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .optimizer-btn {
+      padding: 8px 14px;
+      font-size: 0.85rem;
+      font-family: inherit;
+    }
+
+    .optimizer-estimate,
+    .optimizer-policy-summary,
+    .optimizer-fixed {
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      margin: 0;
+    }
+
+    .optimizer-form {
+      display: grid;
+      grid-template-columns: 1fr 10em;
+      gap: 6px 12px;
+      align-items: center;
+      margin: 8px 0;
+    }
+
+    .optimizer-form label {
+      text-transform: none;
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .optimizer-form input[type="number"],
+    .optimizer-form select {
+      font: inherit;
+      font-size: 0.82rem;
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      padding: 4px 8px;
+      min-width: 0;
+    }
+
+    .optimizer-form select option {
+      background: #0f1224;
+    }
+
+    .optimizer-form-wide {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .optimizer-errors {
+      color: var(--error);
+      font-size: 0.8rem;
+      margin: 4px 0 0;
+    }
+
+    .optimizer-status {
+      margin: 0;
+      line-height: 1.45;
+    }
+
+    .optimizer-status[data-status="recommended"] strong {
+      color: var(--success);
+    }
+
+    .optimizer-table-wrap {
+      overflow-x: auto;
+      margin-top: 8px;
+    }
+
+    .optimizer-table {
+      border-collapse: collapse;
+      font-size: 0.78rem;
+      font-variant-numeric: tabular-nums;
+      width: 100%;
+    }
+
+    .optimizer-table th,
+    .optimizer-table td {
+      text-align: left;
+      padding: 4px 8px;
+      border-bottom: 1px solid var(--card-border);
+      vertical-align: top;
+    }
+
+    .optimizer-table td:nth-child(-n+6) {
+      white-space: nowrap;
+    }
+
+    .optimizer-table th {
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .optimizer-table tr.recommended td {
+      color: var(--success);
+    }
+
+    .opt-view-btn {
+      font: inherit;
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 6px;
+      padding: 2px 8px;
+      cursor: pointer;
+    }
+
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+
     .advanced-stats summary {
       cursor: pointer;
       width: fit-content;
@@ -2188,6 +2330,65 @@
                       Allow quality > 85 (diminishing returns, larger file size)
                     </label>
                   </div>
+                </div>
+
+                <!-- Phase 2 O04: per-image optimizer -->
+                <div id="optimizer-group" class="optimizer-group" data-status="none">
+                  <div class="optimizer-row">
+                    <button id="optimize-btn" type="button" class="nav-btn optimizer-btn">Optimize this image</button>
+                    <button id="optimize-cancel-btn" type="button" class="nav-btn optimizer-btn" hidden>Cancel</button>
+                    <span id="optimizer-estimate" class="optimizer-estimate"></span>
+                  </div>
+                  <p id="optimizer-policy-summary" class="optimizer-policy-summary"></p>
+                  <details id="optimizer-settings" class="advanced-stats optimizer-settings">
+                    <summary>Optimizer settings</summary>
+                    <div class="optimizer-form">
+                      <label for="opt-preset">Preset</label>
+                      <select id="opt-preset">
+                        <option value="conservative">Conservative</option>
+                        <option value="balanced">Balanced</option>
+                        <option value="spaceSaving">Space saving</option>
+                        <option value="custom">Custom</option>
+                      </select>
+                      <label for="opt-min-score">Minimum SSIMULACRA 2 score</label>
+                      <input id="opt-min-score" type="number" min="0" max="100" step="0.1" />
+                      <label for="opt-min-saved-pct">Minimum storage reduction, %</label>
+                      <input id="opt-min-saved-pct" type="number" min="0" max="99" step="1" />
+                      <label for="opt-min-saved-kib">Minimum bytes saved, KiB</label>
+                      <input id="opt-min-saved-kib" type="number" min="0" step="1" />
+                      <label for="opt-min-quality">Lowest JPEG quality</label>
+                      <input id="opt-min-quality" type="number" min="1" max="100" step="1" />
+                      <label for="opt-max-quality">Highest JPEG quality</label>
+                      <input id="opt-max-quality" type="number" min="1" max="100" step="1" />
+                      <label for="opt-mode">Search mode</label>
+                      <select id="opt-mode">
+                        <option value="fast">Fast</option>
+                        <option value="balanced">Balanced</option>
+                        <option value="thorough">Thorough</option>
+                      </select>
+                      <label for="opt-colour-guard">Colour guard, mean RGB error out of 255</label>
+                      <input id="opt-colour-guard" type="number" min="0" step="0.1" />
+                      <span class="optimizer-form-wide">
+                        <input id="opt-this-image-only" type="checkbox" />
+                        <label for="opt-this-image-only">Use these settings for this image only</label>
+                      </span>
+                    </div>
+                    <p class="optimizer-fixed">Always kept: file type, resolution, metadata and ICC profile. Approval stays manual.</p>
+                    <p id="optimizer-errors" class="optimizer-errors" role="alert" hidden></p>
+                  </details>
+                  <p id="optimizer-status" class="optimizer-status" role="status" aria-live="polite" data-status="none"></p>
+                  <button id="optimizer-load-btn" type="button" class="nav-btn optimizer-btn" hidden>Load recommended candidate</button>
+                  <details id="optimizer-candidates" class="advanced-stats" hidden>
+                    <summary>Tested candidates</summary>
+                    <div class="optimizer-table-wrap">
+                      <table class="optimizer-table">
+                        <thead>
+                          <tr><th scope="col">Quality</th><th scope="col">Final size</th><th scope="col">Saved</th><th scope="col">Preview</th><th scope="col">Full</th><th scope="col">Colour error</th><th scope="col">Result</th><th scope="col"><span class="visually-hidden">Action</span></th></tr>
+                        </thead>
+                        <tbody id="optimizer-candidates-body"></tbody>
+                      </table>
+                    </div>
+                  </details>
                 </div>
 
                 <div id="png-info-group" style="display:none;" class="panel-notice">

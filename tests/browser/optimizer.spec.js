@@ -6,7 +6,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
+import { fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder } from '../helpers/browser.js';
 
 const scene = fixturePath('viewer', 'scene.jpg');       // 960 x 640
 const orient6 = fixturePath('phase0', 'jpeg_orient6_xmp_attr.jpg');
@@ -156,7 +156,7 @@ test('cancel stops the runner @compress', async ({ page }) => {
     return { err, after, CANCELLED: trials.CANCELLED };
   });
   expect(r.after).toBe(r.CANCELLED);
-  expect([r.CANCELLED, 'Task cancelled']).toContain(r.err);
+  expect(r.err).toBe(r.CANCELLED);
 });
 
 // ---- O03: the controller on real encodes ----
@@ -232,4 +232,101 @@ test('a transparent PNG is reported unsupported with the reason @compress', asyn
   });
   expect(r.status).toBe('unsupported');
   expect(r.reasons[0]).toMatch(/transparency/);
+});
+
+// ---- O04: the per-image panel in the wizard ----
+
+test.describe('optimizer panel', () => {
+  const status = page => page.locator('#optimizer-status');
+  const container = page => page.locator('#comparison-container');
+
+  async function openWizard(page, path) {
+    await addFilesInOrder(page, [path]);
+    await page.click('#start-wizard-btn');
+    await expect(page.locator('#view-wizard')).toHaveClass(/active/);
+    await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
+  }
+
+  test('Optimize this image loads the verified candidate and approves nothing @compress', async ({ page }) => {
+    await openWizard(page, sample);
+    await expect(page.locator('#optimizer-estimate')).toHaveText(/^Balanced: about \d+ s/);
+    const keyBefore = await container(page).getAttribute('data-analysis-key');
+    await page.click('#optimize-btn');
+    await expect(page.locator('#optimize-cancel-btn')).toBeVisible();
+    await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'recommended', { timeout: 60_000 });
+    const text = await status(page).textContent();
+    const quality = Number(/Recommended: quality (\d+)/.exec(text)[1]);
+    expect(text).toContain('Best verified among tested candidates');
+    expect(text).toContain('Not accepted yet');
+    // The slider shows the tested setting; the viewer has a new candidate.
+    await expect(page.locator('#wizard-quality-slider')).toHaveValue(String(quality));
+    await expect(page.locator('#wizard-quality-val')).toHaveText(String(quality));
+    await expect(container(page)).not.toHaveAttribute('data-analysis-key', keyBefore);
+    // The comparison scores the same bytes and reaches the same verdict.
+    await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
+    const shown = await page.locator('#analysis-score strong').textContent();
+    expect(parseFloat(shown)).toBeGreaterThanOrEqual(80);
+    // Nothing was accepted.
+    await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
+    await expect(page.locator('#accept-original-btn')).not.toHaveClass(/selected/);
+    // The table lists the trials and marks the recommendation.
+    await page.click('#optimizer-candidates summary');
+    await expect(page.locator('#optimizer-candidates-body tr.recommended td').first()).toHaveText(`${quality} (recommended)`);
+    expect(await page.locator('#optimizer-candidates-body tr').count()).toBeGreaterThan(2);
+  });
+
+  test('moving the slider cancels a running optimization @compress', async ({ page }) => {
+    await openWizard(page, sample);
+    await page.click('#optimize-btn');
+    await expect(status(page)).toContainText('Testing quality');
+    await page.locator('#wizard-quality-slider').fill('60');
+    await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'cancelled');
+    await expect(status(page)).toContainText('Optimization cancelled');
+    await expect(page.locator('#wizard-quality-slider')).toHaveValue('60');
+  });
+
+  test('an accepted compressed file is kept until the user loads the recommendation @compress', async ({ page }) => {
+    await openWizard(page, sample);
+    await expect(page.locator('#accept-compressed-btn')).toBeEnabled();
+    await page.click('#accept-compressed-btn');
+    await expect(page.locator('#accept-compressed-btn')).toHaveClass(/selected/);
+    await page.click('#optimize-btn');
+    await expect(page.locator('#optimizer-load-btn')).toBeVisible({ timeout: 60_000 });
+    await expect(status(page)).toContainText('already has an accepted compressed file');
+    await expect(page.locator('#wizard-quality-slider')).toHaveValue('82');
+    await expect(page.locator('#accept-compressed-btn')).toHaveClass(/selected/);
+    await page.click('#optimizer-load-btn');
+    // Loading new bytes returns the decision to pending.
+    await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
+    await expect(page.locator('#wizard-quality-slider')).not.toHaveValue('82');
+  });
+
+  test('invalid settings are explained and nothing runs @compress', async ({ page }) => {
+    await openWizard(page, sample);
+    await page.click('#optimizer-settings summary');
+    await page.fill('#opt-min-quality', '80');
+    await page.fill('#opt-max-quality', '50');
+    await page.locator('#opt-max-quality').dispatchEvent('change');
+    await expect(page.locator('#optimizer-errors')).toBeVisible();
+    await expect(page.locator('#optimizer-errors')).toContainText('Quality range');
+  });
+
+  test('a preset changes the policy summary and is saved for the next visit @compress', async ({ page }) => {
+    await openWizard(page, sample);
+    await page.click('#optimizer-settings summary');
+    await page.selectOption('#opt-preset', 'conservative');
+    await expect(page.locator('#optimizer-policy-summary')).toContainText('Conservative: SSIMULACRA 2 at least 90');
+    await expect(page.locator('#opt-min-score')).toHaveValue('90');
+    expect(JSON.parse(await page.evaluate(() => localStorage.getItem('optimizer-policy-v1'))).minScore).toBe(90);
+  });
+
+  test('no qualifying result keeps the current candidate @compress', async ({ page }) => {
+    await openWizard(page, scene);
+    const keyBefore = await container(page).getAttribute('data-analysis-key');
+    await page.click('#optimize-btn');
+    await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'no-qualifying-result', { timeout: 60_000 });
+    await expect(status(page)).toContainText('No qualifying result. Keep the original, or relax the settings.');
+    await expect(page.locator('#wizard-quality-slider')).toHaveValue('82');
+    await expect(container(page)).toHaveAttribute('data-analysis-key', keyBefore);
+  });
 });

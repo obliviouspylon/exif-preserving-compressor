@@ -1,0 +1,320 @@
+// ---------------------------------
+// PER-IMAGE OPTIMIZER PANEL (Phase 2, O04)
+// ---------------------------------
+// "Optimize this image" beside the quality slider, its settings, live
+// progress, the outcome and the table of tested candidates.
+//
+// Rules from spec 2.2:
+// - A recommendation never accepts anything. It loads the verified candidate
+//   into the viewer and moves the slider without a new encode.
+// - An image with an accepted compressed file keeps it until the user clicks
+//   "Load recommended candidate".
+// - Moving the slider cancels a running optimization of that image.
+// - With no qualifying result, the current candidate and decision stay.
+//
+// fileItem.optimizer = { run, status, progress, result, policy, superseded }
+
+import { state } from './state.js';
+import { formatBytes, escapeHtml } from './format.js';
+import {
+  DEFAULT_POLICY, PRESETS, MODES, validatePolicy,
+} from './optimizer/policy.js';
+import { estimateSeconds, formatEstimate } from './optimizer/search.js';
+import { optimizeImage } from './optimizer/controller.js';
+import { loadVerifiedCandidate, selectQuality } from './wizard.js';
+
+const STORAGE_KEY = 'optimizer-policy-v1';
+const $ = id => document.getElementById(id);
+
+const els = {
+  group: $('optimizer-group'),
+  button: $('optimize-btn'),
+  cancel: $('optimize-cancel-btn'),
+  estimate: $('optimizer-estimate'),
+  settings: $('optimizer-settings'),
+  summary: $('optimizer-policy-summary'),
+  preset: $('opt-preset'),
+  minScore: $('opt-min-score'),
+  minSavedPct: $('opt-min-saved-pct'),
+  minSavedKiB: $('opt-min-saved-kib'),
+  minQuality: $('opt-min-quality'),
+  maxQuality: $('opt-max-quality'),
+  mode: $('opt-mode'),
+  colourGuard: $('opt-colour-guard'),
+  thisImageOnly: $('opt-this-image-only'),
+  errors: $('optimizer-errors'),
+  status: $('optimizer-status'),
+  load: $('optimizer-load-btn'),
+  candidates: $('optimizer-candidates'),
+  table: $('optimizer-candidates-body'),
+};
+
+// ---- policy ----
+function loadSavedPolicy() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (saved && validatePolicy({ ...DEFAULT_POLICY, ...saved }, { allowAbove85: true }).length === 0) {
+      return { ...DEFAULT_POLICY, ...saved };
+    }
+  } catch { /* fall back to the default */ }
+  return { ...DEFAULT_POLICY };
+}
+
+state.optimizerPolicy = loadSavedPolicy();
+
+function currentFile() {
+  return state.files[state.currentIndex] || null;
+}
+
+function allowAbove85() {
+  return !!($('allow-above-85') && $('allow-above-85').checked);
+}
+
+// The policy for this image: its own override, else the saved one.
+export function policyFor(fileItem) {
+  return (fileItem && fileItem.optimizerPolicy) || state.optimizerPolicy;
+}
+
+function readForm() {
+  const num = el => (el.value.trim() === '' ? NaN : Number(el.value));
+  return {
+    ...DEFAULT_POLICY,
+    preset: els.preset.value,
+    minScore: num(els.minScore),
+    minSavedPct: num(els.minSavedPct),
+    minSavedBytes: Math.round(num(els.minSavedKiB) * 1024),
+    minQuality: num(els.minQuality),
+    maxQuality: num(els.maxQuality),
+    mode: els.mode.value,
+    maxMeanRgbError: num(els.colourGuard),
+  };
+}
+
+function writeForm(policy, ownPolicy) {
+  els.preset.value = PRESETS[policy.preset] ? policy.preset : 'custom';
+  els.minScore.value = policy.minScore;
+  els.minSavedPct.value = policy.minSavedPct;
+  els.minSavedKiB.value = policy.minSavedBytes / 1024;
+  els.minQuality.value = policy.minQuality;
+  els.maxQuality.value = policy.maxQuality;
+  els.mode.value = policy.mode;
+  els.colourGuard.value = policy.maxMeanRgbError;
+  els.thisImageOnly.checked = !!ownPolicy;
+}
+
+function describePolicy(policy) {
+  const label = PRESETS[policy.preset] ? PRESETS[policy.preset].label : 'Custom';
+  const bytes = policy.minSavedBytes > 0 ? `, at least ${formatBytes(policy.minSavedBytes)}` : '';
+  return `${label}: SSIMULACRA 2 at least ${policy.minScore}, saves at least ${policy.minSavedPct}%${bytes}, ` +
+    `quality ${policy.minQuality} to ${policy.maxQuality}, ${MODES[policy.mode].label} search`;
+}
+
+function showErrors(errors) {
+  els.errors.hidden = errors.length === 0;
+  els.errors.textContent = errors.join('. ');
+}
+
+function onFormChange(e) {
+  const fileItem = currentFile();
+  if (e && e.target === els.preset && els.preset.value !== 'custom') {
+    const p = PRESETS[els.preset.value];
+    els.minScore.value = p.minScore;
+    els.minSavedPct.value = p.minSavedPct;
+  } else if (e && (e.target === els.minScore || e.target === els.minSavedPct)) {
+    els.preset.value = 'custom';
+  }
+  const policy = readForm();
+  const errors = validatePolicy(policy, { allowAbove85: allowAbove85() });
+  showErrors(errors);
+  if (errors.length) return;
+  if (els.thisImageOnly.checked && fileItem) {
+    fileItem.optimizerPolicy = policy;
+  } else {
+    if (fileItem) fileItem.optimizerPolicy = null;
+    state.optimizerPolicy = policy;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(policy));
+    } catch { /* private mode: the policy lasts for this visit */ }
+  }
+  renderOptimizer(fileItem);
+}
+
+for (const el of [els.preset, els.minScore, els.minSavedPct, els.minSavedKiB, els.minQuality, els.maxQuality, els.mode, els.colourGuard, els.thisImageOnly]) {
+  el.addEventListener('change', onFormChange);
+}
+
+// ---- running ----
+function megapixels(fileItem) {
+  const d = fileItem.dimensions;
+  return d ? (d.width * d.height) / 1e6 : 0;
+}
+
+function startOptimization() {
+  const fileItem = currentFile();
+  if (!fileItem) return;
+  const policy = policyFor(fileItem);
+  const errors = validatePolicy(policy, { allowAbove85: allowAbove85() });
+  if (errors.length) {
+    showErrors(errors);
+    els.settings.open = true;
+    return;
+  }
+  if (policy.mode === 'thorough' && fileItem.type !== 'image/png') {
+    const est = formatEstimate(estimateSeconds(policy, megapixels(fileItem)));
+    const n = policy.maxQuality - policy.minQuality + 1;
+    if (!confirm(`Thorough mode encodes all ${n} qualities and fully checks many of them. ` +
+      `For this image that takes ${est} in this browser. Continue?`)) return;
+  }
+  const opt = { status: 'optimizing', progress: null, result: null, policy, superseded: false, startedAt: performance.now() };
+  fileItem.optimizer = opt;
+  opt.run = optimizeImage(fileItem, policy, {
+    startQuality: fileItem.quality,
+    allowAbove85: allowAbove85(),
+    onProgress: p => {
+      if (fileItem.optimizer !== opt) return;
+      opt.progress = p;
+      if (currentFile() === fileItem) renderStatus(fileItem);
+    },
+  });
+  renderOptimizer(fileItem);
+  opt.run.promise.then(result => {
+    if (fileItem.optimizer !== opt) return; // superseded by a newer run
+    opt.result = result;
+    opt.status = result.status;
+    if (result.status === 'recommended') {
+      if (fileItem.decision === 'accepted_compressed') {
+        opt.awaitingLoad = true; // never replace an accepted file silently
+      } else {
+        loadVerifiedCandidate(fileItem, result.best.quality, result.best.blob);
+      }
+    }
+    if (currentFile() === fileItem) renderOptimizer(fileItem);
+  });
+}
+
+// Cancels this image's running optimization. Called by the slider.
+export function cancelOptimizationFor(fileItem) {
+  const opt = fileItem && fileItem.optimizer;
+  if (!opt) return;
+  if (opt.status === 'optimizing') {
+    opt.run.cancel();
+  } else if (opt.status === 'recommended' && opt.result.best && fileItem.quality !== opt.result.best.quality) {
+    opt.superseded = true;
+  }
+  if (currentFile() === fileItem) renderOptimizer(fileItem);
+}
+
+els.button.addEventListener('click', startOptimization);
+els.cancel.addEventListener('click', () => {
+  const fileItem = currentFile();
+  if (fileItem && fileItem.optimizer && fileItem.optimizer.status === 'optimizing') fileItem.optimizer.run.cancel();
+});
+els.load.addEventListener('click', () => {
+  const fileItem = currentFile();
+  const opt = fileItem && fileItem.optimizer;
+  if (!opt || !opt.result || !opt.result.best) return;
+  opt.awaitingLoad = false;
+  loadVerifiedCandidate(fileItem, opt.result.best.quality, opt.result.best.blob);
+  renderOptimizer(fileItem);
+});
+els.table.addEventListener('click', e => {
+  const btn = e.target.closest('button[data-quality]');
+  const fileItem = currentFile();
+  if (!btn || !fileItem) return;
+  selectQuality(fileItem, Number(btn.dataset.quality));
+});
+
+// ---- rendering ----
+const STAGE = { encode: 'encoding', preview: 'preview score', full: 'full-resolution check' };
+
+function fmtScore(v) {
+  return typeof v === 'number' ? v.toFixed(2) : '–';
+}
+
+function renderStatus(fileItem) {
+  const opt = fileItem.optimizer;
+  els.load.hidden = true;
+  if (!opt) {
+    els.status.textContent = '';
+    els.status.dataset.status = 'none';
+    return;
+  }
+  els.status.dataset.status = opt.status;
+  if (opt.status === 'optimizing') {
+    const p = opt.progress;
+    const elapsed = ((performance.now() - opt.startedAt) / 1000).toFixed(1);
+    let text = p ? `Testing quality ${p.quality}: ${STAGE[p.stage]}. ${p.tested} tested, ${p.fullyChecked} fully checked, ${elapsed} s.` : 'Starting…';
+    if (p && p.best) text += ` Best verified so far: quality ${p.best.quality}, ${formatBytes(p.best.finalBytes)}.`;
+    els.status.textContent = text;
+    return;
+  }
+  const r = opt.result;
+  const counts = r.testedSettings.length
+    ? ` ${r.testedSettings.length} tested, ${r.fullyCheckedSettings.length} fully checked, ${(r.elapsedMs / 1000).toFixed(1)} s.`
+    : '';
+  let html;
+  if (r.status === 'recommended') {
+    const b = r.best;
+    html = `<strong>Recommended: quality ${b.quality}</strong>, ${formatBytes(b.finalBytes)}, saves ${b.savedPct.toFixed(1)}%, ` +
+      `SSIMULACRA 2 ${fmtScore(b.full.ssimulacra2)}. ${escapeHtml(r.reasons[0])}.${counts}`;
+    if (opt.awaitingLoad) {
+      html += ' This image already has an accepted compressed file; it stays until you load the recommendation.';
+      els.load.hidden = false;
+    } else if (opt.superseded) {
+      html += ' You changed the quality since.';
+    } else {
+      html += ' Not accepted yet.';
+    }
+  } else if (r.status === 'no-qualifying-result') {
+    html = `<strong>No qualifying result.</strong> Keep the original, or relax the settings. ${escapeHtml(r.reasons.slice(1).join('. '))}.${counts}`;
+  } else if (r.status === 'budget-exhausted') {
+    html = `<strong>${escapeHtml(r.reasons[0])}.</strong> Try Thorough mode or a larger budget.${counts}`;
+  } else if (r.status === 'unsupported') {
+    html = `<strong>Skipped:</strong> ${escapeHtml(r.reasons[0])}.`;
+  } else if (r.status === 'cancelled') {
+    html = 'Optimization cancelled. The current candidate is unchanged.';
+  } else {
+    html = `<strong>Optimization failed:</strong> ${escapeHtml(r.reasons.join('. '))}`;
+  }
+  els.status.innerHTML = html;
+}
+
+function renderTable(fileItem) {
+  const r = fileItem.optimizer && fileItem.optimizer.result;
+  const rows = r ? r.trials : [];
+  els.candidates.hidden = rows.length === 0;
+  const recommended = r && r.best ? r.best.quality : null;
+  els.table.innerHTML = rows.map(t => {
+    const reason = t.reasons.length ? escapeHtml(t.reasons[0]) : '';
+    const mark = t.quality === recommended ? ' (recommended)' : '';
+    return `<tr data-status="${t.status}"${t.quality === recommended ? ' class="recommended"' : ''}>
+      <td>${t.quality}${mark}</td>
+      <td>${formatBytes(t.finalBytes)}</td>
+      <td>${t.savedPct.toFixed(1)}%</td>
+      <td>${fmtScore(t.preview)}</td>
+      <td>${fmtScore(t.full)}</td>
+      <td>${typeof t.meanRgbError === 'number' ? t.meanRgbError.toFixed(2) : '–'}</td>
+      <td>${t.status}${reason ? `: ${reason}` : ''}</td>
+      <td><button type="button" class="opt-view-btn" data-quality="${t.quality}" aria-label="View quality ${t.quality}">View</button></td>
+    </tr>`;
+  }).join('');
+}
+
+// Called by the wizard for the image on screen.
+export function renderOptimizer(fileItem) {
+  if (!fileItem) return;
+  const policy = policyFor(fileItem);
+  if (document.activeElement && !els.settings.contains(document.activeElement)) {
+    writeForm(policy, fileItem.optimizerPolicy);
+  }
+  els.summary.textContent = describePolicy(policy);
+  const running = fileItem.optimizer && fileItem.optimizer.status === 'optimizing';
+  els.button.disabled = running;
+  els.cancel.hidden = !running;
+  els.estimate.textContent = fileItem.type === 'image/png'
+    ? 'Lossless PNG: one check'
+    : `${MODES[policy.mode].label}: ${formatEstimate(estimateSeconds(policy, megapixels(fileItem)))}`;
+  els.group.dataset.status = fileItem.optimizer ? fileItem.optimizer.status : 'none';
+  renderStatus(fileItem);
+  renderTable(fileItem);
+}

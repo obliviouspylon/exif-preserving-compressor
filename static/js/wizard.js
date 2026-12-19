@@ -22,6 +22,7 @@ import { ssimulacra2Display, ssimulacra2Band } from './ssimulacra2.js';
 import { render as renderDifference } from './difference-view.js';
 import { renderStatsPanel } from './stats-panel.js';
 import { ensureDigest, decisionEvidence } from './report.js';
+import { renderOptimizer, cancelOptimizationFor } from './optimizer-ui.js';
 
 // Compress single file in worker (with promise caching to prevent duplicate tasks)
 export function getOrCompressItem(fileItem) {
@@ -170,6 +171,8 @@ export async function renderWizardItem() {
     qualityValBadge.textContent = fileItem.quality;
     updateSliderColorAndTrack();
   }
+
+  renderOptimizer(fileItem);
 
   // Render Left Panel (Original)
   // A different file starts fitted; the same file keeps its zoom and pan.
@@ -448,6 +451,49 @@ async function triggerCompression(fileItem) {
   }
 }
 
+function syncSlider(fileItem) {
+  qualitySlider.value = fileItem.quality;
+  qualityValBadge.textContent = fileItem.quality;
+  updateSliderColorAndTrack();
+}
+
+// Phase 2 O04: shows a candidate the optimizer verified, without a new
+// encode, so the viewer, score and approval refer to the exact bytes the
+// optimizer checked. Called only on a user action: the user started the
+// optimization, or clicked to load its result.
+export function loadVerifiedCandidate(fileItem, quality, blob) {
+  clearTimeout(compressionTimeout);
+  if (fileItem.activeWorkerTaskId !== undefined && fileItem.activeWorkerTaskId !== null) {
+    cancelWorkerTask(fileItem.activeWorkerTaskId);
+    fileItem.activeWorkerTaskId = null;
+  }
+  fileItem.compressionPromise = null;
+  fileItem.quality = quality;
+  invalidateCandidateApproval(fileItem);
+  markStale(fileItem);
+  blob.qualityTag = quality;
+  fileItem.compressedBlob = blob;
+  fileItem.compressedSize = blob.size;
+  fileItem.generation++;
+  blob.generation = fileItem.generation;
+  if (state.files[state.currentIndex] !== fileItem) return;
+  syncSlider(fileItem);
+  showCandidate(fileItem, blob);
+  renderFilmstrip();
+}
+
+// Phase 2 O04: "View" on a tested candidate. Same as moving the slider.
+export function selectQuality(fileItem, quality) {
+  if (fileItem.quality === quality && fileItem.compressedBlob && fileItem.compressedBlob.qualityTag === quality) return;
+  fileItem.quality = quality;
+  invalidateCandidateApproval(fileItem);
+  markStale(fileItem);
+  cancelOptimizationFor(fileItem);
+  if (state.files[state.currentIndex] !== fileItem) return;
+  syncSlider(fileItem);
+  triggerCompression(fileItem);
+}
+
 // Quality slider trigger re-compression live (debounced)
 qualitySlider.addEventListener('input', () => {
   const val = parseInt(qualitySlider.value);
@@ -461,6 +507,7 @@ qualitySlider.addEventListener('input', () => {
   fileItem.quality = val;
   invalidateCandidateApproval(fileItem);
   markStale(fileItem);
+  cancelOptimizationFor(fileItem); // a manual change supersedes the optimizer
 
   clearTimeout(compressionTimeout);
   compressionTimeout = setTimeout(() => {

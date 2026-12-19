@@ -47,7 +47,22 @@ export function optimizeImage(fileItem, policy, { startQuality = fileItem.qualit
       return empty('cancelled', [OUTCOME_LABELS.cancelled]);
     }
     try {
-      const result = await runSearch(runner, policy, { startQuality, onProgress });
+      // PNG output is lossless and ignores the quality: one trial, fully
+      // checked, decides it.
+      const searchPolicy = fileItem.type === 'image/png'
+        ? { ...policy, minQuality: policy.maxQuality, mode: 'thorough' }
+        : policy;
+      const result = await runSearch(runner, searchPolicy, { startQuality, onProgress });
+      if (result.best && !result.best.blob) {
+        // The cache let go of the winner's file: encode it again and accept
+        // it only if the bytes are the same.
+        const again = await runner.encode(result.best.quality);
+        if (again.candidateIdentity !== result.best.candidateIdentity) {
+          return { ...base, encoder: runner.encoder, ...result, status: 'error', best: null,
+            reasons: ['The encoder gave different bytes for the recommended quality; nothing is recommended'] };
+        }
+        result.best = { ...result.best, blob: again.blob, evicted: false };
+      }
       return { ...base, encoder: runner.encoder, ...result };
     } finally {
       runner.dispose();
