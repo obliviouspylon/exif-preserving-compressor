@@ -615,6 +615,14 @@
   padding-bottom: 6px;
 }
 
+.measure-table th {
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: inherit;
+  color: var(--text-main);
+}
+
 .measure-table th,
 .measure-table td {
   text-align: left;

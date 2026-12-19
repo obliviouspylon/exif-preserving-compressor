@@ -296,8 +296,8 @@ test.describe('download into the compressor', () => {
     const box = page.locator('#gallery-import');
     await expect(box).toContainText('0 originals verified and added to the compressor. 2 failed');
     await expect(page.locator('#gallery-import-failures li')).toHaveCount(2);
-    await expect(box).toContainText('p3_scene.jpg: The checksum differs');
-    await expect(box).toContainText('orient_6.jpg: The download was incomplete');
+    await expect(box).toContainText('p3_scene.jpg: The SHA-1 of the downloaded bytes differs');
+    await expect(box).toContainText(/orient_6\.jpg: The (connection dropped|download stopped early)/);
     await expect(page.locator('#gallery-import-continue-btn')).toBeHidden();
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(box).toBeHidden();

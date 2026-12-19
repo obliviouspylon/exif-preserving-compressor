@@ -401,7 +401,7 @@ openBtn.addEventListener('click', async () => {
     importFirstId = added[0] ?? null;
     for (const f of result.failed) {
       const li = document.createElement('li');
-      li.textContent = `${f.name}: ${f.label}. ${f.message}`;
+      li.textContent = `${f.name}: ${f.message}`;
       importFailures.append(li);
     }
     const already = result.entries.length - added.length;
