@@ -162,11 +162,27 @@ test('quality change: old score marked stale, new candidate scored, approval res
   // makeDecision advances after 100 ms; with one image it stays here.
   await page.waitForTimeout(200);
 
+  // The stale state can last only until the new candidate is encoded, which
+  // under load may be before a separate check runs. So the page records the
+  // score text and button state when it first marks the score stale.
+  await page.evaluate(() => {
+    const el = document.getElementById('comparison-container');
+    window.__stale = null;
+    new MutationObserver((_, observer) => {
+      if (el.dataset.analysisStale !== 'true') return;
+      const btn = document.getElementById('accept-compressed-btn');
+      window.__stale = { score: document.getElementById('analysis-score').textContent, selected: btn.classList.contains('selected'), disabled: btn.disabled };
+      observer.disconnect();
+    }).observe(el, { attributes: true });
+  });
   await page.locator('#wizard-quality-slider').fill('40');
-  await expect(container(page)).toHaveAttribute('data-analysis-stale', 'true');
-  await expect(page.locator('#analysis-score')).toHaveText(/updating/);
+  await expect.poll(() => page.evaluate(() => window.__stale), { timeout: 20_000 }).not.toBeNull();
+  const stale = await page.evaluate(() => window.__stale);
+  expect(stale.score).toMatch(/updating/);
+  expect(stale.selected).toBe(false);
+  expect(stale.disabled).toBe(true);
+  // The approval stays reset after the new score arrives.
   await expect(acceptCompressed(page)).not.toHaveClass(/selected/);
-  await expect(acceptCompressed(page)).toBeDisabled();
 
   await expect.poll(() => page.evaluate(() => {
     const d = document.getElementById('comparison-container').dataset;
