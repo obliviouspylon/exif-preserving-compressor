@@ -13,6 +13,7 @@ import { switchView } from './views.js';
 import { getOrCompressItem } from './wizard.js';
 import { renderQueue } from './upload.js';
 import { reportRows, reportSummary, toCsv, zipNames } from './report.js';
+import { outputType, formatLabel, outputName } from './output-format.js';
 
 const statsScored = document.getElementById('stats-scored');
 const statsMeanScore = document.getElementById('stats-mean-score');
@@ -55,10 +56,19 @@ export function renderSummary() {
     const savings = sizeOrig - sizeRes;
     const savingsPct = ((savings / sizeOrig) * 100).toFixed(1);
 
+    // PL02: an accepted conversion shows its new name and format.
+    const converted = fileItem.decision === 'accepted_compressed' && fileItem.convert;
+    const badge = fileItem.decision === 'accepted_original'
+      ? 'Original'
+      : converted ? `Converted to ${formatLabel(outputType(fileItem))}` : 'Compressed';
+    const newName = converted
+      ? `<div class="tbl-converted">Saved as ${escapeHtml(outputName(fileItem))}</div>`
+      : '';
+
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>
-        <div class="tbl-name" title="${escapeHtml(fileItem.name)}">${escapeHtml(fileItem.name)}</div>
+        <div class="tbl-name" title="${escapeHtml(fileItem.name)}">${escapeHtml(fileItem.name)}</div>${newName}
       </td>
       <td>${formatBytes(sizeOrig)}</td>
       <td>${formatBytes(sizeRes)}</td>
@@ -68,7 +78,7 @@ export function renderSummary() {
       <td>${similarityCell(rows[idx])}</td>
       <td>
         <span class="tbl-badge ${fileItem.decision === 'accepted_original' ? 'original' : 'compressed'}">
-          ${fileItem.decision === 'accepted_original' ? 'Original' : 'Compressed'}
+          ${badge}
         </span>
       </td>
       <td style="text-align: right">
@@ -126,7 +136,7 @@ downloadZipBtn.addEventListener('click', async () => {
 
   try {
     // Ensure any active or missing compression is fully resolved
-    const names = zipNames(state.files.map(f => f.name));
+    const names = zipNames(state.files.map(outputName));
     const filesPayload = await Promise.all(state.files.map(async (fileItem, i) => {
       let blob;
       if (fileItem.decision === 'accepted_compressed') {

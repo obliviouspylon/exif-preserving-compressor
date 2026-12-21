@@ -1,0 +1,200 @@
+// ---------------------------------
+// PNG CONVERSION: PICKER, CONFIRMATION AND BATCH (PL02b)
+// ---------------------------------
+// Same-format output stays the default. A PNG is converted only after the
+// user picks "Convert to JPEG" or "Convert to WebP" for it, or converts the
+// pending PNGs from the batch panel, and confirms a list of what the new
+// format keeps and loses. A transparent PNG converts to JPEG only onto a
+// background colour the user picks.
+//
+// Changing the format discards the current candidate, any approval of it and
+// the optimizer's result, because they describe other bytes.
+
+import { state } from './state.js';
+import { escapeHtml } from './format.js';
+import { runWorkerTask } from './worker-client.js';
+import { outputType, formatLabel } from './output-format.js';
+import { convertedName } from './png/convert.js';
+import { resetCandidate, renderWizardItem } from './wizard.js';
+import { cancelOptimizationFor } from './optimizer-ui.js';
+import { renderFilmstrip, onFilmstripRender } from './filmstrip.js';
+
+const $ = id => document.getElementById(id);
+const els = {
+  group: $('format-group'),
+  select: $('output-format'),
+  note: $('format-note'),
+  webpOption: document.querySelector('#output-format option[value="image/webp"]'),
+  batch: $('batch-convert-btn'),
+  dialog: $('convert-dialog'),
+  title: $('convert-dialog-title'),
+  target: $('convert-target'),
+  targetWebp: document.querySelector('#convert-target option[value="image/webp"]'),
+  intro: $('convert-intro'),
+  backgroundRow: $('convert-background-row'),
+  background: $('convert-background'),
+  list: $('convert-list'),
+  cancel: $('convert-cancel-btn'),
+  confirm: $('convert-confirm-btn'),
+};
+
+// Safari cannot encode WebP through a canvas, so the option is hidden there.
+export const webpEncodable = (() => {
+  try {
+    const c = document.createElement('canvas');
+    c.width = c.height = 1;
+    return c.toDataURL('image/webp').startsWith('data:image/webp');
+  } catch {
+    return false;
+  }
+})();
+els.webpOption.hidden = !webpEncodable;
+els.webpOption.disabled = !webpEncodable;
+els.targetWebp.hidden = !webpEncodable;
+els.targetWebp.disabled = !webpEncodable;
+
+function currentFile() {
+  return state.files[state.currentIndex] || null;
+}
+
+// ---- the format of one image ----
+
+export function setConversion(fileItem, convert) {
+  const before = JSON.stringify(fileItem.convert || null);
+  if (before === JSON.stringify(convert || null)) return;
+  cancelOptimizationFor(fileItem);
+  fileItem.optimizer = null;
+  fileItem.convert = convert || null;
+  resetCandidate(fileItem);
+}
+
+// Called by the wizard for the image on screen.
+export function renderFormatGroup(fileItem) {
+  const png = !!fileItem && fileItem.type === 'image/png';
+  els.group.hidden = !png;
+  if (!png) return;
+  els.select.value = outputType(fileItem);
+  const c = fileItem.convert;
+  if (!c) {
+    els.note.textContent = '';
+    return;
+  }
+  const bg = c.background ? ` Transparent pixels are flattened onto ${c.background}.` : '';
+  els.note.textContent = `Saved as ${convertedName(fileItem.name, c.target)} if you accept the converted file.${bg}`;
+}
+
+els.select.addEventListener('change', () => {
+  const fileItem = currentFile();
+  if (!fileItem) return;
+  const target = els.select.value;
+  if (target === 'image/png') {
+    setConversion(fileItem, null);
+    renderWizardItem();
+    return;
+  }
+  openDialog([fileItem], target);
+});
+
+// ---- the confirmation dialog ----
+
+let dialogState = null; // { files, loading }
+
+function plansFor(fileItem) {
+  if (!fileItem.conversionPlans) {
+    fileItem.conversionPlans = runWorkerTask('conversion_plan', { file: fileItem.fileObj });
+    fileItem.conversionPlans.catch(() => { fileItem.conversionPlans = null; });
+  }
+  return fileItem.conversionPlans;
+}
+
+async function openDialog(files, target) {
+  const run = { files, plans: new Map(), loading: true };
+  dialogState = run;
+  els.target.value = target;
+  els.title.textContent = files.length === 1 ? 'Convert PNG' : `Convert ${files.length} pending PNGs`;
+  renderDialog();
+  if (!els.dialog.open) els.dialog.showModal();
+  await Promise.all(files.map(async f => {
+    try {
+      run.plans.set(f, await plansFor(f));
+    } catch (err) {
+      run.plans.set(f, { error: err.message });
+    }
+  }));
+  if (dialogState !== run) return;
+  run.loading = false;
+  renderDialog();
+}
+
+function planOf(f) {
+  const p = dialogState.plans.get(f);
+  if (!p) return null;
+  if (p.error) return { refused: `The PNG could not be read: ${p.error}`, keeps: [], loses: [], needsBackground: false };
+  return p[els.target.value];
+}
+
+function renderDialog() {
+  const { files, loading } = dialogState;
+  const target = els.target.value;
+  const label = formatLabel(target);
+  els.intro.textContent = loading
+    ? `Reading ${files.length === 1 ? 'the PNG' : `${files.length} PNGs`}…`
+    : `The ${label} goes through the same quality search and score checks as any JPEG. ` +
+      'The PNG stays the original: you still choose which file to keep.';
+  const plans = files.map(planOf);
+  els.backgroundRow.hidden = !plans.some(p => p && p.needsBackground);
+  els.confirm.disabled = loading || !plans.some(p => p && !p.refused);
+  els.list.innerHTML = files.map((f, i) => {
+    const p = plans[i];
+    const name = `<div class="convert-file">${escapeHtml(f.name)} to ${escapeHtml(convertedName(f.name, target))}</div>`;
+    if (!p) return `<li>${name}</li>`;
+    if (p.refused) return `<li data-refused="true">${name}<p class="convert-refused">Not converted: ${escapeHtml(p.refused)}.</p></li>`;
+    const keeps = p.keeps.length ? `Keeps: ${p.keeps.map(escapeHtml).join(', ')}.` : 'No metadata to keep.';
+    const loses = p.loses.length
+      ? `<p>Loses:</p><ul>${p.loses.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
+      : '<p>Loses nothing.</p>';
+    return `<li>${name}<p>${keeps}</p>${loses}</li>`;
+  }).join('');
+}
+
+els.target.addEventListener('change', () => { if (dialogState) renderDialog(); });
+
+els.cancel.addEventListener('click', () => els.dialog.close());
+
+// Closing by Cancel or Escape leaves every format as it was.
+els.dialog.addEventListener('close', () => {
+  dialogState = null;
+  renderFormatGroup(currentFile());
+});
+
+els.confirm.addEventListener('click', () => {
+  if (!dialogState || dialogState.loading) return;
+  const target = els.target.value;
+  const shown = currentFile();
+  let shownChanged = false;
+  for (const f of dialogState.files) {
+    const p = planOf(f);
+    if (!p || p.refused) continue;
+    setConversion(f, { target, background: p.needsBackground ? els.background.value : null });
+    if (f === shown) shownChanged = true;
+  }
+  els.dialog.close();
+  renderFilmstrip();
+  if (shownChanged) renderWizardItem();
+});
+
+// ---- batch ----
+
+function pendingPngs() {
+  return state.files.filter(f => f.type === 'image/png' && f.decision === 'pending' &&
+    !(f.optimizer && f.optimizer.status === 'optimizing') && !f.batchQueued);
+}
+
+els.batch.addEventListener('click', () => {
+  const files = pendingPngs();
+  if (files.length) openDialog(files, 'image/jpeg');
+});
+
+onFilmstripRender(() => {
+  els.batch.hidden = pendingPngs().length === 0;
+});

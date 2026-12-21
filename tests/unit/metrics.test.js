@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readPng } from '../helpers/png.js';
-import { pixelStats, downsampleArea, checkAlignment } from '../../static/js/metrics.js';
+import { pixelStats, downsampleArea, checkAlignment, flattenOnto } from '../../static/js/metrics.js';
 
 const root = new URL('../../', import.meta.url);
 const ref = JSON.parse(readFileSync(new URL('tests/reference/ssim_reference.json', root), 'utf8'));
@@ -77,4 +77,9 @@ test('preview downsample is deterministic and keeps flat colour exact', () => {
   // Transparent pixels do not bleed hidden RGB into the average.
   const t = new Uint8ClampedArray([255, 0, 0, 0, 0, 0, 255, 255]);
   assert.deepEqual([...downsampleArea(t, 2, 1, 1).data], [0, 0, 255, 128]);
+});
+
+test('flattenOnto composites straight alpha onto a colour and makes every pixel opaque (PL02)', () => {
+  const px = Uint8ClampedArray.of(200, 100, 0, 255, 200, 100, 0, 0, 200, 100, 0, 51);
+  assert.deepEqual([...flattenOnto(px, [255, 255, 255])], [200, 100, 0, 255, 255, 255, 255, 255, 244, 224, 204, 255]);
 });

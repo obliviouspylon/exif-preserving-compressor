@@ -25,7 +25,7 @@
 //   { type: 'ready', canDecode }
 //   { type: 'result', id, status, ... }
 //     status: 'ready' | 'unsupported' | 'too-large' | 'not-comparable' | 'error'
-import { checkAlignment, pixelStats, downsampleArea, hasTransparency } from './metrics.js';
+import { checkAlignment, pixelStats, downsampleArea, hasTransparency, flattenOnto } from './metrics.js';
 import { ssimLuma, SSIM_ALGORITHM } from './ssim.js';
 import { ssimulacra2, SSIMULACRA2_ALGORITHM } from './ssimulacra2.js';
 import { differenceMap } from './difference.js';
@@ -119,7 +119,9 @@ async function decode(blob) {
   }
 }
 
-async function cached(cache, key, blob, label) {
+// flatten: [r, g, b] for an original whose candidate was flattened onto
+// that colour (PL02). The cache key must name the colour.
+async function cached(cache, key, blob, label, flatten = null) {
   let v = cache.get(key);
   if (!v) {
     try {
@@ -127,6 +129,7 @@ async function cached(cache, key, blob, label) {
     } catch (err) {
       throw new Error(`${label}: ${err.message || err}`);
     }
+    if (flatten) v = { ...v, data: flattenOnto(v.data, flatten) };
     cache.set(key, v);
   }
   return v;
@@ -144,7 +147,7 @@ async function analyze(msg) {
   }
 
   const t0 = performance.now();
-  const a = await cached(originals, msg.originalKey, msg.original, 'Original');
+  const a = await cached(originals, msg.originalKey, msg.original, 'Original', msg.flatten || null);
   const b = await cached(candidates, msg.candidateKey, msg.candidate, 'Candidate');
   const timings = { decode: performance.now() - t0 };
 

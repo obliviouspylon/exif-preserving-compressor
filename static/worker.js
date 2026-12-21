@@ -5,8 +5,10 @@
 
 const cancelledTaskIds = new Set();
 
-// Only these formats are processed. Output always keeps the input format.
+// Only these formats are processed. Output keeps the input format, except a
+// PNG the user chose to convert to JPEG or WebP (PL02).
 const SUPPORTED_TYPES = ['image/jpeg', 'image/png'];
+const CONVERT_TARGETS = ['image/jpeg', 'image/webp'];
 
 // Identify the real format from the file signature, not the name or MIME type.
 function sniffImageType(arrayBuffer) {
@@ -41,6 +43,8 @@ self.onmessage = async function (e) {
       result = await extractMetadata(payload, id);
     } else if (action === 'compress') {
       result = await compressImage(payload, id);
+    } else if (action === 'conversion_plan') {
+      result = await conversionPlan(payload);
     } else if (action === 'generate_zip') {
       result = await generateZip(payload, id);
     } else {
@@ -196,10 +200,78 @@ async function compressPng(file, pngLevel, id) {
   return new Blob([out], { type: 'image/png' });
 }
 
-async function compressImage({ file, quality, originalSegments, type, pngLevel }, id) {
+// PL02: the metadata mapping for a PNG converted to JPEG or WebP.
+let convertToolsPromise = null;
+function loadConvertTools() {
+  if (!convertToolsPromise) {
+    convertToolsPromise = import('./js/png/convert.js');
+    convertToolsPromise.catch(() => { convertToolsPromise = null; });
+  }
+  return convertToolsPromise;
+}
+
+// What converting this PNG keeps and loses, for both targets.
+async function conversionPlan({ file }) {
+  const tools = await loadConvertTools();
+  const meta = await tools.readPngMetadata(new Uint8Array(await file.arrayBuffer()));
+  return {
+    'image/jpeg': tools.planConversion(meta, 'image/jpeg'),
+    'image/webp': tools.planConversion(meta, 'image/webp'),
+  };
+}
+
+// PL02: a PNG drawn on a canvas, flattened onto the background colour when
+// one is given, encoded as JPEG or WebP, then the PNG's metadata mapped in
+// and read back.
+async function compressConverted(file, quality, type, convert, id) {
+  const throwIfCancelled = () => {
+    if (cancelledTaskIds.has(id)) {
+      cancelledTaskIds.delete(id);
+      throw new Error("Task cancelled");
+    }
+  };
+  const tools = await loadConvertTools();
+  const original = new Uint8Array(await file.arrayBuffer());
+  const meta = await tools.readPngMetadata(original);
+  const plan = tools.planConversion(meta, type);
+  if (plan.refused) throw new Error(plan.refused);
+  const background = convert && convert.background;
+  if (plan.needsBackground && !background) {
+    throw new Error('This PNG has transparent pixels. Pick a background colour to convert it to JPEG');
+  }
+  throwIfCancelled();
+  const imgBitmap = await decodeRaw(file);
+  let encoded;
+  try {
+    throwIfCancelled();
+    const canvas = new OffscreenCanvas(imgBitmap.width, imgBitmap.height);
+    const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
+    if (background) {
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(imgBitmap, 0, 0);
+    const blob = await canvas.convertToBlob({ type, quality: quality / 100 });
+    if (blob.type !== type) throw new Error(`This browser cannot encode ${type === 'image/webp' ? 'WebP' : 'JPEG'}`);
+    encoded = new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    imgBitmap.close();
+  }
+  throwIfCancelled();
+  const out = type === 'image/jpeg' ? tools.buildJpeg(encoded, meta) : tools.buildWebp(encoded, meta);
+  const fail = tools.convertedFailure(meta, out, type);
+  if (fail) throw new Error(fail);
+  return new Blob([out], { type });
+}
+
+async function compressImage({ file, quality, originalSegments, type, sourceType, convert, pngLevel }, id) {
   if (cancelledTaskIds.has(id)) {
     cancelledTaskIds.delete(id);
     throw new Error("Task cancelled");
+  }
+
+  if (sourceType === 'image/png' && CONVERT_TARGETS.includes(type)) {
+    return compressConverted(file, quality, type, convert, id);
   }
 
   if (!SUPPORTED_TYPES.includes(type)) {

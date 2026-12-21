@@ -32,6 +32,21 @@ export function hasTransparency(data) {
   return false;
 }
 
+// PL02: a PNG converted to JPEG is flattened onto a background colour, so
+// the reference for scoring is the original flattened onto the same colour.
+// Returns a new opaque RGBA array.
+export function flattenOnto(data, [r, g, b]) {
+  const out = new Uint8ClampedArray(data.length);
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    out[i] = (data[i] * a + r * (255 - a)) / 255;
+    out[i + 1] = (data[i + 1] * a + g * (255 - a)) / 255;
+    out[i + 2] = (data[i + 2] * a + b * (255 - a)) / 255;
+    out[i + 3] = 255;
+  }
+  return out;
+}
+
 // Full pixel statistics over two aligned RGBA arrays.
 export function pixelStats(a, b, width, height) {
   const n = width * height;

@@ -29,6 +29,7 @@
 // stale:  the quality changed and a new candidate is being encoded. The
 //         values describe the previous candidate.
 import { canvasAreaLimit, isTooLarge, TOO_LARGE_MESSAGE } from './canvas-limit.js';
+import { backgroundRgb } from './output-format.js';
 
 export const PREVIEW_EDGE = 1600;
 export const SETTLE_MS = 400;
@@ -140,10 +141,12 @@ function post(job) {
   running = { id, job };
   const { fileItem } = job;
   const d = fileItem.dimensions;
+  const flatten = backgroundRgb(fileItem);
   worker.postMessage({
     type: 'analyze',
     id,
-    originalKey: String(fileItem.id),
+    originalKey: flatten ? `${fileItem.id}|flatten:${flatten.join(',')}` : String(fileItem.id),
+    flatten,
     candidateKey: job.key,
     original: fileItem.fileObj,
     candidate: job.blob,

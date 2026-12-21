@@ -23,7 +23,11 @@ import { render as renderDifference } from './difference-view.js';
 import { renderStatsPanel } from './stats-panel.js';
 import { ensureDigest, decisionEvidence } from './report.js';
 import { renderOptimizer, cancelOptimizationFor } from './optimizer-ui.js';
+import { outputType, formatLabel } from './output-format.js';
+import { renderFormatGroup } from './convert-ui.js';
 import './batch-ui.js';
+
+const qualityLabel = document.getElementById('quality-label');
 
 // Compress single file in worker (with promise caching to prevent duplicate tasks)
 export function getOrCompressItem(fileItem) {
@@ -54,7 +58,9 @@ export function getOrCompressItem(fileItem) {
         file: fileItem.fileObj,
         quality: fileItem.quality,
         originalSegments: fileItem.originalSegments,
-        type: fileItem.type
+        type: outputType(fileItem),
+        sourceType: fileItem.type,
+        convert: fileItem.convert || null
       }, (id) => {
         currentTaskId = id;
         fileItem.activeWorkerTaskId = id;
@@ -146,14 +152,16 @@ export async function renderWizardItem() {
   sizeOriginal.textContent = formatBytes(fileItem.size);
   sizeCompressed.innerHTML = `<span class="spinner"></span> Sizing...`;
 
-  // Setup inputs depending on type
-  const isPng = fileItem.type === 'image/png';
-  if (isPng) {
+  // Setup inputs depending on the output type: a lossless PNG has no quality.
+  renderFormatGroup(fileItem);
+  const lossless = outputType(fileItem) === 'image/png';
+  if (lossless) {
     qualityGroup.style.display = 'none';
     pngInfoGroup.style.display = 'flex';
   } else {
     qualityGroup.style.display = 'block';
     pngInfoGroup.style.display = 'none';
+    qualityLabel.textContent = `${formatLabel(outputType(fileItem))} Quality Setting`;
 
     // Configure limits based on loaded quality and checkbox state
     if (fileItem.quality > 85) {
@@ -267,10 +275,13 @@ function updateSizeWarning(fileItem, compressedSize) {
   const sizeWarningExplanation = document.getElementById('size-warning-explanation');
   if (!sizeWarningGroup || !sizeWarningExplanation) return;
 
-  if (compressedSize > fileItem.size || (fileItem.type === 'image/png' && compressedSize >= fileItem.size)) {
+  const out = outputType(fileItem);
+  if (compressedSize > fileItem.size || (out === 'image/png' && compressedSize >= fileItem.size)) {
     let explanation = "";
-    if (fileItem.type === 'image/png') {
+    if (out === 'image/png') {
       explanation = "oxipng found no smaller lossless encoding for this PNG. The original is already compressed well, so keep it.";
+    } else if (out !== fileItem.type) {
+      explanation = `Converting this PNG to ${formatLabel(out)} at the selected quality gives a larger file than the PNG. Lower the quality, or keep the PNG.`;
     } else {
       explanation = "Re-compressing this JPEG at the selected quality setting yields a larger file than the original. This occurs if the original image was already highly compressed, or if the quality slider is set too high. Try lowering the quality setting.";
     }
@@ -413,6 +424,25 @@ function invalidateCandidateApproval(fileItem) {
   renderFilmstrip();
 }
 
+// PL02: the output format changed. The current candidate, its score and any
+// approval of it describe other bytes, so they are dropped. Accepting the
+// original stays valid.
+export function resetCandidate(fileItem) {
+  if (fileItem.activeWorkerTaskId !== undefined && fileItem.activeWorkerTaskId !== null) {
+    cancelWorkerTask(fileItem.activeWorkerTaskId);
+    fileItem.activeWorkerTaskId = null;
+  }
+  fileItem.compressionPromise = null;
+  fileItem.compressedBlob = null;
+  fileItem.compressedSize = 0;
+  if (fileItem.compressedUrl) {
+    URL.revokeObjectURL(fileItem.compressedUrl);
+    fileItem.compressedUrl = null;
+  }
+  invalidateCandidateApproval(fileItem);
+  markStale(fileItem);
+}
+
 // Helper to trigger compression and update only compressed side view/stats
 // Encodes for the image on screen. A batch optimization (O05) waits while
 // any are running, so the slider stays responsive.
@@ -497,7 +527,7 @@ qualitySlider.addEventListener('input', () => {
 
   if (state.files.length === 0) return;
   const fileItem = state.files[state.currentIndex];
-  if (fileItem.type === 'image/png') return; // PNG slider doesn't apply
+  if (outputType(fileItem) === 'image/png') return; // a lossless PNG has no quality
 
   fileItem.quality = val;
   invalidateCandidateApproval(fileItem);

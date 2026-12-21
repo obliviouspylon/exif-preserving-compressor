@@ -8,6 +8,7 @@
 // for that decision is frozen on the file: which candidate, its bytes and
 // the score it had. The batch report is built from that evidence.
 import { ssimulacra2Display } from './ssimulacra2.js';
+import { outputName } from './output-format.js';
 
 export async function sha256Hex(blob) {
   if (!globalThis.crypto || !crypto.subtle) return null; // insecure context
@@ -98,6 +99,8 @@ export const REPORT_COLUMNS = [
 
 // The names the ZIP uses: a repeated name gets _1, _2 and so on before the
 // extension, in queue order. The worker receives these names unchanged.
+// Callers pass outputName(file), so an accepted conversion has its new
+// extension.
 export function zipNames(names) {
   const seen = new Set();
   return names.map(original => {
@@ -112,7 +115,7 @@ export function zipNames(names) {
 
 // One row per file, with the ZIP entry name for each.
 export function reportRows(files) {
-  const names = zipNames(files.map(f => f.name));
+  const names = zipNames(files.map(outputName));
   return files.map((f, i) => reportRow(f, names[i]));
 }
 

@@ -846,6 +846,135 @@
       margin-top: 6px;
     }
 
+    /* PL02: PNG conversion */
+    .tbl-converted {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .format-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .format-group[hidden] {
+      display: none;
+    }
+
+    .format-group select,
+    .convert-form select {
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-main);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font: inherit;
+      font-size: 0.85rem;
+      max-width: 260px;
+    }
+
+    .format-group select option,
+    .convert-form select option {
+      color: #111;
+    }
+
+    .format-note {
+      margin: 0;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .convert-dialog {
+      /* The page resets margins; a modal dialog centres with auto margins. */
+      margin: auto;
+      max-width: min(560px, 92vw);
+      max-height: 85vh;
+      background: #14141c;
+      color: var(--text-main);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+
+    .convert-dialog::backdrop {
+      background: rgba(0, 0, 0, 0.6);
+    }
+
+    .convert-form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 0.85rem;
+    }
+
+    .convert-form h2 {
+      margin: 0;
+      font-size: 1.1rem;
+    }
+
+    .convert-intro {
+      margin: 0;
+      color: var(--text-muted);
+    }
+
+    .convert-background-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .convert-background-row[hidden] {
+      display: none;
+    }
+
+    .convert-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+      max-height: 45vh;
+    }
+
+    .convert-list > li {
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+
+    .convert-list .convert-file {
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+
+    .convert-list ul {
+      margin: 4px 0 0;
+      padding-left: 18px;
+    }
+
+    .convert-list .convert-refused {
+      color: var(--error);
+    }
+
+    .convert-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .convert-actions .nav-btn {
+      padding: 8px 16px;
+      font-size: 0.85rem;
+    }
+
+    .convert-confirm {
+      border-color: var(--purple);
+    }
+
     /* Phase 2 O04: optimizer panel */
     .optimizer-group {
       margin-top: 16px;
@@ -2489,6 +2618,7 @@
                 <section id="batch-optimizer" class="batch-optimizer" aria-labelledby="batch-optimizer-title">
                   <h3 id="batch-optimizer-title" class="visually-hidden">Batch optimization</h3>
                   <button id="batch-start-btn" type="button" class="nav-btn batch-btn">Optimize all pending</button>
+                  <button id="batch-convert-btn" type="button" class="nav-btn batch-btn" hidden>Convert pending PNGs</button>
                   <div id="batch-controls" class="batch-controls" hidden>
                     <button id="batch-pause-btn" type="button" class="nav-btn batch-btn">Pause</button>
                     <button id="batch-skip-btn" type="button" class="nav-btn batch-btn">Skip image</button>
@@ -2630,9 +2760,19 @@
 
               <!-- Slider Panel -->
               <div class="settings-panel">
+                <!-- PL02: a PNG can be converted to JPEG or WebP -->
+                <div id="format-group" class="format-group" hidden>
+                  <label class="slider-label" for="output-format">Output format</label>
+                  <select id="output-format">
+                    <option value="image/png">PNG, lossless</option>
+                    <option value="image/jpeg">Convert to JPEG</option>
+                    <option value="image/webp">Convert to WebP</option>
+                  </select>
+                  <p id="format-note" class="format-note"></p>
+                </div>
                 <div id="quality-control-group">
                   <div class="slider-header">
-                    <label class="slider-label" for="wizard-quality-slider">JPEG Quality Setting</label>
+                    <label id="quality-label" class="slider-label" for="wizard-quality-slider">JPEG Quality Setting</label>
                     <span id="wizard-quality-val" class="slider-val-badge">82</span>
                   </div>
                   <input id="wizard-quality-slider" type="range" min="1" max="85" value="82" />
@@ -2688,7 +2828,7 @@
                         <label for="opt-this-image-only">Use these settings for this image only</label>
                       </span>
                     </div>
-                    <p class="optimizer-fixed">Always kept: file type, resolution, metadata and ICC profile. Approval stays manual.</p>
+                    <p class="optimizer-fixed">Always kept: resolution, metadata and ICC profile, and the file type unless you converted a PNG. Approval stays manual.</p>
                     <p id="optimizer-errors" class="optimizer-errors" role="alert" hidden></p>
                   </details>
                   <p id="optimizer-status" class="optimizer-status" role="status" aria-live="polite" data-status="none"></p>
@@ -2881,6 +3021,28 @@
 
   <!-- Floating Hotkey Legend Drawer Elements -->
   <button id="hotkeys-toggle" class="hotkeys-toggle-btn" style="display: none;" title="Toggle Keyboard Shortcuts">?</button>
+  <!-- PL02: what converting a PNG keeps and loses, confirmed by the user -->
+  <dialog id="convert-dialog" class="convert-dialog" aria-labelledby="convert-dialog-title">
+    <form method="dialog" class="convert-form">
+      <h2 id="convert-dialog-title">Convert PNG</h2>
+      <label for="convert-target">Convert to</label>
+      <select id="convert-target">
+        <option value="image/jpeg">JPEG</option>
+        <option value="image/webp">WebP</option>
+      </select>
+      <p id="convert-intro" class="convert-intro"></p>
+      <div id="convert-background-row" class="convert-background-row" hidden>
+        <label for="convert-background">Background colour for transparent pixels</label>
+        <input id="convert-background" type="color" value="#ffffff" />
+      </div>
+      <ul id="convert-list" class="convert-list"></ul>
+      <div class="convert-actions">
+        <button id="convert-cancel-btn" type="button" class="nav-btn">Cancel</button>
+        <button id="convert-confirm-btn" type="button" class="nav-btn convert-confirm">Convert</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="hotkeys-drawer" class="hotkeys-drawer">
     <div class="hotkeys-drawer-header">
       <span class="hotkeys-drawer-title">Keyboard Shortcuts</span>
