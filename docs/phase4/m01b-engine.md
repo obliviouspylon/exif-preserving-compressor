@@ -2,7 +2,7 @@
 
 Date: 2026-12-21. ExifTool 13.70 on Git for Windows' Perl 5.42, Windows 11.
 
-The photo server reads and writes JPEG and PNG metadata with the ExifTool the user installed (S04). Nothing in the page uses it yet; M02 adds the comparison panel and M03 the verified writer.
+The photo server reads and writes JPEG and PNG metadata with the ExifTool the user installed (S04). Nothing in the page uses it yet; M02 adds the comparison panel and M03 the verified writer, which checks every write with ExifTool's read-back.
 
 ## Routes
 
@@ -69,6 +69,6 @@ A checked write, which is a read, a write and a read back, takes 0.6 to 0.8 s. P
 
 ## Not done
 
-- The second, independent reader (exifr) is not vendored. Phase 4 must-have 4 needs it for M03. The owner asked whether it is needed before downloading it.
+- No second, independent reader. The owner decided on 2026-12-21 that ExifTool's read-back is enough: the files are used locally and in Immich, which reads metadata with ExifTool itself.
 - The `-stay_open` process is not built (see Decisions).
 - ExifTool on `node:slim` Perl is not tested, because Docker is not installed (`manual-checks.md` section 2).
