@@ -13,6 +13,9 @@
 // PNG: the original's text, ICC, EXIF and pHYs chunks must appear in the
 // candidate. sRGB, gAMA and cHRM are left out: the compressor drops an sRGB
 // chunk that conflicts with gAMA on purpose (Phase 0).
+// A PNG converted to JPEG or WebP (PL02): only the new format is checked
+// here. The worker reads every mapped metadata block back before it returns
+// the file (js/png/convert.js), and a file that fails never reaches a trial.
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const PNG_KEPT_CHUNKS = new Set(['tEXt', 'zTXt', 'iTXt', 'iCCP', 'eXIf', 'pHYs']);
@@ -22,6 +25,12 @@ export function sniffType(buffer) {
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
   if (b.length === 8 && PNG_SIGNATURE.every((v, i) => b[i] === v)) return 'image/png';
   return null;
+}
+
+function sniffWebp(buffer) {
+  const b = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 12));
+  const text = String.fromCharCode(...b);
+  return text.startsWith('RIFF') && text.slice(8, 12) === 'WEBP' ? 'image/webp' : null;
 }
 
 // APP1 to APP15 and COM segments before the image data, as "marker:length".
@@ -56,10 +65,15 @@ export function pngChunkTypes(buffer) {
 }
 
 // Returns null when the candidate passes, otherwise the reason it fails.
-export function formatFailure(originalBuffer, candidateBuffer) {
+export function formatFailure(originalBuffer, candidateBuffer, expectedType = null) {
   const type = sniffType(originalBuffer);
   const candidateType = sniffType(candidateBuffer);
   if (!type) return 'Original is neither JPEG nor PNG';
+  if (expectedType && expectedType !== type) {
+    if (type !== 'image/png') return `Only a PNG can be converted, not ${type}`;
+    const got = candidateType || sniffWebp(candidateBuffer);
+    return got === expectedType ? null : `Output is ${got || 'not an image'}, expected ${expectedType}`;
+  }
   if (candidateType !== type) return `Output is ${candidateType || 'not an image'}, expected ${type}`;
   if (type === 'image/jpeg') {
     const have = jpegMetadataSegments(candidateBuffer);

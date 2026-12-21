@@ -8,7 +8,7 @@
 // for that decision is frozen on the file: which candidate, its bytes and
 // the score it had. The batch report is built from that evidence.
 import { ssimulacra2Display } from './ssimulacra2.js';
-import { outputName } from './output-format.js';
+import { outputName, outputType, formatLabel } from './output-format.js';
 
 export async function sha256Hex(blob) {
   if (!globalThis.crypto || !crypto.subtle) return null; // insecure context
@@ -85,7 +85,7 @@ function optimizerColumns(fileItem, e) {
 }
 
 export const REPORT_COLUMNS = [
-  'name', 'format', 'width', 'height', 'decision', 'originalBytes', 'finalBytes',
+  'name', 'format', 'outputFormat', 'width', 'height', 'decision', 'originalBytes', 'finalBytes',
   'savedBytes', 'savedPct', 'candidateBytes', 'candidateGeneration', 'candidateSha256',
   'scoreStatus', 'algorithm', 'scope', 'ssimulacra2', 'ssimulacra2Display', 'ssimRaw', 'exactPixelPct',
   'meanAbsError', 'maxError', 'warnings',
@@ -127,6 +127,9 @@ export function reportRow(fileItem, zipName = null) {
   return {
     name: fileItem.name,
     format: fileItem.type === 'image/png' ? 'PNG' : 'JPEG',
+    // PL02: the format of the file kept. A conversion counts only when the
+    // converted file was accepted.
+    outputFormat: formatLabel(accepted ? outputType(fileItem) : fileItem.type),
     width: e.width ?? (fileItem.dimensions ? fileItem.dimensions.width : null),
     height: e.height ?? (fileItem.dimensions ? fileItem.dimensions.height : null),
     decision: fileItem.decision,

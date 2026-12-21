@@ -87,7 +87,7 @@ test('CSV has every column and quotes cells that need it', () => {
   const csv = toCsv([reportRow(f)]);
   const [header, line] = csv.trim().split('\r\n');
   assert.equal(header, REPORT_COLUMNS.join(','));
-  assert.ok(line.startsWith('"a, ""b"".jpg",JPEG,40,30,accepted_original,1000,1000,0,0,'));
+  assert.ok(line.startsWith('"a, ""b"".jpg",JPEG,JPEG,40,30,accepted_original,1000,1000,0,0,'));
 });
 
 // Phase 2 O06: optimizer evidence in the report.
@@ -164,4 +164,19 @@ test('Immich source columns, and ZIP names for repeated file names (A04)', () =>
   assert.equal(reportRow(local).zipName, null);
   const csv = toCsv([r2]).split('\r\n')[1];
   assert.match(csv, /,f1_1\.jpg,immich,a0000000-0000-4000-8000-000000000001,abc=,true,edited stack$/);
+});
+
+test('PL02: an accepted conversion has the new extension and output format; a kept original does not', () => {
+  const converted = {
+    ...file({ id: 1, type: 'image/png', decision: 'accepted_compressed', candidate: blob([1, 2, 3], 1) }),
+    name: 'shot.png', convert: { target: 'image/jpeg', background: null },
+  };
+  const kept = { ...file({ id: 2, type: 'image/png', decision: 'accepted_original' }), name: 'other.png', convert: { target: 'image/webp', background: null } };
+  const plain = { ...file({ id: 3, type: 'image/png', decision: 'accepted_original' }), name: 'shot.png' };
+  const rows = reportRows([converted, kept, plain]);
+  assert.deepEqual(rows.map(r => [r.zipName, r.format, r.outputFormat]), [
+    ['shot.jpg', 'PNG', 'JPEG'],
+    ['other.png', 'PNG', 'PNG'],
+    ['shot.png', 'PNG', 'PNG'],
+  ]);
 });

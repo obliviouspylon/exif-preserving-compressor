@@ -60,3 +60,13 @@ test('a format change fails', () => {
   assert.match(formatFailure(jpeg, png), /Output is image\/png, expected image\/jpeg/);
   assert.match(formatFailure(png, new Uint8Array(16).buffer), /not an image/);
 });
+
+test('PL02: a converted PNG is checked for its new format only', () => {
+  const webp = fixture('real.webp');
+  assert.equal(formatFailure(png, jpeg, 'image/jpeg'), null);
+  assert.equal(formatFailure(png, webp, 'image/webp'), null);
+  assert.match(formatFailure(png, jpeg, 'image/webp'), /expected image\/webp/);
+  assert.match(formatFailure(jpeg, webp, 'image/webp'), /Only a PNG can be converted/);
+  // Without a conversion the old rule holds.
+  assert.match(formatFailure(png, jpeg), /expected image\/png/);
+});

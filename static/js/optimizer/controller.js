@@ -15,6 +15,7 @@
 import { validatePolicy, policyRevision, CANCELLED } from './policy.js';
 import { createTrialRunner } from './trials.js';
 import { runSearch, OUTCOME_LABELS } from './search.js';
+import { outputType } from '../output-format.js';
 
 let nextRunId = 1;
 
@@ -54,7 +55,7 @@ export function optimizeImage(fileItem, policy, { startQuality = fileItem.qualit
     try {
       // PNG output is lossless and ignores the quality: one trial, fully
       // checked, decides it.
-      const searchPolicy = fileItem.type === 'image/png'
+      const searchPolicy = outputType(fileItem) === 'image/png'
         ? { ...policy, minQuality: policy.maxQuality, mode: 'thorough' }
         : policy;
       const result = await runSearch(runner, searchPolicy, { startQuality, onProgress, gate: gated });

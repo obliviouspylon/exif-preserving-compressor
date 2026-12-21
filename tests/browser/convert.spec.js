@@ -76,6 +76,30 @@ async function readDownload(page, selector) {
   return Buffer.concat(await (await download.createReadStream()).toArray());
 }
 
+// The report as one object per row. Cells may be quoted and contain commas.
+function parseCsv(text) {
+  const rows = text.trim().split('\r\n').map(line => {
+    const cells = [];
+    for (let i = 0; i <= line.length;) {
+      if (line[i] === '"') {
+        let v = '';
+        for (i++; i < line.length; i++) {
+          if (line[i] === '"' && line[i + 1] === '"') { v += '"'; i++; } else if (line[i] === '"') break; else v += line[i];
+        }
+        cells.push(v);
+        i += 2;
+      } else {
+        const end = line.indexOf(',', i) === -1 ? line.length : line.indexOf(',', i);
+        cells.push(line.slice(i, end));
+        i = end + 1;
+      }
+    }
+    return cells;
+  });
+  const [header, ...body] = rows;
+  return body.map(r => Object.fromEntries(header.map((h, i) => [h, r[i]])));
+}
+
 test('a PNG converted to JPEG keeps its EXIF, XMP, ICC profile and density, and the ZIP names it .jpg @compress', async ({ page }) => {
   const png = screenshotPng();
   await addFiles(page, [{ name: 'shot.png', buffer: png }]);
@@ -112,9 +136,8 @@ test('a PNG converted to JPEG keeps its EXIF, XMP, ICC profile and density, and 
   expect(xmpText(jpg)).toBe(XMP);
   expect(segs.filter(s => s.marker === 0xe2).length).toBe(1);
 
-  const csv = (await readDownload(page, '#download-report-btn')).toString('utf8');
-  const [header, row] = csv.trim().split('\r\n').map(l => l.split(','));
-  expect(row[header.indexOf('zipName')]).toBe('shot.jpg');
+  const [row] = parseCsv((await readDownload(page, '#download-report-btn')).toString('utf8'));
+  expect(row.zipName).toBe('shot.jpg');
 });
 
 test('a transparent PNG needs a background colour for JPEG and is scored against the flattened original @compress', async ({ page }) => {
@@ -193,4 +216,29 @@ test('the batch converts the pending PNGs it can and lists the one it cannot @co
   await page.click('#next-btn');
   await expect(page.locator('#wizard-file-name')).toHaveText('moving.png');
   await expect(page.locator('#output-format')).toHaveValue('image/png');
+});
+
+test('the optimizer searches JPEG qualities for a converted PNG and the report shows the format change @compress', async ({ page }) => {
+  const smooth = Buffer.from(makePng(320, 240, 2, 8, rowsOf(320, 240, (x, y) => [x >> 1, y, 128])));
+  await addFiles(page, [{ name: 'gradient.png', buffer: smooth }]);
+  await expect(page.locator('#optimizer-estimate')).toHaveText('Lossless PNG: one check');
+  await page.selectOption('#output-format', 'image/jpeg');
+  await page.click('#convert-confirm-btn');
+  await expect(page.locator('#optimizer-estimate')).toHaveText(/^Balanced: about \d+ s/);
+  await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
+
+  await page.click('#optimize-btn');
+  await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'recommended', { timeout: 60_000 });
+  const quality = Number(/Recommended: quality (\d+)/.exec(await page.locator('#optimizer-status').textContent())[1]);
+  await expect(page.locator('#wizard-quality-slider')).toHaveValue(String(quality));
+  await page.click('#optimizer-candidates summary');
+  expect(await page.locator('#optimizer-candidates-body tr').count()).toBeGreaterThan(1);
+
+  await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
+  await page.click('#accept-compressed-btn');
+  await page.click('#complete-wizard-btn');
+  const [row] = parseCsv((await readDownload(page, '#download-report-btn')).toString('utf8'));
+  expect([row.format, row.outputFormat, row.zipName]).toEqual(['PNG', 'JPEG', 'gradient.jpg']);
+  expect(row.candidateFromOptimizer).toBe('true');
+  expect(row.optimizerEncoder).toContain('|convert image/jpeg|background none');
 });

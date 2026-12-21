@@ -2,7 +2,8 @@
 // OPTIMIZER TRIAL RUNNER (Phase 2, O02)
 // ---------------------------------
 // Tests one JPEG quality for one image on real bytes. A PNG gets one lossless
-// oxipng trial instead; its level comes from the mode, not the quality.
+// oxipng trial instead; its level comes from the mode, not the quality. A PNG
+// the user chose to convert (PL02) is searched like a JPEG, in its new format.
 //   encode   the app's own compression worker, metadata spliced back, so the
 //            bytes are exactly what a manual encode at that quality gives.
 //            Then the format and metadata check and the savings floors, which
@@ -28,6 +29,7 @@ import {
 } from './policy.js';
 import { formatFailure } from './format-check.js';
 import { OXIPNG_VERSION, DEFAULT_LEVEL, THOROUGH_LEVEL } from '../png/lossless.js';
+import { outputType, backgroundRgb } from '../output-format.js';
 
 export { CANCELLED };
 
@@ -114,11 +116,17 @@ class AnalysisClient {
 // pngInfo, dimensions, quality). policy: a validated optimizer policy.
 export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder = encoderIdentity() } = {}) {
   if (isTooLarge(fileItem)) throw new Error(TOO_LARGE_MESSAGE);
-  const isPng = fileItem.type === 'image/png';
-  const headerSkip = isPng ? pngSkipReason(fileItem.pngInfo) : null;
+  const outType = outputType(fileItem);
+  const lossless = outType === 'image/png';
+  const headerSkip = fileItem.type === 'image/png' ? pngSkipReason(fileItem.pngInfo) : null;
   if (headerSkip) throw new Error(headerSkip); // before reading any pixels
-  const pngLevel = isPng ? (policy.mode === 'thorough' ? THOROUGH_LEVEL : DEFAULT_LEVEL) : null;
-  const encoder = isPng ? `oxipng|${OXIPNG_VERSION}|level ${pngLevel}` : jpegEncoder;
+  const pngLevel = lossless ? (policy.mode === 'thorough' ? THOROUGH_LEVEL : DEFAULT_LEVEL) : null;
+  // A conversion's bytes depend on the target and the background colour.
+  const convert = fileItem.convert || null;
+  const flatten = backgroundRgb(fileItem);
+  const encoder = lossless
+    ? `oxipng|${OXIPNG_VERSION}|level ${pngLevel}`
+    : convert ? `${jpegEncoder}|convert ${outType}|background ${convert.background || 'none'}` : jpegEncoder;
 
   const original = fileItem.fileObj;
   const originalBuffer = await original.arrayBuffer();
@@ -155,7 +163,7 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
   }
 
   const keyFor = quality =>
-    `${originalIdentity}|${encoder}|${fileItem.type}|q${quality}|meta:${segmentsKey}`;
+    `${originalIdentity}|${encoder}|${outType}|q${quality}|meta:${segmentsKey}`;
 
   async function encode(quality) {
     check();
@@ -169,7 +177,8 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
     let blob;
     try {
       blob = await runWorkerTask('compress', {
-        file: original, quality, originalSegments: fileItem.originalSegments, type: fileItem.type, pngLevel,
+        file: original, quality, originalSegments: fileItem.originalSegments, type: outType,
+        sourceType: fileItem.type, convert, pngLevel,
       }, id => { encodeTaskId = id; });
     } catch (err) {
       // The compression worker reports its own message for a cancelled task.
@@ -182,9 +191,9 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
     stats.encodes++;
     const encodeMs = performance.now() - t0;
     const buffer = await blob.arrayBuffer();
-    const formatFail = formatFailure(originalBuffer, buffer);
+    const formatFail = formatFailure(originalBuffer, buffer, outType);
     const trial = {
-      key, quality, type: fileItem.type, encoder,
+      key, quality, type: outType, encoder,
       originalIdentity, candidateIdentity: await ensureDigest(blob),
       originalBytes: fileItem.size, finalBytes: blob.size, ...savings(fileItem.size, blob.size),
       blob, evicted: false,
@@ -203,7 +212,10 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
 
   function analyze(trial, scope) {
     return analysis.request({
-      originalKey: `opt:${originalIdentity}`,
+      // A flattened conversion is scored against the original flattened
+      // onto the same colour.
+      originalKey: `opt:${originalIdentity}${flatten ? `|flatten:${flatten.join(',')}` : ''}`,
+      flatten,
       candidateKey: trial.key,
       original,
       candidate: trial.blob,

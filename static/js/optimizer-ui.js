@@ -24,6 +24,7 @@ import { estimateSeconds, formatEstimate } from './optimizer/search.js';
 import { optimizeImage } from './optimizer/controller.js';
 import { loadVerifiedCandidate, selectQuality } from './wizard.js';
 import { qualitySlider } from './dom.js';
+import { outputType } from './output-format.js';
 
 const STORAGE_KEY = 'optimizer-policy-v1';
 const $ = id => document.getElementById(id);
@@ -159,7 +160,7 @@ function queueChanged() {
 }
 
 export function thoroughWarning(policy, fileItems) {
-  const jpegs = fileItems.filter(f => f.type !== 'image/png');
+  const jpegs = fileItems.filter(f => outputType(f) !== 'image/png');
   if (policy.mode !== 'thorough' || jpegs.length === 0) return null;
   const est = estimateSeconds(policy, 0);
   const sum = jpegs.reduce((acc, f) => {
@@ -370,7 +371,7 @@ export function renderOptimizer(fileItem) {
   qualitySlider.disabled = optimizing;
   qualitySlider.title = optimizing ? 'Cancel the optimization to change the quality' : '';
   els.cancel.hidden = !running;
-  els.estimate.textContent = fileItem.type === 'image/png'
+  els.estimate.textContent = outputType(fileItem) === 'image/png'
     ? 'Lossless PNG: one check'
     : `${MODES[policy.mode].label}: ${formatEstimate(estimateSeconds(policy, megapixels(fileItem)))}`;
   els.group.dataset.status = fileItem.optimizer ? fileItem.optimizer.status : 'none';
