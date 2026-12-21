@@ -151,6 +151,22 @@ export async function createTrialRunner(fileItem, policy, { encoder = encoderIde
     }
   }
 
+  // The cache outlives a run, but the savings floors and score thresholds
+  // belong to this run's policy. A cached trial keeps only the failures that
+  // do not depend on the policy (fixedReasons) and is judged again here.
+  function judge(trial) {
+    const saveFail = savingsFailure(trial.originalBytes, trial.finalBytes, policy);
+    trial.reasons = [...trial.fixedReasons, saveFail].filter(Boolean);
+    trial.rejected = trial.fixedReasons.length > 0 || !!saveFail;
+    trial.qualified = false;
+    if (trial.full && !trial.rejected) {
+      const q = qualifyTrial(trial, policy);
+      trial.qualified = q.qualified;
+      trial.reasons.push(...q.reasons);
+    }
+    return trial;
+  }
+
   const keyFor = quality =>
     `${originalIdentity}|${encoder}|${fileItem.type}|q${quality}|meta:${segmentsKey}`;
 
@@ -160,7 +176,7 @@ export async function createTrialRunner(fileItem, policy, { encoder = encoderIde
     const cached = trialCache.get(key);
     if (cached && cached.blob) {
       touchBlob(cached);
-      return cached;
+      return judge(cached);
     }
     const t0 = performance.now();
     let blob;
@@ -180,7 +196,6 @@ export async function createTrialRunner(fileItem, policy, { encoder = encoderIde
     const encodeMs = performance.now() - t0;
     const buffer = await blob.arrayBuffer();
     const formatFail = formatFailure(originalBuffer, buffer);
-    const saveFail = savingsFailure(fileItem.size, blob.size, policy);
     const trial = {
       key, quality, type: fileItem.type, encoder,
       originalIdentity, candidateIdentity: await ensureDigest(blob),
@@ -188,14 +203,15 @@ export async function createTrialRunner(fileItem, policy, { encoder = encoderIde
       blob, evicted: false,
       formatOk: !formatFail,
       // Rejected before scoring: wrong format, missing metadata or too little
-      // saving. Kept with its reason as diagnostic evidence.
-      rejected: !!(formatFail || saveFail),
-      reasons: [formatFail, saveFail].filter(Boolean),
+      // saving. Kept with its reason as diagnostic evidence. judge() sets
+      // rejected, reasons and qualified.
+      fixedReasons: formatFail ? [formatFail] : [],
+      rejected: false, reasons: [],
       preview: null, full: null, qualified: false,
       timings: { encode: encodeMs },
     };
     remember(trial);
-    return trial;
+    return judge(trial);
   }
 
   function analyze(trial, scope) {
@@ -213,12 +229,12 @@ export async function createTrialRunner(fileItem, policy, { encoder = encoderIde
   }
 
   function applyFailure(trial, res) {
-    if (res.status === 'not-comparable') {
-      trial.formatOk = false;
-      trial.reasons.push(`Output size differs: ${res.reason}`);
-    } else {
-      trial.reasons.push(`Scoring failed: ${res.reason || res.status}`);
-    }
+    const reason = res.status === 'not-comparable'
+      ? `Output size differs: ${res.reason}`
+      : `Scoring failed: ${res.reason || res.status}`;
+    if (res.status === 'not-comparable') trial.formatOk = false;
+    trial.fixedReasons.push(reason);
+    trial.reasons.push(reason);
     trial.rejected = true;
   }
 
@@ -268,10 +284,7 @@ export async function createTrialRunner(fileItem, policy, { encoder = encoderIde
     };
     trial.warnings = res.warnings || [];
     trial.timings.full = res.timings;
-    const q = qualifyTrial(trial, policy);
-    trial.qualified = q.qualified;
-    trial.reasons.push(...q.reasons);
-    return trial;
+    return judge(trial);
   }
 
   function cancel() {
