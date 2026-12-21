@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadWorker, toArrayBuffer } from '../helpers/load-worker.js';
-import { exifOrientation, xmpOrientation, exifIfd0, pngChunks } from '../helpers/image-meta.js';
+import { exifOrientation, xmpOrientation, exifIfd0 } from '../helpers/image-meta.js';
 
 const w = loadWorker();
 const fixture = name => readFileSync(new URL(`../fixtures/phase0/${name}`, import.meta.url));
@@ -70,38 +70,16 @@ test('XMP orientation stays when EXIF has no orientation tag', async () => {
   assert.equal(xmpOrientation(out), 6);
 });
 
-test('injectPngMetadataChunks keeps colour and text chunks after IHDR', async () => {
-  const original = fixture('png_rgba_gama.png');
-  const chunks = w.extractPngMetadataChunks(toArrayBuffer(original));
+test('extractPngMetadataChunks lists the colour and text chunks', () => {
+  const chunks = w.extractPngMetadataChunks(toArrayBuffer(fixture('png_rgba_gama.png')));
   assert.deepEqual([...chunks.map(c => c.type)], ['gAMA', 'tEXt']);
-
-  // Encoder output stand-in: the original without its metadata, plus an
-  // encoder sRGB chunk that conflicts with the original gAMA.
-  const parts = pngChunks(original);
-  const keep = parts.filter(c => !['gAMA', 'tEXt'].includes(c.type));
-  const encode = (type, data) => {
-    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
-    return Buffer.concat([len, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]);
-  };
-  const encoder = Buffer.concat([
-    original.subarray(0, 8),
-    encode('IHDR', keep[0].data),
-    encode('sRGB', Buffer.from([0])),
-    ...keep.slice(1).map(c => encode(c.type, c.data)),
-  ]);
-
-  const out = Buffer.from(await w.injectPngMetadataChunks(toArrayBuffer(encoder), chunks).arrayBuffer());
-  const types = pngChunks(out).map(c => c.type);
-  assert.equal(types[0], 'IHDR');
-  assert.deepEqual(types.slice(1, 3), ['gAMA', 'tEXt']);
-  assert.ok(!types.includes('sRGB'), 'conflicting encoder sRGB chunk dropped');
-  assert.equal(types.at(-1), 'IEND');
 });
 
 test('extractPngInfo reads bit depth and colour type', () => {
   const info = w.extractPngInfo(toArrayBuffer(fixture('png_rgba_gama.png')));
   assert.equal(info.bitDepth, 8);
   assert.equal(info.colorType, 6);
+  assert.equal(info.animated, false);
 });
 
 test('readImageDimensions reads JPEG SOF and PNG IHDR without decoding', () => {

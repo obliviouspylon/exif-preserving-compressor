@@ -111,14 +111,13 @@ export function encoderIdentity(nav = globalThis.navigator) {
   return `canvas-convertToBlob|${ua}${brands ? `|${brands}` : ''}`;
 }
 
-// Spec 2.2 and owner decision 2026-12-19: PNGs that Canvas cannot verify
-// sample by sample are skipped. Header checks run before any encode; the
-// transparency check needs the decoded pixels (stats.hasAlpha).
-export function pngSkipReason(pngInfo, stats = null) {
-  if (!pngInfo) return null;
-  if (pngInfo.bitDepth === 16) return 'PNG with 16 bits per channel: Canvas reduces it to 8 bits, so a lossless result cannot be verified';
-  if (pngInfo.colorType === 3) return 'Palette PNG: Canvas cannot verify a lossless result for it';
-  if (stats && stats.hasAlpha) return 'PNG with transparency: Canvas changes colours under transparent pixels, so a lossless result cannot be verified';
+// PNGs go through oxipng on their original bytes, which keeps 16-bit
+// samples, palettes and transparency, and the worker checks every sample.
+// Only an animated PNG is skipped before any encode: re-encoding keeps one
+// frame. The worker refuses a few more cases with its own reason
+// (js/png/lossless.js).
+export function pngSkipReason(pngInfo) {
+  if (pngInfo && pngInfo.animated) return 'Animated PNG: re-encoding would keep only the first frame, so the file is left as it is';
   return null;
 }
 

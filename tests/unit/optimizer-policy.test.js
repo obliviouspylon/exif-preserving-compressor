@@ -48,13 +48,13 @@ test('encoder identity carries the user agent, so two browsers never share a cac
   assert.equal(encoderIdentity({}), 'canvas-convertToBlob|unknown');
 });
 
-test('PNG skip rules: 16-bit, palette and transparency are skipped with a reason', () => {
+test('PNG skip rules: only an animated PNG is skipped before encoding', () => {
   assert.equal(pngSkipReason(null), null);
   assert.equal(pngSkipReason({ bitDepth: 8, colorType: 2 }), null);
-  assert.equal(pngSkipReason({ bitDepth: 8, colorType: 6 }, { hasAlpha: false }), null);
-  assert.match(pngSkipReason({ bitDepth: 16, colorType: 2 }), /16 bits/);
-  assert.match(pngSkipReason({ bitDepth: 8, colorType: 3 }), /Palette/);
-  assert.match(pngSkipReason({ bitDepth: 8, colorType: 6 }, { hasAlpha: true }), /transparency/);
+  assert.equal(pngSkipReason({ bitDepth: 16, colorType: 2 }), null);
+  assert.equal(pngSkipReason({ bitDepth: 8, colorType: 3 }), null);
+  assert.equal(pngSkipReason({ bitDepth: 8, colorType: 6, animated: false }), null);
+  assert.match(pngSkipReason({ bitDepth: 8, colorType: 6, animated: true }), /Animated PNG/);
 });
 
 test('a qualifying JPEG trial passes every rule', () => {

@@ -127,24 +127,48 @@ test('savings floors reject a candidate before scoring @compress', async ({ page
   expect(r.reasons.join(' ')).toMatch(/below the 99% minimum/);
 });
 
-test('a PNG with partial transparency is skipped with a reason before any encode @compress', async ({ page }) => {
-  const r = await withRunner(page, alpha, 'image/png', async ({ makeRunner }) => {
-    return makeRunner().then(() => null, e => e.message);
+// The worker's oxipng output must be the same bytes the unit tests check in
+// Node: metadata byte for byte and every sample matched.
+async function nodePngOutput(path, level) {
+  const { optimisePngLossless } = await import('../../static/js/png/lossless.js');
+  const oxipng = await import('../../static/vendor/oxipng/squoosh_oxipng.js');
+  oxipng.initSync(readFileSync(new URL('../../static/vendor/oxipng/squoosh_oxipng_bg.wasm', import.meta.url)));
+  const out = await optimisePngLossless(new Uint8Array(readFileSync(path)), {
+    level, encode: (b, l) => oxipng.optimise(b, l, false, false),
   });
-  expect(r).toMatch(/transparency/);
-});
+  return Buffer.from(out).toString('base64');
+}
 
-test('16-bit and palette PNGs and oversized images are refused before encoding @compress', async ({ page }) => {
+for (const [name, path] of [['transparent', alpha], ['ICC-tagged', fixturePath('phase0', 'png_icc.png')]]) {
+  test(`a ${name} PNG gets one lossless oxipng trial with the same bytes as in Node @compress`, async ({ page }) => {
+    const r = await withRunner(page, path, 'image/png', async ({ makeRunner }) => {
+      const runner = await makeRunner();
+      const t = await runner.encode(82);
+      const bytes = new Uint8Array(await t.blob.arrayBuffer());
+      let bin = '';
+      for (const x of bytes) bin += String.fromCharCode(x);
+      const out = { encoder: runner.encoder, formatOk: t.formatOk, b64: btoa(bin), saved: t.savedBytes };
+      runner.dispose();
+      return out;
+    });
+    expect(r.encoder).toBe('oxipng|jsquash-oxipng-2.3.0|level 2');
+    expect(r.formatOk).toBe(true);
+    expect(r.saved).toBeGreaterThan(0);
+    expect(r.b64).toBe(await nodePngOutput(path, 2));
+  });
+}
+
+test('animated PNGs and oversized images are refused before encoding @compress', async ({ page }) => {
   const r = await withRunner(page, alpha, 'image/png', async ({ makeRunner }) => {
     const msg = async over => makeRunner(undefined, over).then(() => null, e => e.message);
     return {
-      deep: await msg({ pngInfo: { bitDepth: 16, colorType: 2 } }),
-      palette: await msg({ pngInfo: { bitDepth: 8, colorType: 3 } }),
+      animated: await msg({ pngInfo: { bitDepth: 8, colorType: 6, animated: true } }),
+      deep: await msg({ pngInfo: { bitDepth: 16, colorType: 2, animated: false } }),
       large: await msg({ dimensions: { width: 20000, height: 20000 } }),
     };
   });
-  expect(r.deep).toMatch(/16 bits/);
-  expect(r.palette).toMatch(/Palette/);
+  expect(r.animated).toMatch(/Animated PNG/);
+  expect(r.deep).toBeNull();
   expect(r.large).toBe('Too large for this browser');
 });
 
@@ -226,14 +250,29 @@ test('cancelling an optimization gives no recommendation @compress', async ({ pa
   expect(r.best).toBeNull();
 });
 
-test('a transparent PNG is reported unsupported with the reason @compress', async ({ page }) => {
+// oxipng saves about 3.6% on this fixture at level 2 and 4.3% at level 4. The
+// second run reuses the trial cached under the 10% floor, so it also checks
+// that a cached trial is judged again against the new policy.
+test('a transparent PNG: the savings floor applies, a lower floor recommends it, Thorough uses level 4 @compress', async ({ page }) => {
   const r = await withRunner(page, alpha, 'image/png', async ({ item, policyMod, load }) => {
     const { optimizeImage } = await load('/js/optimizer/controller.js');
-    const res = await optimizeImage({ ...item, quality: 82, generation: 0 }, policyMod.DEFAULT_POLICY).promise;
-    return { status: res.status, reasons: res.reasons };
+    const run = async over => {
+      const res = await optimizeImage({ ...item, quality: 82, generation: 0 }, { ...policyMod.DEFAULT_POLICY, ...over }).promise;
+      return {
+        status: res.status, encoder: res.encoder, identical: res.best ? res.best.full.identical : null,
+        tested: res.testedSettings.length, reasons: res.reasons.join(' | '),
+      };
+    };
+    return {
+      floor: await run({}),
+      balanced: await run({ minSavedPct: 1 }),
+      thorough: await run({ minSavedPct: 1, mode: 'thorough' }),
+    };
   });
-  expect(r.status).toBe('unsupported');
-  expect(r.reasons[0]).toMatch(/transparency/);
+  expect(r.floor.status).toBe('no-qualifying-result');
+  expect(r.floor.reasons).toMatch(/below the 10% minimum/);
+  expect(r.balanced).toMatchObject({ status: 'recommended', encoder: 'oxipng|jsquash-oxipng-2.3.0|level 2', identical: true, tested: 1 });
+  expect(r.thorough).toMatchObject({ status: 'recommended', encoder: 'oxipng|jsquash-oxipng-2.3.0|level 4', identical: true });
 });
 
 // ---- O04: the per-image panel in the wizard ----

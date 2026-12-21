@@ -267,31 +267,10 @@ function updateSizeWarning(fileItem, compressedSize) {
   const sizeWarningExplanation = document.getElementById('size-warning-explanation');
   if (!sizeWarningGroup || !sizeWarningExplanation) return;
 
-  if (compressedSize > fileItem.size) {
+  if (compressedSize > fileItem.size || (fileItem.type === 'image/png' && compressedSize >= fileItem.size)) {
     let explanation = "";
     if (fileItem.type === 'image/png') {
-      explanation = "Canvas-based PNG re-encoding is lossless but converts pixel data to standard 8-bit RGBA (24/32-bit color). ";
-      if (fileItem.pngInfo) {
-        const { bitDepth, colorType } = fileItem.pngInfo;
-        const typeNames = {
-          0: "Grayscale",
-          2: "Truecolor (RGB)",
-          3: "Indexed/Palette Color",
-          4: "Grayscale with Alpha",
-          6: "Truecolor with Alpha (RGBA)"
-        };
-        const typeName = typeNames[colorType] || `Type ${colorType}`;
-        explanation += `The original PNG uses <strong>${bitDepth}-bit ${typeName}</strong>. `;
-        if (colorType === 3) {
-          explanation += "Converting indexed colors to full RGBA pixels adds significant data overhead. ";
-        } else if (bitDepth === 16) {
-          explanation += "Re-encoding downsamples 16-bit channels to standard 8-bit channels but raw RGBA formatting can still bloat highly compressed files. ";
-        } else {
-          explanation += "Re-encoding raw pixels loses the original file's specialized compression filters and optimizations (e.g. OptiPNG/Zopfli). ";
-        }
-      } else {
-        explanation += "This original file may have indexed colors, lower bit depths, or highly optimized compression filters that canvas re-encoding cannot match. ";
-      }
+      explanation = "oxipng found no smaller lossless encoding for this PNG. The original is already compressed well, so keep it.";
     } else {
       explanation = "Re-compressing this JPEG at the selected quality setting yields a larger file than the original. This occurs if the original image was already highly compressed, or if the quality slider is set too high. Try lowering the quality setting.";
     }

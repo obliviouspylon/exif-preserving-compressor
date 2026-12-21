@@ -155,7 +155,48 @@ async function extractMetadata({ file, name, type }, id) {
   return { originalSegments, pngInfo, thumbnail, detectedType, dimensions };
 }
 
-async function compressImage({ file, quality, originalSegments, type }, id) {
+// oxipng and the PNG checks load on the first PNG, from this folder. Dynamic
+// import works in a classic worker.
+let pngToolsPromise = null;
+function loadPngTools() {
+  if (!pngToolsPromise) {
+    pngToolsPromise = Promise.all([
+      import('./vendor/oxipng/squoosh_oxipng.js').then(async m => { await m.default(); return m; }),
+      import('./js/png/lossless.js'),
+    ]).then(([oxipng, lossless]) => ({ oxipng, lossless }));
+    pngToolsPromise.catch(() => { pngToolsPromise = null; });
+  }
+  return pngToolsPromise;
+}
+
+// PNG: oxipng on the original bytes, then the checks in js/png/lossless.js.
+// No canvas, so 16-bit samples, palettes and transparency survive.
+async function compressPng(file, pngLevel, id) {
+  const throwIfCancelled = () => {
+    if (cancelledTaskIds.has(id)) {
+      cancelledTaskIds.delete(id);
+      throw new Error("Task cancelled");
+    }
+  };
+  const original = new Uint8Array(await file.arrayBuffer());
+  throwIfCancelled();
+  let tools;
+  try {
+    tools = await loadPngTools();
+  } catch (err) {
+    throw new Error(`The PNG optimizer could not load (${err.message})`);
+  }
+  throwIfCancelled();
+  const { oxipng, lossless } = tools;
+  const out = await lossless.optimisePngLossless(original, {
+    level: pngLevel || lossless.DEFAULT_LEVEL,
+    encode: (bytes, level) => oxipng.optimise(bytes, level, false, false),
+  });
+  throwIfCancelled();
+  return new Blob([out], { type: 'image/png' });
+}
+
+async function compressImage({ file, quality, originalSegments, type, pngLevel }, id) {
   if (cancelledTaskIds.has(id)) {
     cancelledTaskIds.delete(id);
     throw new Error("Task cancelled");
@@ -164,6 +205,8 @@ async function compressImage({ file, quality, originalSegments, type }, id) {
   if (!SUPPORTED_TYPES.includes(type)) {
     throw new Error(`Unsupported output format: ${type}`);
   }
+
+  if (type === 'image/png') return compressPng(file, pngLevel, id);
 
   // Decode file to an ImageBitmap inside worker, keeping raw colour values
   const imgBitmap = await decodeRaw(file);
@@ -184,37 +227,20 @@ async function compressImage({ file, quality, originalSegments, type }, id) {
     ctx.drawImage(imgBitmap, 0, 0);
     imgBitmap.close();
 
-    const isPng = type === 'image/png';
-    let blob;
-
-    if (isPng) {
-      blob = await canvas.convertToBlob({ type: 'image/png' });
-      if (cancelledTaskIds.has(id)) {
-        cancelledTaskIds.delete(id);
-        throw new Error("Task cancelled");
-      }
-      const arrBuffer = await blob.arrayBuffer();
-      if (cancelledTaskIds.has(id)) {
-        cancelledTaskIds.delete(id);
-        throw new Error("Task cancelled");
-      }
-      finalBlob = injectPngMetadataChunks(arrBuffer, originalSegments);
-    } else {
-      blob = await canvas.convertToBlob({
-        type: 'image/jpeg',
-        quality: quality / 100
-      });
-      if (cancelledTaskIds.has(id)) {
-        cancelledTaskIds.delete(id);
-        throw new Error("Task cancelled");
-      }
-      const arrBuffer = await blob.arrayBuffer();
-      if (cancelledTaskIds.has(id)) {
-        cancelledTaskIds.delete(id);
-        throw new Error("Task cancelled");
-      }
-      finalBlob = injectJpegMetadata(arrBuffer, originalSegments);
+    const blob = await canvas.convertToBlob({
+      type: 'image/jpeg',
+      quality: quality / 100
+    });
+    if (cancelledTaskIds.has(id)) {
+      cancelledTaskIds.delete(id);
+      throw new Error("Task cancelled");
     }
+    const arrBuffer = await blob.arrayBuffer();
+    if (cancelledTaskIds.has(id)) {
+      cancelledTaskIds.delete(id);
+      throw new Error("Task cancelled");
+    }
+    finalBlob = injectJpegMetadata(arrBuffer, originalSegments);
   } finally {
     try {
       imgBitmap.close();
@@ -456,58 +482,6 @@ function extractPngMetadataChunks(arrayBuffer) {
   return metadataChunks;
 }
 
-function injectPngMetadataChunks(compressedBuffer, originalChunks) {
-  const view = new DataView(compressedBuffer);
-  if (compressedBuffer.byteLength < 8 || view.getUint32(0) !== 0x89504E47 || view.getUint32(4) !== 0x0D0A1A0A) {
-    throw new Error("Compressed image is not a PNG");
-  }
-
-  // IHDR chunk is always immediately after signature, i.e., at offset 8
-  const ihdrLength = view.getUint32(8);
-  const ihdrTypeBytes = new Uint8Array(compressedBuffer, 12, 4);
-  const ihdrType = String.fromCharCode(...ihdrTypeBytes);
-
-  if (ihdrType !== 'IHDR') {
-    throw new Error("Compressed PNG does not contain valid IHDR chunk first");
-  }
-
-  // IHDR end: 8 (signature) + 12 (length + type + crc) + ihdrLength
-  const ihdrEnd = 8 + 12 + ihdrLength;
-
-  // Drop any chunk from the encoder output that the original also supplies,
-  // plus every encoder colour chunk when the original has colour chunks.
-  // This avoids duplicate or conflicting chunks such as iCCP next to sRGB.
-  const colourTypes = new Set(['iCCP', 'sRGB', 'gAMA', 'cHRM', 'cICP']);
-  const originalTypes = new Set(originalChunks.map(c => c.type));
-  const originalHasColour = [...originalTypes].some(t => colourTypes.has(t));
-  const isReplaced = (t) =>
-    (originalTypes.has(t) && (t === 'pHYs' || t === 'eXIf')) ||
-    (originalHasColour && colourTypes.has(t));
-
-  // Reconstruct: Signature + IHDR + Original Chunks + Remaining encoder chunks
-  const parts = [];
-  parts.push(new Uint8Array(compressedBuffer, 0, ihdrEnd));
-
-  for (const chunk of originalChunks) {
-    parts.push(new Uint8Array(chunk.data));
-  }
-
-  let offset = ihdrEnd;
-  while (offset + 12 <= compressedBuffer.byteLength) {
-    const length = view.getUint32(offset);
-    const type = String.fromCharCode(...new Uint8Array(compressedBuffer, offset + 4, 4));
-    const end = offset + 12 + length;
-    if (end > compressedBuffer.byteLength) {
-      throw new Error("Compressed PNG chunk structure is truncated");
-    }
-    if (!isReplaced(type)) {
-      parts.push(new Uint8Array(compressedBuffer, offset, 12 + length));
-    }
-    offset = end;
-  }
-  return new Blob(parts, { type: 'image/png' });
-}
-
 function extractPngInfo(arrayBuffer) {
   const view = new DataView(arrayBuffer);
   if (arrayBuffer.byteLength < 29 || view.getUint32(0) !== 0x89504E47 || view.getUint32(4) !== 0x0D0A1A0A) {
@@ -530,8 +504,19 @@ function extractPngInfo(arrayBuffer) {
   const bitDepth = view.getUint8(24);
   const colorType = view.getUint8(25);
 
+  // An acTL chunk before the image data marks an animated PNG (APNG).
+  let animated = false;
+  let offset = 8;
+  while (offset + 8 <= arrayBuffer.byteLength) {
+    const type = view.getUint32(offset + 4);
+    if (type === 0x6163544C) { animated = true; break; } // 'acTL'
+    if (type === 0x49444154) break; // 'IDAT'
+    offset += 12 + view.getUint32(offset);
+  }
+
   return {
     bitDepth,
-    colorType
+    colorType,
+    animated
   };
 }

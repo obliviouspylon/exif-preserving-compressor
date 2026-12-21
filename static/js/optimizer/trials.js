@@ -1,7 +1,8 @@
 // ---------------------------------
 // OPTIMIZER TRIAL RUNNER (Phase 2, O02)
 // ---------------------------------
-// Tests one JPEG quality for one image on real bytes:
+// Tests one JPEG quality for one image on real bytes. A PNG gets one lossless
+// oxipng trial instead; its level comes from the mode, not the quality.
 //   encode   the app's own compression worker, metadata spliced back, so the
 //            bytes are exactly what a manual encode at that quality gives.
 //            Then the format and metadata check and the savings floors, which
@@ -26,6 +27,7 @@ import {
   CANCELLED, encoderIdentity, PREVIEW_EDGE, pngSkipReason, savings, savingsFailure, qualifyTrial,
 } from './policy.js';
 import { formatFailure } from './format-check.js';
+import { OXIPNG_VERSION, DEFAULT_LEVEL, THOROUGH_LEVEL } from '../png/lossless.js';
 
 export { CANCELLED };
 
@@ -110,10 +112,13 @@ class AnalysisClient {
 // ---- runner ----
 // fileItem: the app's per-file object (fileObj, size, type, originalSegments,
 // pngInfo, dimensions, quality). policy: a validated optimizer policy.
-export async function createTrialRunner(fileItem, policy, { encoder = encoderIdentity() } = {}) {
+export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder = encoderIdentity() } = {}) {
   if (isTooLarge(fileItem)) throw new Error(TOO_LARGE_MESSAGE);
-  const headerSkip = fileItem.type === 'image/png' ? pngSkipReason(fileItem.pngInfo) : null;
+  const isPng = fileItem.type === 'image/png';
+  const headerSkip = isPng ? pngSkipReason(fileItem.pngInfo) : null;
   if (headerSkip) throw new Error(headerSkip); // before reading any pixels
+  const pngLevel = isPng ? (policy.mode === 'thorough' ? THOROUGH_LEVEL : DEFAULT_LEVEL) : null;
+  const encoder = isPng ? `oxipng|${OXIPNG_VERSION}|level ${pngLevel}` : jpegEncoder;
 
   const original = fileItem.fileObj;
   const originalBuffer = await original.arrayBuffer();
@@ -132,24 +137,6 @@ export async function createTrialRunner(fileItem, policy, { encoder = encoderIde
   const check = () => {
     if (cancelled) throw new Error(CANCELLED);
   };
-
-  // A PNG may carry transparency in an alpha channel or a tRNS chunk; only
-  // the decoded pixels tell. Comparing the original with itself gives the
-  // statistics, including hasAlpha, without an encode. The score runs on a
-  // small downsample, so this costs one decode.
-  if (fileItem.type === 'image/png') {
-    const res = await analysis.request({
-      originalKey: `opt:${originalIdentity}`, candidateKey: 'opt:self', original, candidate: original,
-      area, areaLimit: canvasAreaLimit(), scope: 'preview', previewEdge: 64, stats: true,
-    });
-    const reason = res.status === 'ready'
-      ? pngSkipReason(fileItem.pngInfo, res.stats)
-      : `Could not decode the PNG: ${res.reason || res.status}`;
-    if (reason) {
-      analysis.dispose();
-      throw new Error(reason);
-    }
-  }
 
   // The cache outlives a run, but the savings floors and score thresholds
   // belong to this run's policy. A cached trial keeps only the failures that
@@ -182,7 +169,7 @@ export async function createTrialRunner(fileItem, policy, { encoder = encoderIde
     let blob;
     try {
       blob = await runWorkerTask('compress', {
-        file: original, quality, originalSegments: fileItem.originalSegments, type: fileItem.type,
+        file: original, quality, originalSegments: fileItem.originalSegments, type: fileItem.type, pngLevel,
       }, id => { encodeTaskId = id; });
     } catch (err) {
       // The compression worker reports its own message for a cancelled task.
