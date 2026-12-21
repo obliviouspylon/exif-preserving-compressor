@@ -2,9 +2,10 @@
   "name": "exif-preserving-compressor",
   "private": true,
   "type": "module",
-  "description": "Development tooling only. The site in static/ has no build step and needs no Node at runtime.",
+  "description": "Development tooling, and the photo server in server/, which uses Node built-in modules only. The site in static/ has no build step and needs no server in browser-only mode.",
   "scripts": {
     "serve": "node scripts/serve.mjs",
+    "server": "node server/index.mjs",
     "test": "npm run test:unit && npm run test:browser",
     "test:unit": "node --test tests/unit/",
     "test:browser": "node scripts/local-env.mjs npx playwright test",

@@ -1,0 +1,62 @@
+// The photo server (spec, Phase 3 §4.1): serves static/, answers
+// /api/status, and passes Immich API calls through to IMMICH_URL. Node
+// built-in modules only, so a stock Node image runs it with no build step.
+//
+//   IMMICH_URL=http://immich-server:2283 node server/index.mjs [port]
+//
+// Without IMMICH_URL it still serves the app, and the page says the Immich
+// library is off.
+import { createServer } from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { readConfig } from './config.mjs';
+import { serveStatic, SECURITY_HEADERS } from './static-files.mjs';
+import { proxyImmich, PREFIX } from './immich-proxy.mjs';
+
+export const APP_ID = 'exif-preserving-compressor';
+export const API_VERSION = 1;
+
+export function statusBody(config) {
+  return {
+    app: APP_ID,
+    api: API_VERSION,
+    immich: config.immich.ok
+      ? { configured: true, url: config.immich.display }
+      : { configured: false, message: config.immich.message },
+    // S04 checks ExifTool at start-up.
+    exiftool: { available: false, version: null, tested: false, message: 'Metadata editing is not built yet.' },
+  };
+}
+
+export function createPhotoServer(config, { fetchImpl } = {}) {
+  return createServer(async (req, res) => {
+    try {
+      const path = new URL(req.url, 'http://localhost').pathname;
+      if (path === '/api/status') {
+        if (req.method !== 'GET') return void res.writeHead(405, { Allow: 'GET' }).end();
+        const text = JSON.stringify(statusBody(config));
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+        return void res.end(text);
+      }
+      if (path === PREFIX || path.startsWith(`${PREFIX}/`)) return await proxyImmich(req, res, config.immich, { fetchImpl });
+      if (path === '/api' || path.startsWith('/api/')) {
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS });
+        return void res.end(JSON.stringify({ kind: 'not-found', message: 'No such route.' }));
+      }
+      await serveStatic(req, res);
+    } catch (err) {
+      // Never log the request: its headers hold the user's API key.
+      console.error(`Photo server error: ${err?.message || err}`);
+      if (!res.headersSent) res.writeHead(500, SECURITY_HEADERS);
+      res.end();
+    }
+  });
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+  const config = readConfig(process.env, process.argv.slice(2));
+  const server = createPhotoServer(config);
+  server.listen(config.port, config.host, () => {
+    console.log(`Photo server at http://${config.host}:${server.address().port}/`);
+    console.log(config.immich.ok ? `Immich: ${config.immich.display}` : config.immich.message);
+  });
+}

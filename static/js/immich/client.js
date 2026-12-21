@@ -4,32 +4,20 @@
 //   never written to storage, the URL, the console or an error message, and a
 //   reload drops it.
 // - Every request goes to the one server given at connect time, and only to a
-//   route on the ROUTES list below. Nothing builds a URL from page content.
+//   route on the ROUTES list (routes.js). Nothing builds a URL from page content.
 // - Every request omits cookies and refuses redirects (API_FETCH_OPTIONS).
 // - The routes, permissions and DTOs are those of the pinned Immich v4.0.0
 //   document (tests/fixtures/immich/openapi-v4.0.0.json).
 import { checkReachability, API_FETCH_OPTIONS } from './reachability.js';
 import { connectionError, kindForStatus } from './connection-errors.js';
 import { verifyOriginal } from './verify-original.js';
+import { ROUTES, UUID } from './routes.js';
 
 export const TESTED_VERSIONS = ['4.0.0'];
 
-// The only routes this client calls. tests/unit/immich-client.test.js checks
-// each one against the v4.0.0 document. There is no write route in P0.
-export const ROUTES = Object.freeze({
-  version: ['GET', '/server/version'],
-  about: ['GET', '/server/about'],
-  me: ['GET', '/users/me'],
-  keyMe: ['GET', '/api-keys/me'],
-  search: ['POST', '/search/metadata'],
-  asset: ['GET', '/assets/{id}'],
-  thumbnail: ['GET', '/assets/{id}/thumbnail'],
-  original: ['GET', '/assets/{id}/original'],
-  albums: ['GET', '/albums'],
-  album: ['GET', '/albums/{id}'],
-  tags: ['GET', '/tags'],
-  faces: ['GET', '/faces'],
-});
+// The only routes this client calls, shared with the photo server's
+// pass-through (routes.js).
+export { ROUTES };
 
 // Permissions a read-only session needs, and the ones it can use if present.
 export const REQUIRED_PERMISSIONS = ['asset.read', 'asset.view', 'asset.download', 'album.read', 'user.read'];
@@ -50,7 +38,6 @@ const READ_SUFFIXES = ['.read', '.view', '.download', '.statistics'];
 const READ_EXTRA = new Set(['server.about', 'server.apkLinks', 'server.storage', 'server.versionCheck', 'asset.edit.get']);
 export const isReadPermission = p => READ_SUFFIXES.some(s => p.endsWith(s)) || READ_EXTRA.has(p);
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TIMEOUT_MS = 30_000;
 // An original can be hundreds of megabytes. The download may take this long.
 const ORIGINAL_TIMEOUT_MS = 10 * 60_000;

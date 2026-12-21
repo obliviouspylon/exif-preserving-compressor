@@ -1,0 +1,137 @@
+// Passes one browser request through to Immich (spec, Phase 3 §4.1).
+//
+// - Only routes on the client's allowlist (static/js/immich/routes.js) go
+//   through. Anything else gets 404 without contacting Immich.
+// - Only x-api-key, Accept, Content-Type, Content-Length and User-Agent are
+//   forwarded. Cookies never are.
+// - The key is never logged, stored or put in a message.
+// - Redirects are not followed. Bodies are streamed both ways.
+import { Readable } from 'node:stream';
+import { matchRoute } from '../static/js/immich/routes.js';
+
+export const PREFIX = '/api/immich';
+const FORWARD_REQUEST = ['x-api-key', 'accept', 'content-type', 'content-length', 'user-agent'];
+const FORWARD_RESPONSE = ['content-type', 'content-length', 'content-disposition'];
+const MAX_JSON_BYTES = 1024 * 1024;
+
+const TLS_CODES = new Set([
+  'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID', 'ERR_TLS_CERT_ALTNAME_INVALID',
+  'ERR_SSL_WRONG_VERSION_NUMBER', 'EPROTO',
+]);
+
+const MESSAGES = {
+  'not-configured': 'The photo server has no IMMICH_URL, so it cannot reach Immich. Whoever runs the server must set it.',
+  network: 'The photo server could not reach Immich at its configured address. Immich may be down, or IMMICH_URL may be wrong.',
+  timeout: 'Immich did not answer the photo server in time.',
+  tls: "The photo server refused Immich's HTTPS certificate. Check the certificate, or use Immich's internal HTTP address in IMMICH_URL.",
+  redirect: 'Immich answered with a redirect. The photo server does not follow redirects. Check IMMICH_URL, including any path.',
+};
+
+const json = (res, status, body, headers = {}) => {
+  const text = JSON.stringify(body);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(text), 'Cache-Control': 'no-store', ...headers });
+  res.end(text);
+};
+
+export const failure = (res, kind, status = 502) => json(res, status, { kind, message: MESSAGES[kind] });
+
+export function errorKind(err) {
+  if (err?.name === 'TimeoutError') return 'timeout';
+  const code = err?.cause?.code || err?.code;
+  if (code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'UND_ERR_HEADERS_TIMEOUT' || code === 'ETIMEDOUT') return 'timeout';
+  if (TLS_CODES.has(code) || /certificate|SSL|TLS/i.test(err?.cause?.message || '')) return 'tls';
+  return 'network';
+}
+
+// A request that changes something must carry the API key header, which a
+// cross-site form cannot set, and must not come from another origin.
+function crossSite(req) {
+  if (req.method === 'GET' || req.method === 'HEAD') return false;
+  if (req.headers['x-api-key'] === undefined) return true;
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try {
+    return new URL(origin).host !== req.headers.host;
+  } catch {
+    return true;
+  }
+}
+
+async function readJsonBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_JSON_BYTES) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+// immich: the parsed IMMICH_URL from config.mjs. fetchImpl: for tests.
+export async function proxyImmich(req, res, immich, { fetchImpl = fetch } = {}) {
+  const url = new URL(req.url, 'http://localhost');
+  const path = url.pathname.slice(PREFIX.length);
+  const route = matchRoute(req.method, path);
+  if (!route) return json(res, 404, { kind: 'not-allowed', message: 'The photo server does not pass this request to Immich.' });
+  if (crossSite(req)) return json(res, 403, { kind: 'cross-site', message: 'Refused a request from another site.' });
+  if (!immich?.ok) return failure(res, 'not-configured');
+
+  const headers = {};
+  for (const name of FORWARD_REQUEST) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
+
+  let body;
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) {
+      return json(res, 415, { kind: 'invalid-request', message: 'Only JSON request bodies are passed to Immich.' });
+    }
+    body = await readJsonBody(req);
+    if (body === null) return json(res, 413, { kind: 'invalid-request', message: 'The request body is larger than 1 MB.' });
+    headers['content-length'] = String(body.length);
+  }
+
+  // Stop the call to Immich if the browser goes away first.
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  res.on('close', stop);
+
+  let upstream;
+  try {
+    upstream = await fetchImpl(`${immich.apiBase}${path}${url.search}`, {
+      method: req.method,
+      headers,
+      body,
+      redirect: 'manual',
+      signal: controller.signal,
+    });
+  } catch (err) {
+    res.off('close', stop);
+    if (controller.signal.aborted) return;
+    return failure(res, errorKind(err));
+  }
+
+  if (upstream.status >= 300 && upstream.status < 400) {
+    res.off('close', stop);
+    upstream.body?.cancel().catch(() => {});
+    return failure(res, 'redirect');
+  }
+
+  const out = { 'Cache-Control': 'no-store' };
+  for (const name of FORWARD_RESPONSE) {
+    const value = upstream.headers.get(name);
+    if (value !== null) out[name] = value;
+  }
+  // fetch decodes a compressed body, so the original length no longer applies.
+  if (upstream.headers.get('content-encoding')) delete out['content-length'];
+  res.writeHead(upstream.status, out);
+  if (!upstream.body || req.method === 'HEAD') {
+    res.off('close', stop);
+    res.end();
+    return;
+  }
+  const stream = Readable.fromWeb(upstream.body);
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
+  stream.on('end', () => res.off('close', stop));
+}
