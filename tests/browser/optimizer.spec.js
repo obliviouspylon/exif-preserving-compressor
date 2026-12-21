@@ -280,14 +280,20 @@ test.describe('optimizer panel', () => {
     expect(await page.locator('#optimizer-candidates-body tr').count()).toBeGreaterThan(2);
   });
 
-  test('moving the slider cancels a running optimization @compress', async ({ page }) => {
+  test('the slider is locked while optimizing and unlocks after cancel @compress', async ({ page }) => {
     await openWizard(page, sample);
+    const slider = page.locator('#wizard-quality-slider');
+    await expect(slider).toBeEnabled();
     await page.click('#optimize-btn');
     await expect(status(page)).toContainText('Testing quality');
-    await page.locator('#wizard-quality-slider').fill('60');
+    await expect(slider).toBeDisabled();
+    await page.click('#optimize-cancel-btn');
     await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'cancelled');
     await expect(status(page)).toContainText('Optimization cancelled');
-    await expect(page.locator('#wizard-quality-slider')).toHaveValue('60');
+    await expect(slider).toBeEnabled();
+    await slider.fill('60');
+    await expect(slider).toHaveValue('60');
+    await expect(page.locator('#wizard-quality-val')).toHaveText('60');
   });
 
   test('an accepted compressed file is kept until the user loads the recommendation @compress', async ({ page }) => {

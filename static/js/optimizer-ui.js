@@ -9,7 +9,8 @@
 //   into the viewer and moves the slider without a new encode.
 // - An image with an accepted compressed file keeps it until the user clicks
 //   "Load recommended candidate".
-// - Moving the slider cancels a running optimization of that image.
+// - The slider is disabled while this image is being optimized. Cancel
+//   first to move it.
 // - With no qualifying result, the current candidate and decision stay.
 //
 // fileItem.optimizer = { run, status, progress, result, policy, superseded }
@@ -22,6 +23,7 @@ import {
 import { estimateSeconds, formatEstimate } from './optimizer/search.js';
 import { optimizeImage } from './optimizer/controller.js';
 import { loadVerifiedCandidate, selectQuality } from './wizard.js';
+import { qualitySlider } from './dom.js';
 
 const STORAGE_KEY = 'optimizer-policy-v1';
 const $ = id => document.getElementById(id);
@@ -239,7 +241,8 @@ function startOptimization() {
   runOptimization(fileItem);
 }
 
-// Cancels this image's running optimization. Called by the slider.
+// Cancels this image's running optimization. Called by a manual quality
+// change such as "View" on a tested candidate.
 export function cancelOptimizationFor(fileItem) {
   const opt = fileItem && fileItem.optimizer;
   if (!opt || !opt.run) return;
@@ -362,6 +365,10 @@ export function renderOptimizer(fileItem) {
   els.summary.textContent = describePolicy(policy);
   const running = (fileItem.optimizer && fileItem.optimizer.status === 'optimizing') || !!fileItem.batchQueued;
   els.button.disabled = running;
+  // Locked so a stray drag cannot cancel the run. Cancel unlocks it.
+  const optimizing = !!fileItem.optimizer && fileItem.optimizer.status === 'optimizing';
+  qualitySlider.disabled = optimizing;
+  qualitySlider.title = optimizing ? 'Cancel the optimization to change the quality' : '';
   els.cancel.hidden = !running;
   els.estimate.textContent = fileItem.type === 'image/png'
     ? 'Lossless PNG: one check'
