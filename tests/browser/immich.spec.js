@@ -2,7 +2,7 @@
 // verified download into the compressor, in real browsers against the mock
 // Immich v4.0.0 server in deployment mode B (http://127.0.0.1:4174/compressor/,
 // see playwright.config.js).
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../helpers/tagged-user-agent.js';
 import { skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
 
 const MOCK = 'http://127.0.0.1:4174';
@@ -31,7 +31,10 @@ async function openLibrary(page, browserName, server = MOCK) {
 
 const cardNames = page => page.locator('#gallery-grid .gallery-card-name').allTextContents();
 
-// Requests this page sent, read from the mock's log by user agent and time.
+// Requests this test sent, read from the mock's log by user agent and time.
+// Each test has its own user agent (helpers/tagged-user-agent.js); with the
+// browser's default one, the measurement test's original downloads in the
+// same browser were counted here too.
 async function requestsSince(page, request, started) {
   const ua = await page.evaluate(() => navigator.userAgent);
   const log = await (await request.get(`${MOCK}/__mock/log`)).json();
