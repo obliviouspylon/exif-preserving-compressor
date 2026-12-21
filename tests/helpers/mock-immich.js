@@ -11,14 +11,12 @@
 // - a search that mixes deprecated fields (page, order) with the newer ones
 //   (filter, orderBy, cursor) answers 400.
 //
-// It can also stand in for the reverse proxy of the deployment modes:
-// `staticPrefix` serves static/ under that path with the mode B security
-// headers, and `corsOrigins` adds the mode C CORS headers for those origins.
+// Browsers never call it directly: the photo server (server/index.mjs) passes
+// their calls through, as it does to a real Immich server.
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
-import { dirname, extname, join, normalize, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync, crc32 } from 'node:zlib';
 import { loadSpec, createValidator } from './openapi.js';
@@ -26,13 +24,8 @@ import { jpegSize } from './image-meta.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..');
-const staticRoot = join(repo, 'static');
 
 export const MOCK_VERSION = { major: 4, minor: 0, patch: 0 };
-
-// The policy a proxy sends in deployment mode B. docs/phase3/deployment.md
-// quotes the same string; tests/unit/immich-deployment.test.js keeps them equal.
-export const MODE_B_CSP = "default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'";
 
 export const READ_ONLY_PERMISSIONS = [
   'server.about', 'user.read', 'asset.read', 'asset.view', 'asset.download', 'album.read', 'tag.read', 'face.read',
@@ -365,12 +358,6 @@ function search(state, body, ownerId) {
 // Server
 // ---------------------------------------------------------------------------
 
-const STATIC_TYPES = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png',
-  '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.wasm': 'application/wasm',
-};
-
 // Turns the document's path templates into matchers, longest literal first.
 function routeTable(spec) {
   const routes = [];
@@ -392,8 +379,6 @@ export function createMockImmich({
   library = defaultLibrary(),
   keys = { 'test-read-key': { name: 'Read only', permissions: READ_ONLY_PERMISSIONS } },
   sessionCookie = 'test-session-token',
-  corsOrigins = [],
-  staticPrefix = null,
   version = MOCK_VERSION,
   featureLevel = 1,
   // Damaged originals, by asset number, for the A04 download checks:
@@ -430,12 +415,6 @@ export function createMockImmich({
     message, error: { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 501: 'Not Implemented' }[status] || 'Error',
     statusCode: status, correlationId: randomUUID().slice(0, 8),
   });
-
-  function corsHeaders(req) {
-    const origin = req.headers.origin;
-    if (!origin || !corsOrigins.includes(origin)) return {};
-    return { 'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Access-Control-Expose-Headers': 'Content-Length, Content-Disposition, Content-Type' };
-  }
 
   // Which credential wins when a request carries both a login cookie and an
   // API key is not documented for v4.0.0. The mock assumes the worst case: the
@@ -546,36 +525,8 @@ export function createMockImmich({
     return Buffer.concat(chunks);
   }
 
-  async function serveStatic(req, res, pathname) {
-    if (pathname === staticPrefix.slice(0, -1)) {
-      res.writeHead(301, { Location: staticPrefix }).end();
-      return;
-    }
-    let path = decodeURIComponent(pathname.slice(staticPrefix.length - 1));
-    if (path.endsWith('/')) path += 'index.html';
-    const file = normalize(join(staticRoot, path));
-    if (!file.startsWith(staticRoot + sep)) return error(res, 403, 'Forbidden');
-    try {
-      if (!(await stat(file)).isFile()) throw new Error();
-      const body = await readFile(file);
-      res.writeHead(200, {
-        'Content-Type': STATIC_TYPES[extname(file).toLowerCase()] || 'application/octet-stream',
-        'Content-Security-Policy': MODE_B_CSP,
-        'X-Content-Type-Options': 'nosniff',
-        'Referrer-Policy': 'no-referrer',
-        'Cache-Control': 'no-store',
-      });
-      res.end(body);
-    } catch {
-      error(res, 404, 'Not found');
-    }
-  }
-
   async function handle(req, res) {
     const url = new URL(req.url, 'http://mock.invalid');
-    if (staticPrefix && (url.pathname.startsWith(staticPrefix) || url.pathname === staticPrefix.slice(0, -1))) {
-      return serveStatic(req, res, url.pathname);
-    }
     // Test controls, outside /api so no client ever reaches them by accident.
     if (url.pathname === '/__mock/log' && req.method === 'GET') return send(res, 200, { requests, writes });
     if (url.pathname === '/__mock/reset' && req.method === 'POST') {
@@ -596,26 +547,13 @@ export function createMockImmich({
       const status = Number(injected[1]);
       requests.push({ method: req.method, path: url.pathname, injected: status, cookie: !!req.headers.cookie });
       if (status >= 300 && status < 400) {
-        res.writeHead(status, { Location: 'https://login.example.invalid/', ...corsHeaders(req) });
+        res.writeHead(status, { Location: 'https://login.example.invalid/' });
         return res.end();
       }
-      return send(res, status, { message: 'Injected fault', statusCode: status }, corsHeaders(req));
+      return send(res, status, { message: 'Injected fault', statusCode: status });
     }
     if (!url.pathname.startsWith('/api/')) return error(res, 404, 'Not found');
     const path = url.pathname.slice(4);
-
-    // Mode C preflight, as the proxy snippet answers it.
-    if (req.method === 'OPTIONS') {
-      const cors = corsHeaders(req);
-      requests.push({ method: 'OPTIONS', path, origin: req.headers.origin ?? null, allowed: !!cors['Access-Control-Allow-Origin'] });
-      res.writeHead(204, cors['Access-Control-Allow-Origin'] ? {
-        ...cors,
-        'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE',
-        'Access-Control-Allow-Headers': 'x-api-key, content-type',
-        'Access-Control-Max-Age': '600',
-      } : {});
-      return res.end();
-    }
 
     const route = routes.find(r => r.regex.test(path));
     const op = route?.ops[req.method.toLowerCase()];
@@ -628,8 +566,7 @@ export function createMockImmich({
       contentType: req.headers['content-type'] ?? null,
       userAgent: req.headers['user-agent'] ?? null, time: Date.now(),
     });
-    const cors = corsHeaders(req);
-    const reply = (status, body, headers) => send(res, status, body, { ...cors, ...headers });
+    const reply = (status, body, headers) => send(res, status, body, headers);
     const fail = (status, message) => reply(status, {
       message, error: status === 401 ? 'Unauthorized' : status === 403 ? 'Forbidden' : status === 501 ? 'Not Implemented' : 'Bad Request',
       statusCode: status, correlationId: randomUUID().slice(0, 8),
@@ -676,7 +613,7 @@ export function createMockImmich({
       const result = handler({ body, params, auth, query: url.searchParams });
       if (result?.truncate) {
         // Announce the full length, send half, then drop the connection.
-        res.writeHead(200, { ...cors, ...result.headers, 'Content-Length': result.raw.length });
+        res.writeHead(200, { ...result.headers, 'Content-Length': result.raw.length });
         res.write(result.raw.subarray(0, result.raw.length >> 1));
         setTimeout(() => res.destroy(), 50);
         return;

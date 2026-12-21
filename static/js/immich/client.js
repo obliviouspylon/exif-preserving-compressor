@@ -1,15 +1,17 @@
-// Browser client for the Immich REST API (A02). Read-only in Phase 3 P0.
+// Browser client for the Immich REST API (A02, S02). Read-only in Phase 3 P0.
 //
+// - Requests go to the photo server's pass-through, `api/immich/` on the
+//   page's own origin, which forwards them to the Immich server it was set up
+//   with (server/immich-proxy.mjs). The browser never calls Immich itself.
 // - The API key lives only in the `session` variable of this module. It is
 //   never written to storage, the URL, the console or an error message, and a
-//   reload drops it.
-// - Every request goes to the one server given at connect time, and only to a
-//   route on the ROUTES list (routes.js). Nothing builds a URL from page content.
+//   reload drops it. It travels with each request; the server keeps nothing.
+// - Only routes on the ROUTES list (routes.js) are called. Nothing builds a
+//   URL from page content.
 // - Every request omits cookies and refuses redirects (API_FETCH_OPTIONS).
 // - The routes, permissions and DTOs are those of the pinned Immich v4.0.0
 //   document (tests/fixtures/immich/openapi-v4.0.0.json).
-import { checkReachability, API_FETCH_OPTIONS } from './reachability.js';
-import { connectionError, kindForStatus } from './connection-errors.js';
+import { connectionError, kindForStatus, CONNECTION_ERRORS } from './connection-errors.js';
 import { verifyOriginal } from './verify-original.js';
 import { ROUTES, UUID } from './routes.js';
 
@@ -48,6 +50,12 @@ const MAX_THUMBNAIL_BYTES = 10 * 1024 * 1024;
 const SEARCH_FIELDS = new Set(['size', 'withExif', 'filter', 'orderBy', 'cursor']);
 export const SEARCH_FILTER_FIELDS = new Set(['type', 'visibility', 'fileSizeInBytes', 'takenAt', 'isFavorite', 'hasAlbums', 'albumIds', 'tagIds', 'rating', 'id', 'or']);
 
+// Every API call uses these options: no cookies, no redirects, no cache.
+export const API_FETCH_OPTIONS = Object.freeze({ credentials: 'omit', redirect: 'error', cache: 'no-store', mode: 'same-origin' });
+
+// The pass-through on the page's own origin.
+export const defaultApiBase = () => new URL('api/immich', globalThis.location.href).href;
+
 export function versionStatus(v) {
   if (!v || !Number.isInteger(v.major)) return 'unknown';
   const text = `${v.major}.${v.minor}.${v.patch}`;
@@ -65,8 +73,9 @@ export class ImmichRequestError extends Error {
   }
 }
 
-// One client per page. Tests create their own with a fake fetch.
-export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a), reach = checkReachability } = {}) {
+// One client per page. Tests pass their own fetch and the address of a photo
+// server's pass-through.
+export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a), apiBase = null } = {}) {
   // { server, key, controller, info }. Null when disconnected.
   let session = null;
   const listeners = new Set();
@@ -111,7 +120,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     } catch (err) {
       if (err?.name === 'AbortError') throw err;
       if (err?.name === 'TimeoutError') throw new ImmichRequestError('timeout', `Immich did not answer within ${Math.round(timeoutMs / 1000)} seconds.`);
-      throw new ImmichRequestError('network', 'The request to Immich failed. The server may be unreachable.');
+      throw new ImmichRequestError('no-server', CONNECTION_ERRORS['no-server'].message);
     }
     if (session !== s) throw new DOMException('Disconnected', 'AbortError');
     return res;
@@ -119,12 +128,17 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
 
   async function errorFor(res) {
     let message = '';
+    let data = null;
     try {
-      const data = await res.json();
+      data = await res.json();
       if (typeof data?.message === 'string') message = data.message;
       else if (Array.isArray(data?.message)) message = data.message.join('; ');
     } catch {
       // Not JSON.
+    }
+    // The photo server's own errors (502 and 504) name their kind.
+    if ((res.status === 502 || res.status === 504) && CONNECTION_ERRORS[data?.kind]) {
+      return new ImmichRequestError(data.kind, message || CONNECTION_ERRORS[data.kind].message, res.status);
     }
     const kind = kindForStatus(res.status) || 'unavailable';
     return new ImmichRequestError(kind, message ? `Immich answered ${res.status}: ${message}` : `Immich answered ${res.status}.`, res.status);
@@ -141,14 +155,15 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     return session;
   }
 
-  async function connect(serverInput, key, { pageOverrides } = {}) {
+  // immichUrl: the Immich address the photo server reports, shown to the user.
+  async function connect(key, { immichUrl = '' } = {}) {
     disconnect();
     const keyText = String(key ?? '').trim();
     if (!keyText) return connectionError('auth', { message: 'Enter an API key.' });
 
-    const reached = await reach(serverInput, pageOverrides);
-    if (!reached.ok) return reached;
-    const s = { server: reached.server, key: keyText, controller: new AbortController(), info: null };
+    const base = String(apiBase || defaultApiBase()).replace(/\/+$/, '');
+    const server = { apiBase: base, origin: new URL(base).origin, display: immichUrl || 'Immich' };
+    const s = { server, key: keyText, controller: new AbortController(), info: null };
     session = s;
     const fail = (kind, extra) => {
       if (session === s) session = null;
@@ -156,6 +171,10 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     };
 
     try {
+      // The ping needs no key, so the key is never sent before the server
+      // has shown it reaches Immich.
+      const pong = await requestJson(s, 'ping', { key: null });
+      if (pong?.res !== 'pong') return fail('not-immich');
       const version = await requestJson(s, 'version', { key: null });
       const status = versionStatus(version);
       if (status === 'unsupported' || status === 'unknown') {
@@ -219,8 +238,11 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
       emit();
       return { ok: true, ...publicState() };
     } catch (err) {
-      if (err instanceof ImmichRequestError) return fail(err.kind === 'not-immich' ? 'not-immich' : err.kind === 'timeout' ? 'timeout' : err.kind === 'auth' ? 'auth' : err.kind === 'network' ? 'network' : 'unavailable', { status: err.status });
-      if (err?.name === 'AbortError') return fail('network', { message: 'The connection was cancelled.' });
+      if (err instanceof ImmichRequestError) {
+        const kind = CONNECTION_ERRORS[err.kind] && err.kind !== 'forbidden' ? err.kind : 'unavailable';
+        return fail(kind, { status: err.status, ...(kind === err.kind && err.status >= 502 ? { message: err.message } : {}) });
+      }
+      if (err?.name === 'AbortError') return fail('no-server', { message: 'The connection was cancelled.' });
       throw err;
     }
   }

@@ -106,15 +106,18 @@ test('Reduced motion turns off transitions and smooth scrolling', async ({ page 
 });
 
 // Phase 3: the Immich connection form, the connected panel, the gallery and
-// its details drawer, against the mock server. Windows WebKit uses mode C,
-// because it sends the login cookie in mode B (see immich.spec.js).
-test('axe finds no WCAG A or AA problems in the Immich connection and gallery', async ({ page, browserName }) => {
-  const modeC = browserName === 'webkit' && process.platform === 'win32';
-  await page.goto(modeC ? 'http://localhost:4173/' : 'http://127.0.0.1:4174/compressor/');
+// its details drawer, through the photo server in front of the mock (S02),
+// and the browser-only notice.
+test('axe finds no WCAG A or AA problems in the Immich connection and gallery', async ({ page }) => {
   const problems = [];
+  await page.goto('http://127.0.0.1:4173/');
   await page.getByRole('tab', { name: 'Immich library' }).click();
+  await expect(page.locator('#immich-mode-note')).toContainText('browser-only mode');
+  problems.push(...await scan(page, 'Immich tab, browser-only mode'));
+  await page.goto('http://127.0.0.1:4176/');
+  await page.getByRole('tab', { name: 'Immich library' }).click();
+  await expect(page.getByRole('button', { name: 'Test and connect' })).toBeEnabled();
   problems.push(...await scan(page, 'Immich connection form'));
-  await page.locator('#immich-server-url').fill('http://127.0.0.1:4174');
   await page.locator('#immich-api-key').fill('wrong-key');
   await page.getByRole('button', { name: 'Test and connect' }).click();
   await expect(page.locator('#immich-connect-result')).toContainText('API key not accepted');

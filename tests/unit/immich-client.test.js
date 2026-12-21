@@ -3,7 +3,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadSpec } from '../helpers/openapi.js';
 import { startMockImmich, uuid, READ_ONLY_PERMISSIONS } from '../helpers/mock-immich.js';
-import { checkReachability } from '../../static/js/immich/reachability.js';
+import { startPhotoServer } from '../helpers/photo-server.js';
 import {
   createImmichClient, ROUTES, versionStatus, REQUIRED_PERMISSIONS, SEARCH_FILTER_FIELDS, isReadPermission,
 } from '../../static/js/immich/client.js';
@@ -17,16 +17,19 @@ const KEYS = {
   'bare-key': { name: 'Required only', permissions: REQUIRED_PERMISSIONS },
 };
 let mock;
-before(async () => { mock = await startMockImmich({ keys: KEYS }); });
-after(() => mock.close());
+let photo;
+before(async () => {
+  mock = await startMockImmich({ keys: KEYS });
+  photo = await startPhotoServer(mock.origin);
+});
+after(async () => {
+  await photo.close();
+  await mock.close();
+});
 beforeEach(() => mock.reset());
 
-const page = { protocol: 'http:', origin: 'http://app.test' };
-function client(fetchImpl = (...a) => fetch(...a)) {
-  return createImmichClient({
-    fetchImpl,
-    reach: input => checkReachability(input, { fetch: fetchImpl, page }),
-  });
+function client(fetchImpl = (...a) => fetch(...a), apiBase = photo.apiBase) {
+  return createImmichClient({ fetchImpl, apiBase });
 }
 
 test('every route on the allowlist exists in v4.0.0, and only search uses POST', () => {
@@ -56,7 +59,8 @@ test('read and write permissions are told apart', () => {
 
 test('connect with a read-only key: account, tested version, permissions, no warnings', async () => {
   const c = client();
-  const r = await c.connect(`${mock.origin}/api/`, 'read-key');
+  const r = await c.connect('read-key', { immichUrl: mock.origin });
+  assert.equal(c.state().server, mock.origin);
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(r.version, '4.0.0');
   assert.equal(r.versionStatus, 'tested');
@@ -69,37 +73,46 @@ test('connect with a read-only key: account, tested version, permissions, no war
 
 test('the key never appears in the client state', async () => {
   const c = client();
-  await c.connect(mock.origin, 'read-key');
+  await c.connect('read-key');
   assert.ok(!JSON.stringify(c.state()).includes('read-key'));
 });
 
 test('a wrong key, a missing permission and a missing optional permission', async () => {
-  const wrong = await client().connect(mock.origin, 'nope');
+  const wrong = await client().connect('nope');
   assert.equal(wrong.kind, 'auth');
-  const missing = await client().connect(mock.origin, 'no-download');
+  const missing = await client().connect('no-download');
   assert.equal(missing.kind, 'forbidden');
   assert.deepEqual(missing.missing, ['asset.download']);
   assert.match(missing.message, /asset\.download/);
-  const bare = await client().connect(mock.origin, 'bare-key');
+  const bare = await client().connect('bare-key');
   assert.equal(bare.ok, true);
   assert.deepEqual(bare.capabilities.optional.filter(o => !o.granted).map(o => o.name), ['server.about', 'tag.read', 'face.read']);
-  const empty = await client().connect(mock.origin, '   ');
+  const empty = await client().connect('   ');
   assert.equal(empty.kind, 'auth');
 });
 
 test('a key that can change the library gets a warning', async () => {
-  const all = await client().connect(mock.origin, 'all-key');
+  const all = await client().connect('all-key');
   assert.equal(all.ok, true);
   assert.match(all.warnings.join(' '), /every permission/);
-  const del = await client().connect(mock.origin, 'delete-key');
+  const del = await client().connect('delete-key');
   assert.match(del.warnings.join(' '), /asset\.delete/);
 });
 
-test('a browser that sends the login cookie is refused', async () => {
-  // Emulates Playwright's Windows WebKit, which sends cookies despite credentials: 'omit'.
-  const leaky = (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: 'immich_access_token=test-session-token' } });
+// Emulates Playwright's Windows WebKit, which sends cookies despite credentials: 'omit'.
+const leaky = (url, options) => fetch(url, { ...options, headers: { ...options.headers, Cookie: 'immich_access_token=test-session-token' } });
+
+test('the photo server drops a login cookie the browser sends, so the key authenticates', async () => {
   const c = client(leaky);
-  const r = await c.connect(mock.origin, 'read-key');
+  const r = await c.connect('read-key');
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.ok(mock.requests.every(q => !q.cookie));
+});
+
+test('a login cookie that reaches Immich anyway is refused', async () => {
+  // Calls the mock directly, as a proxy that passed cookies would.
+  const c = client(leaky, `${mock.origin}/api`);
+  const r = await c.connect('read-key');
   assert.equal(r.ok, false);
   assert.equal(r.kind, 'session-cookie');
   assert.equal(c.connected, false);
@@ -108,8 +121,9 @@ test('a browser that sends the login cookie is refused', async () => {
 test('unverified and unsupported versions', async () => {
   for (const [version, expected] of [[{ major: 4, minor: 1, patch: 0 }, 'unverified'], [{ major: 3, minor: 4, patch: 3 }, 'unsupported-version']]) {
     const other = await startMockImmich({ keys: KEYS, version });
+    const otherPhoto = await startPhotoServer(other.origin);
     try {
-      const r = await client().connect(other.origin, 'read-key');
+      const r = await client(undefined, otherPhoto.apiBase).connect('read-key');
       if (expected === 'unverified') {
         assert.equal(r.ok, true);
         assert.equal(r.versionStatus, 'unverified');
@@ -118,6 +132,7 @@ test('unverified and unsupported versions', async () => {
         assert.equal(r.kind, expected);
       }
     } finally {
+      await otherPhoto.close();
       await other.close();
     }
   }
@@ -125,7 +140,7 @@ test('unverified and unsupported versions', async () => {
 
 test('search, albums, asset and thumbnail after connecting', async () => {
   const c = client();
-  await c.connect(mock.origin, 'read-key');
+  await c.connect('read-key');
   const page1 = await c.search({ size: 5, withExif: true, filter: { type: { eq: 'IMAGE' } }, orderBy: { field: 'fileSizeInBytes', direction: 'desc' } });
   assert.equal(page1.items.length, 5);
   assert.ok(page1.nextCursor);
@@ -142,7 +157,7 @@ test('search, albums, asset and thumbnail after connecting', async () => {
 test('requests are refused before they leave the client when they break the rules', async () => {
   const c = client();
   await assert.rejects(c.search({}), /Not connected/);
-  await c.connect(mock.origin, 'read-key');
+  await c.connect('read-key');
   await assert.rejects(c.asset('../users/me'), /UUID/);
   await assert.rejects(c.search({ filter: { make: { eq: 'Canon' } } }), /not used/);
   await assert.rejects(c.search({ page: 2 }), /not used/);
@@ -151,13 +166,13 @@ test('requests are refused before they leave the client when they break the rule
 
 test('an HTTP error carries the kind and the server message', async () => {
   const c = client();
-  await c.connect(mock.origin, 'read-key');
+  await c.connect('read-key');
   await assert.rejects(c.asset(uuid('asset', 999)), err => err.kind === 'unavailable' || err.status === 400);
 });
 
 test('disconnect drops the key and cancels a request in flight', async () => {
   const c = client();
-  await c.connect(mock.origin, 'read-key');
+  await c.connect('read-key');
   mock.setFault('POST /search/metadata', { delayMs: 500 });
   const pending = c.search({ size: 5 });
   setTimeout(() => c.disconnect(), 50);
@@ -170,7 +185,7 @@ test('change listeners hear connect and disconnect', async () => {
   const c = client();
   const seen = [];
   c.onChange(s => seen.push(s.connected));
-  await c.connect(mock.origin, 'read-key');
+  await c.connect('read-key');
   c.disconnect();
   assert.deepEqual(seen, [true, false]);
 });

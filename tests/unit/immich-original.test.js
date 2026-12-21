@@ -4,24 +4,28 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { startMockImmich, uuid } from '../helpers/mock-immich.js';
-import { checkReachability } from '../../static/js/immich/reachability.js';
+import { startPhotoServer } from '../helpers/photo-server.js';
 import { createImmichClient } from '../../static/js/immich/client.js';
 import { importAssets } from '../../static/js/immich/source-adapter.js';
 import { summarize } from '../../static/js/immich/gallery-model.js';
 import { checksumToHex, sha1Hex, sniffType, verifyOriginal } from '../../static/js/immich/verify-original.js';
 
 let mock;
+let photo;
 before(async () => {
   mock = await startMockImmich({ damage: { 2: 'truncate', 3: 'corrupt', 4: 'short', 5: 'html' } });
+  photo = await startPhotoServer(mock.origin);
 });
-after(() => mock.close());
+after(async () => {
+  await photo.close();
+  await mock.close();
+});
 beforeEach(() => mock.reset());
 
-const page = { protocol: 'http:', origin: 'http://app.test' };
 async function connected() {
   const fetchImpl = (...a) => fetch(...a);
-  const c = createImmichClient({ fetchImpl, reach: input => checkReachability(input, { fetch: fetchImpl, page }) });
-  const r = await c.connect(mock.origin, 'test-read-key');
+  const c = createImmichClient({ fetchImpl, apiBase: photo.apiBase });
+  const r = await c.connect('test-read-key');
   assert.equal(r.ok, true);
   return c;
 }

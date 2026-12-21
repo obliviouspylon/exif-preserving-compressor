@@ -2,9 +2,25 @@
 // repo-local cache and browser paths (scripts/local-env.mjs).
 import { defineConfig, devices } from '@playwright/test';
 
+// Browser-only mode: static/ served as plain files, as on GitHub Pages.
 const PORT = 4173;
+// Mock Immich v4.0.0 servers (tests/helpers/mock-immich.js). Browsers never
+// call them; the photo servers below pass calls through to them.
 const MOCK_PORT = 4174;
 const LARGE_MOCK_PORT = 4175;
+// Server mode: the photo server (server/index.mjs) in front of each mock, and
+// one without IMMICH_URL.
+const PHOTO_PORT = 4176;
+const LARGE_PHOTO_PORT = 4177;
+const BARE_PHOTO_PORT = 4178;
+
+const photoServer = (port, immichPort) => ({
+  command: `node server/index.mjs ${port}`,
+  url: `http://127.0.0.1:${port}/api/status`,
+  env: immichPort ? { IMMICH_URL: `http://127.0.0.1:${immichPort}` } : {},
+  reuseExistingServer: false,
+  timeout: 30_000,
+});
 
 export default defineConfig({
   testDir: 'tests/browser',
@@ -39,20 +55,20 @@ export default defineConfig({
       timeout: 30_000,
     },
     {
-      // Mock Immich v4.0.0 (tests/helpers/mock-immich.js). It also serves the
-      // app under /compressor/ as deployment mode B, and sends mode C CORS
-      // headers to http://localhost:${PORT} only.
-      command: `node scripts/mock-immich.mjs ${MOCK_PORT} --static /compressor/ --cors-origin http://localhost:${PORT}`,
+      command: `node scripts/mock-immich.mjs ${MOCK_PORT}`,
       url: `http://127.0.0.1:${MOCK_PORT}/api/server/ping`,
       reuseExistingServer: false,
       timeout: 30_000,
     },
     {
       // A larger library, for paging tests: the default assets plus 1,200.
-      command: `node scripts/mock-immich.mjs ${LARGE_MOCK_PORT} --static /compressor/ --extra 1200 --damage 2:truncate,3:corrupt,4:short,5:html --cors-origin http://localhost:${PORT}`,
+      command: `node scripts/mock-immich.mjs ${LARGE_MOCK_PORT} --extra 1200 --damage 2:truncate,3:corrupt,4:short,5:html`,
       url: `http://127.0.0.1:${LARGE_MOCK_PORT}/api/server/ping`,
       reuseExistingServer: false,
       timeout: 30_000,
     },
+    photoServer(PHOTO_PORT, MOCK_PORT),
+    photoServer(LARGE_PHOTO_PORT, LARGE_MOCK_PORT),
+    photoServer(BARE_PHOTO_PORT, null),
   ],
 });

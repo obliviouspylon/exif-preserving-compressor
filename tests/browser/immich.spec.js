@@ -1,30 +1,26 @@
 // A02, A03 and A04: the Immich connection form, the library gallery and the
-// verified download into the compressor, in real browsers against the mock
-// Immich v4.0.0 server in deployment mode B (http://127.0.0.1:4174/compressor/,
-// see playwright.config.js).
+// verified download into the compressor, in real browsers. The page is served
+// by the photo server on 4176, which passes calls through to the mock Immich
+// v4.0.0 server on 4174 (S02, playwright.config.js). The large library is
+// behind the photo server on 4177.
 import { test, expect } from '../helpers/tagged-user-agent.js';
 import { skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
 
 const MOCK = 'http://127.0.0.1:4174';
-const APP = `${MOCK}/compressor/`;
+const APP = 'http://127.0.0.1:4176/';
+const LARGE_APP = 'http://127.0.0.1:4177/';
 const KEY = 'test-read-key';
 
-// Playwright's Windows WebKit sends the login cookie on same-origin requests,
-// so the app refuses mode B there. The gallery tests run that browser in mode
-// C instead: the page on http://localhost:4173, the API on 127.0.0.1 with CORS.
-const modeC = browserName => browserName === 'webkit' && process.platform === 'win32';
-
-async function connect(page, key = KEY, { app = APP, server = MOCK } = {}) {
+async function connect(page, key = KEY, { app = APP } = {}) {
   await page.goto(app);
   await page.getByRole('tab', { name: 'Immich library' }).click();
-  if (app === APP) await expect(page.locator('#immich-server-url')).toHaveValue(MOCK);
-  await page.locator('#immich-server-url').fill(server);
+  await expect(page.getByRole('button', { name: 'Test and connect' })).toBeEnabled();
   await page.locator('#immich-api-key').fill(key);
   await page.getByRole('button', { name: 'Test and connect' }).click();
 }
 
-async function openLibrary(page, browserName, server = MOCK) {
-  await connect(page, KEY, modeC(browserName) ? { app: 'http://localhost:4173/', server } : { app: server === MOCK ? APP : `${server}/compressor/`, server });
+async function openLibrary(page, app = APP) {
+  await connect(page, KEY, { app });
   await page.getByRole('button', { name: 'Open library' }).click();
   await expect(page.locator('#gallery-status')).toContainText('loaded');
 }
@@ -32,9 +28,10 @@ async function openLibrary(page, browserName, server = MOCK) {
 const cardNames = page => page.locator('#gallery-grid .gallery-card-name').allTextContents();
 
 // Requests this test sent, read from the mock's log by user agent and time.
-// Each test has its own user agent (helpers/tagged-user-agent.js); with the
-// browser's default one, the measurement test's original downloads in the
-// same browser were counted here too.
+// The photo server forwards the browser's user agent. Each test has its own
+// (helpers/tagged-user-agent.js); with the browser's default one, the
+// measurement test's original downloads in the same browser were counted here
+// too.
 async function requestsSince(page, request, started) {
   const ua = await page.evaluate(() => navigator.userAgent);
   const log = await (await request.get(`${MOCK}/__mock/log`)).json();
@@ -51,10 +48,10 @@ test('local files stay the default source', async ({ page }) => {
   await expect(page.locator('#immich-connect-form')).toBeHidden();
 });
 
-test('connect: version, account and permissions are shown, and the key is cleared from the field', async ({ page, browserName }) => {
-  test.skip(browserName === 'webkit' && process.platform === 'win32', 'Windows WebKit sends the login cookie; see the cookie test');
+test('connect: version, account and permissions are shown, and the key is cleared from the field', async ({ page }) => {
   await connect(page);
   await expect(page.locator('#immich-connected')).toBeVisible();
+  await expect(page.locator('#immich-fact-server')).toHaveText(MOCK);
   await expect(page.locator('#immich-fact-version')).toHaveText('4.0.0 (tested)');
   await expect(page.locator('#immich-fact-account')).toHaveText('Test Owner (owner@example.test)');
   await expect(page.locator('#immich-permission-rows tr')).toHaveCount(8);
@@ -70,15 +67,13 @@ test('a wrong key is reported and nothing connects', async ({ page }) => {
   await expect(page.locator('#immich-connected')).toBeHidden();
 });
 
-test('the key is in no browser storage after connecting and disconnecting', async ({ page, browserName }) => {
-  test.skip(browserName === 'webkit' && process.platform === 'win32', 'Windows WebKit cannot connect in mode B');
+test('the key is in no browser storage after connecting and disconnecting', async ({ page }) => {
   const logs = [];
   page.on('console', m => logs.push(m.text()));
+  // An address remembered by an earlier version is removed.
   await page.goto(APP);
-  await page.getByRole('tab', { name: 'Immich library' }).click();
-  await page.locator('#immich-remember').check();
-  await page.locator('#immich-api-key').fill(KEY);
-  await page.getByRole('button', { name: 'Test and connect' }).click();
+  await page.evaluate(() => localStorage.setItem('immich.serverUrl', 'https://old.example'));
+  await connect(page);
   await expect(page.locator('#immich-connected')).toBeVisible();
   const stored = await page.evaluate(async () => {
     const all = [];
@@ -86,9 +81,8 @@ test('the key is in no browser storage after connecting and disconnecting', asyn
     const dbs = indexedDB.databases ? await indexedDB.databases() : [];
     return { all, dbs: dbs.map(d => d.name), cookie: document.cookie, url: location.href };
   });
-  // Only the remembered server address; other entries are layout preferences.
-  expect(stored.all.filter(v => /immich/i.test(v))).toEqual(['immich.serverUrl']);
-  expect(stored.all).toContain(MOCK);
+  // Nothing about Immich; the remaining entries are layout preferences.
+  expect(stored.all.filter(v => /immich/i.test(v))).toEqual([]);
   expect(stored.all.some(v => v.includes(KEY))).toBe(false);
   expect(stored.dbs).toEqual([]);
   expect(stored.cookie).not.toContain(KEY);
@@ -99,21 +93,23 @@ test('the key is in no browser storage after connecting and disconnecting', asyn
   expect(await page.content()).not.toContain(KEY);
 });
 
-test('a browser that sends the Immich login cookie is refused', async ({ page, browserName }) => {
+// Playwright's Windows WebKit sends same-origin cookies despite
+// credentials: 'omit'. The photo server drops them, so every browser
+// connects with the key alone.
+test('a login cookie on the page never reaches Immich', async ({ page, request }) => {
+  const started = Date.now();
   await page.goto(APP);
   await page.evaluate(() => { document.cookie = 'immich_access_token=test-session-token; path=/'; });
   await connect(page);
-  if (browserName === 'webkit' && process.platform === 'win32') {
-    await expect(page.locator('#immich-connect-result')).toContainText('Login session used instead of the key');
-    await expect(page.locator('#immich-connected')).toBeHidden();
-  } else {
-    await expect(page.locator('#immich-connected')).toBeVisible();
-  }
+  await expect(page.locator('#immich-connected')).toBeVisible();
+  const { requests } = await requestsSince(page, request, started);
+  expect(requests.length).toBeGreaterThan(0);
+  for (const r of requests) expect(r.cookie, r.route).toBe(false);
 });
 
 test.describe('gallery', () => {
-  test('loads JPEG and PNG photos, largest first, with thumbnails and badges', async ({ page, browserName }) => {
-    await openLibrary(page, browserName);
+  test('loads JPEG and PNG photos, largest first, with thumbnails and badges', async ({ page }) => {
+    await openLibrary(page);
     await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '11');
     const names = await cardNames(page);
     expect(names[0]).toBe('mesh-gradient-2000x1225.jpg');
@@ -127,8 +123,8 @@ test.describe('gallery', () => {
     await expect(shared.locator('.gallery-badge')).toHaveText(['Shared']);
   });
 
-  test('server and local filters', async ({ page, browserName }) => {
-    await openLibrary(page, browserName);
+  test('server and local filters', async ({ page }) => {
+    await openLibrary(page);
     await page.locator('#gallery-album').selectOption({ label: 'Trips (2)' });
     await page.getByRole('button', { name: 'Apply' }).click();
     await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '2');
@@ -150,14 +146,14 @@ test.describe('gallery', () => {
     await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '13');
   });
 
-  test('sort by file name reorders the loaded assets', async ({ page, browserName }) => {
-    await openLibrary(page, browserName);
+  test('sort by file name reorders the loaded assets', async ({ page }) => {
+    await openLibrary(page);
     await page.locator('#gallery-sort').selectOption('name-asc');
     await expect(page.locator('#gallery-grid .gallery-card-name').first()).toHaveText('alpha_scene.png');
   });
 
-  test('selection: shift-click range, totals, hidden selections, deselect unsupported', async ({ page, browserName }) => {
-    await openLibrary(page, browserName);
+  test('selection: shift-click range, totals, hidden selections, deselect unsupported', async ({ page }) => {
+    await openLibrary(page);
     const boxes = page.locator('#gallery-grid .gallery-card input[type=checkbox]');
     await boxes.nth(0).check();
     await boxes.nth(2).click({ modifiers: ['Shift'] });
@@ -185,8 +181,8 @@ test.describe('gallery', () => {
     await expect(page.locator('#gallery-open-btn')).toBeDisabled();
   });
 
-  test('details drawer shows Immich values, albums and tags', async ({ page, browserName }) => {
-    await openLibrary(page, browserName);
+  test('details drawer shows Immich values, albums and tags', async ({ page }) => {
+    await openLibrary(page);
     await page.getByRole('button', { name: /^Details: scene\.jpg / }).click();
     const drawer = page.locator('#gallery-details');
     await expect(drawer).toBeVisible();
@@ -203,9 +199,9 @@ test.describe('gallery', () => {
     await expect(drawer).toBeHidden();
   });
 
-  test('browsing sends only reads, with the key and without cookies', async ({ page, request, browserName }) => {
+  test('browsing sends only reads, with the key and without cookies', async ({ page, request }) => {
     const started = Date.now();
-    await openLibrary(page, browserName);
+    await openLibrary(page);
     await page.getByRole('button', { name: /^Details: scene\.jpg / }).click();
     await expect(page.locator('#gallery-details')).toContainText('Harbour at dusk');
     const { requests, writes } = await requestsSince(page, request, started);
@@ -221,8 +217,8 @@ test.describe('gallery', () => {
     expect(api.some(r => r.route === 'GET /assets/{id}/original')).toBe(false);
   });
 
-  test('disconnect clears the gallery and returns to the connection form', async ({ page, browserName }) => {
-    await openLibrary(page, browserName);
+  test('disconnect clears the gallery and returns to the connection form', async ({ page }) => {
+    await openLibrary(page);
     await page.locator('#gallery-grid .gallery-card input[type=checkbox]').first().check();
     await page.getByRole('button', { name: 'Disconnect' }).click();
     await expect(page.locator('#view-upload')).toBeVisible();
@@ -232,8 +228,8 @@ test.describe('gallery', () => {
     await expect(page.locator('#gallery-selection-summary')).toHaveText('Nothing selected');
   });
 
-  test('paging: pages load as the grid scrolls, and Load all fetches the rest', async ({ page, browserName }) => {
-    await openLibrary(page, browserName, 'http://127.0.0.1:4175');
+  test('paging: pages load as the grid scrolls, and Load all fetches the rest', async ({ page }) => {
+    await openLibrary(page, LARGE_APP);
     await expect(page.locator('#gallery-status')).toContainText('250 assets loaded so far');
     // The default format filter is local, so the note says what it covers.
     await expect(page.locator('#gallery-local-note')).toBeVisible();
@@ -263,9 +259,9 @@ test.describe('download into the compressor', () => {
 
   const select = (page, name) => page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
 
-  test('verified originals open in the compressor, marked as Immich, with reads only @compress', async ({ page, request, browserName }) => {
+  test('verified originals open in the compressor, marked as Immich, with reads only @compress', async ({ page, request }) => {
     const started = Date.now();
-    await openLibrary(page, browserName);
+    await openLibrary(page);
     await select(page, 'scene.jpg');
     await select(page, 'png_icc.png');
     await page.getByRole('button', { name: 'Open in compressor' }).click();
@@ -287,10 +283,10 @@ test.describe('download into the compressor', () => {
     await expect(page.locator('#queue-list .queue-source')).toHaveText(['Immich', 'Immich']);
   });
 
-  test('damaged downloads are refused and listed, and nothing reaches the queue @compress', async ({ page, browserName }) => {
+  test('damaged downloads are refused and listed, and nothing reaches the queue @compress', async ({ page }) => {
     // On this mock orient_6.jpg drops the connection and p3_scene.jpg has a
     // flipped byte (playwright.config.js, --damage).
-    await openLibrary(page, browserName, 'http://127.0.0.1:4175');
+    await openLibrary(page, LARGE_APP);
     await page.locator('#gallery-album').selectOption({ label: 'Family (2)' });
     await page.getByRole('button', { name: 'Apply' }).click();
     await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '2');
@@ -314,10 +310,10 @@ test.describe('library measurement', () => {
     await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
   });
 
-  test('counts the library, measures a sample and offers a JSON report, with reads only @compress', async ({ page, request, browserName }) => {
+  test('counts the library, measures a sample and offers a JSON report, with reads only @compress', async ({ page, request }) => {
     test.setTimeout(120_000);
     const started = Date.now();
-    await openLibrary(page, browserName);
+    await openLibrary(page);
     await page.getByText('Measure the library (P0 gate)').click();
     await page.getByLabel('Sample size').fill('2');
     await page.getByRole('button', { name: 'Start measuring' }).click();

@@ -3,20 +3,26 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { startMockImmich, defaultLibrary } from '../helpers/mock-immich.js';
-import { checkReachability } from '../../static/js/immich/reachability.js';
+import { startPhotoServer } from '../helpers/photo-server.js';
 import { createImmichClient } from '../../static/js/immich/client.js';
 import { category, rng, sample, savingsEstimate, measureLibrary, censusOf } from '../../static/js/immich/measure.js';
 
 let mock;
-before(async () => { mock = await startMockImmich({ library: defaultLibrary({ extra: 30 }), damage: { 3: 'corrupt' } }); });
-after(() => mock.close());
+let photo;
+before(async () => {
+  mock = await startMockImmich({ library: defaultLibrary({ extra: 30 }), damage: { 3: 'corrupt' } });
+  photo = await startPhotoServer(mock.origin);
+});
+after(async () => {
+  await photo.close();
+  await mock.close();
+});
 beforeEach(() => mock.reset());
 
-const page = { protocol: 'http:', origin: 'http://app.test' };
 async function connected() {
   const fetchImpl = (...a) => fetch(...a);
-  const c = createImmichClient({ fetchImpl, reach: input => checkReachability(input, { fetch: fetchImpl, page }) });
-  assert.equal((await c.connect(mock.origin, 'test-read-key')).ok, true);
+  const c = createImmichClient({ fetchImpl, apiBase: photo.apiBase });
+  assert.equal((await c.connect('test-read-key')).ok, true);
   return c;
 }
 

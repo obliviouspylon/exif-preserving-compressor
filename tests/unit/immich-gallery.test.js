@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadSpec, createValidator } from '../helpers/openapi.js';
 import { startMockImmich, defaultLibrary, uuid, READ_ONLY_PERMISSIONS } from '../helpers/mock-immich.js';
-import { checkReachability } from '../../static/js/immich/reachability.js';
+import { startPhotoServer } from '../helpers/photo-server.js';
 import { createImmichClient } from '../../static/js/immich/client.js';
 import {
   buildSearch, SORTS, DEFAULT_FILTERS, summarize, protectionReasons, applyLocal, hasLocalNarrowing,
@@ -15,15 +15,20 @@ const v = createValidator(loadSpec('4.0.0'));
 const searchSchema = v.requestSchema('/search/metadata', 'post');
 const ME = uuid('user', 1);
 let mock;
+let photo;
 let client;
 
 before(async () => {
   mock = await startMockImmich({ library: defaultLibrary({ extra: 2000 }), keys: { k: { name: 'r', permissions: READ_ONLY_PERMISSIONS } } });
+  photo = await startPhotoServer(mock.origin);
   const f = (...a) => fetch(...a);
-  client = createImmichClient({ fetchImpl: f, reach: i => checkReachability(i, { fetch: f, page: { protocol: 'http:', origin: 'x' } }) });
-  assert.equal((await client.connect(mock.origin, 'k')).ok, true);
+  client = createImmichClient({ fetchImpl: f, apiBase: photo.apiBase });
+  assert.equal((await client.connect('k')).ok, true);
 });
-after(() => mock.close());
+after(async () => {
+  await photo.close();
+  await mock.close();
+});
 
 async function loadAll(filters, sortKey) {
   const index = new GalleryIndex();

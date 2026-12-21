@@ -1,20 +1,22 @@
 // Source picker and Immich connection form (A02). Server text is only ever
 // set with textContent.
 import { immich } from './client.js';
+import { readServerStatus } from './server-status.js';
 import { openGallery, closeGallery } from './gallery-ui.js';
 import { switchView } from '../views.js';
 import { state } from '../state.js';
 
-const DEPLOYMENT_GUIDE = 'https://github.com/obliviouspylon/exif-preserving-compressor/blob/main/docs/phase3/deployment.md';
-const REMEMBER_KEY = 'immich.serverUrl';
+const SETUP_GUIDE = 'https://github.com/obliviouspylon/exif-preserving-compressor/blob/main/docs/phase3/deployment.md';
+// Earlier versions remembered a typed server address under this key.
+const OLD_REMEMBER_KEY = 'immich.serverUrl';
 
 const $ = id => document.getElementById(id);
 const tabs = [$('source-tab-local'), $('source-tab-immich')];
 const form = $('immich-connect-form');
-const serverInput = $('immich-server-url');
+const serverText = $('immich-server-address');
+const modeNote = $('immich-mode-note');
 const keyInput = $('immich-api-key');
 const keyToggle = $('immich-key-toggle');
-const rememberBox = $('immich-remember');
 const connectBtn = $('immich-connect-btn');
 const result = $('immich-connect-result');
 const connectedPanel = $('immich-connected');
@@ -41,33 +43,52 @@ tabs.forEach((tab, i) => {
   });
 });
 
-// --- Server address --------------------------------------------------------
+// --- Server mode -----------------------------------------------------------
+// Until api/status answers, and in every mode but 'server', the key field and
+// the connect button stay disabled.
 
-function readRemembered() {
-  try {
-    return localStorage.getItem(REMEMBER_KEY);
-  } catch {
-    return null;
+let serverInfo = { mode: 'checking' };
+
+function setAvailable(on) {
+  keyInput.disabled = !on;
+  keyToggle.disabled = !on;
+  connectBtn.disabled = !on;
+}
+
+function renderMode(info) {
+  serverInfo = info;
+  const on = info.mode === 'server';
+  setAvailable(on);
+  tabs[1].dataset.mode = info.mode;
+  serverText.textContent = info.immichUrl || 'Not available';
+  modeNote.hidden = on;
+  modeNote.replaceChildren();
+  if (on) return;
+  const p = document.createElement('span');
+  p.textContent = info.mode === 'checking' ? 'Checking for the photo server…' : info.message;
+  modeNote.append(p);
+  if (info.mode !== 'checking') {
+    modeNote.append(' ');
+    const a = document.createElement('a');
+    a.href = SETUP_GUIDE;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = 'Read how to run the photo server.';
+    modeNote.append(a);
   }
 }
 
-function writeRemembered(value) {
-  try {
-    if (value) localStorage.setItem(REMEMBER_KEY, value);
-    else localStorage.removeItem(REMEMBER_KEY);
-  } catch {
-    // Storage may be blocked; remembering is optional.
-  }
+try {
+  localStorage.removeItem(OLD_REMEMBER_KEY);
+} catch {
+  // Storage may be blocked.
 }
 
-const remembered = readRemembered();
-if (remembered) {
-  serverInput.value = remembered;
-  rememberBox.checked = true;
-} else if (/^https?:$/.test(location.protocol) && !location.hostname.endsWith('.github.io')) {
-  // Deployment mode B: Immich shares this page's origin.
-  serverInput.value = location.origin;
-}
+renderMode({ mode: 'checking' });
+export const serverStatus = readServerStatus().then(info => {
+  renderMode(info);
+  return info;
+});
 
 // --- Key field -------------------------------------------------------------
 
@@ -80,7 +101,7 @@ keyToggle.addEventListener('click', () => {
 
 // --- Connect ---------------------------------------------------------------
 
-function showResult(kind, title, message, { deployment = false } = {}) {
+function showResult(kind, title, message, { setup = false } = {}) {
   result.replaceChildren();
   result.className = `immich-result${kind === 'error' ? ' is-error' : kind === 'busy' ? ' is-busy' : ''}`;
   if (title) {
@@ -91,13 +112,13 @@ function showResult(kind, title, message, { deployment = false } = {}) {
   const p = document.createElement('span');
   p.textContent = message;
   result.append(p);
-  if (deployment) {
+  if (setup) {
     result.append(' ');
     const a = document.createElement('a');
-    a.href = DEPLOYMENT_GUIDE;
+    a.href = SETUP_GUIDE;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
-    a.textContent = 'Read about the deployment modes.';
+    a.textContent = 'Read how to set up the photo server.';
     result.append(a);
   }
 }
@@ -141,12 +162,13 @@ function showForm(connected) {
 
 form.addEventListener('submit', async e => {
   e.preventDefault();
+  if (serverInfo.mode !== 'server') return;
   connectBtn.disabled = true;
   showResult('busy', null, 'Testing the connection…');
   try {
-    const r = await immich.connect(serverInput.value, keyInput.value);
+    const r = await immich.connect(keyInput.value, { immichUrl: serverInfo.immichUrl });
     if (!r.ok) {
-      showResult('error', r.title, r.message, { deployment: r.deployment });
+      showResult('error', r.title, r.message, { setup: r.setup });
       return;
     }
     // The key now lives only in the client. Clear the field so the page
@@ -155,8 +177,6 @@ form.addEventListener('submit', async e => {
     keyInput.type = 'password';
     keyToggle.textContent = 'Show';
     keyToggle.setAttribute('aria-pressed', 'false');
-    serverInput.value = r.server;
-    writeRemembered(rememberBox.checked ? r.server : null);
     result.replaceChildren();
     renderConnected(r);
     showForm(true);
@@ -164,12 +184,8 @@ form.addEventListener('submit', async e => {
   } catch (err) {
     showResult('error', 'Connection failed', err.message || String(err));
   } finally {
-    connectBtn.disabled = false;
+    connectBtn.disabled = serverInfo.mode !== 'server';
   }
-});
-
-rememberBox.addEventListener('change', () => {
-  if (!rememberBox.checked) writeRemembered(null);
 });
 
 $('immich-open-library-btn').addEventListener('click', () => {

@@ -214,21 +214,6 @@ test('the request log never holds the key itself', async () => {
   assert.equal(mock.requests.at(-1).keyName, 'Read only');
 });
 
-test('CORS headers go only to the configured origin', async () => {
-  const cors = await startMockImmich({ keys: KEYS, corsOrigins: ['https://allowed.example'] });
-  try {
-    const pre = await fetch(`${cors.origin}/api/users/me`, { method: 'OPTIONS', headers: { Origin: 'https://allowed.example' } });
-    assert.equal(pre.status, 204);
-    assert.equal(pre.headers.get('access-control-allow-origin'), 'https://allowed.example');
-    assert.match(pre.headers.get('access-control-allow-headers'), /x-api-key/);
-    assert.equal(pre.headers.get('access-control-allow-credentials'), null);
-    const other = await fetch(`${cors.origin}/api/users/me`, { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } });
-    assert.equal(other.headers.get('access-control-allow-origin'), null);
-  } finally {
-    await cors.close();
-  }
-});
-
 test('injected faults reach the client', async () => {
   mock.setFault('GET /server/ping', { status: 503 });
   assert.equal((await api('/server/ping', { key: null })).status, 503);

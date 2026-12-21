@@ -204,6 +204,34 @@
   color: var(--primary-hover);
 }
 
+/* Why the Immich library is off: browser-only mode, no IMMICH_URL, or no
+   secure context. Hidden in server mode. */
+.immich-mode-note {
+  border-radius: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--card-border);
+  background: rgba(255, 255, 255, 0.03);
+  max-width: 640px;
+}
+
+.immich-mode-note[hidden] {
+  display: none;
+}
+
+.immich-mode-note a {
+  color: var(--primary-hover);
+}
+
+.immich-server-address {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.immich-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .immich-connected {
   display: flex;
   flex-direction: column;
