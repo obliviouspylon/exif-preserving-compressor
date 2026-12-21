@@ -109,6 +109,8 @@ test('Reduced motion turns off transitions and smooth scrolling', async ({ page 
 // its details drawer, through the photo server in front of the mock (S02),
 // and the browser-only notice.
 test('axe finds no WCAG A or AA problems in the Immich connection and gallery', async ({ page }) => {
+  // Six axe scans over two page loads take about 23 s in Firefox alone.
+  test.setTimeout(60_000);
   const problems = [];
   await page.goto('http://127.0.0.1:4173/');
   await page.getByRole('tab', { name: 'Immich library' }).click();

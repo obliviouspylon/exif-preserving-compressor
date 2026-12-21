@@ -1,0 +1,1 @@
+{"mode":"browser-only","note":"A static host serves this file. The photo server answers api/status itself, so this file never reaches its users."}

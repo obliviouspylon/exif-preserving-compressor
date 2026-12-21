@@ -144,16 +144,21 @@ test('pass-through: search posts JSON with the key, and cross-site or oversized 
     const ok = await fetch(url, { method: 'POST', headers: { 'x-api-key': KEY, 'content-type': 'application/json', origin }, body });
     assert.equal(ok.status, 200);
     assert.ok((await ok.json()).assets.items.length > 0);
+    // Firefox and WebKit under the no-referrer policy.
+    const nullOrigin = await fetch(url, { method: 'POST', headers: { 'x-api-key': KEY, 'content-type': 'application/json', origin: 'null', 'sec-fetch-site': 'same-origin' }, body });
+    assert.equal(nullOrigin.status, 200);
 
     const noKey = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
     assert.equal(noKey.status, 403);
     const otherSite = await fetch(url, { method: 'POST', headers: { 'x-api-key': KEY, 'content-type': 'application/json', origin: 'https://evil.example' }, body });
     assert.equal(otherSite.status, 403);
+    const fetchSite = await fetch(url, { method: 'POST', headers: { 'x-api-key': KEY, 'content-type': 'application/json', origin: 'null', 'sec-fetch-site': 'cross-site' }, body });
+    assert.equal(fetchSite.status, 403);
     const form = await fetch(url, { method: 'POST', headers: { 'x-api-key': KEY, 'content-type': 'text/plain' }, body });
     assert.equal(form.status, 415);
     const big = await fetch(url, { method: 'POST', headers: { 'x-api-key': KEY, 'content-type': 'application/json' }, body: JSON.stringify({ size: 1, pad: 'x'.repeat(1024 * 1024) }) });
     assert.equal(big.status, 413);
-    assert.equal((await log()).length, 1, 'only the first search reached Immich');
+    assert.equal((await log()).length, 2, 'only the two same-origin searches reached Immich');
   });
 });
 
@@ -224,4 +229,16 @@ test('the server never writes the key to its console', async () => {
     Object.assign(console, original);
   }
   assert.equal(lines.join('\n').includes(KEY), false);
+});
+
+// On a static host the page's api/status request gets static/api/status, so
+// browser-only mode logs no 404 in the console.
+test('static/api/status keeps a static host in browser-only mode', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { readServerStatus } = await import('../../static/js/immich/server-status.js');
+  const text = readFileSync(new URL('../../static/api/status', import.meta.url), 'utf8');
+  for (const type of ['application/json', 'application/octet-stream']) {
+    const fetchImpl = async () => new Response(text, { headers: { 'content-type': type } });
+    assert.equal((await readServerStatus({ fetchImpl, base: 'https://example.github.io/app/', secure: true })).mode, 'browser-only');
+  }
 });

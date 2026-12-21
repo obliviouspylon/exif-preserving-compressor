@@ -44,13 +44,19 @@ export function errorKind(err) {
   return 'network';
 }
 
-// A request that changes something must carry the API key header, which a
-// cross-site form cannot set, and must not come from another origin.
+// A request that changes something must carry the API key header. A page on
+// another site cannot add that header without a CORS preflight, which this
+// server never answers. The request must also not say it comes from another
+// site. Firefox and WebKit send `Origin: null` under the no-referrer policy
+// this server sets, so Sec-Fetch-Site, which all three browsers send, decides
+// when present, and a null origin decides nothing.
 function crossSite(req) {
   if (req.method === 'GET' || req.method === 'HEAD') return false;
   if (req.headers['x-api-key'] === undefined) return true;
+  const site = req.headers['sec-fetch-site'];
+  if (site !== undefined) return site !== 'same-origin';
   const origin = req.headers.origin;
-  if (!origin) return false;
+  if (!origin || origin === 'null') return false;
   try {
     return new URL(origin).host !== req.headers.host;
   } catch {
