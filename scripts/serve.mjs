@@ -1,5 +1,6 @@
-// Minimal static file server for development and browser tests.
-// Serves static/ only, binds to 127.0.0.1, and needs no dependencies.
+// Minimal static file server for development, browser tests and the Docker
+// photo service. Serves static/ only and needs no dependencies. It binds to
+// 127.0.0.1 unless HOST says otherwise; a container sets HOST=0.0.0.0.
 //
 //   node scripts/serve.mjs [port]
 import { createServer } from 'node:http';
@@ -9,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'static');
 const port = Number(process.argv[2] || process.env.PORT || 8080);
+const host = process.env.HOST || '127.0.0.1';
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -47,6 +49,6 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(port, '127.0.0.1', () => {
-  console.log(`Serving ${root} at http://127.0.0.1:${port}/`);
+server.listen(port, host, () => {
+  console.log(`Serving ${root} at http://${host}:${port}/`);
 });
