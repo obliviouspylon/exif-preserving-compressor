@@ -33,3 +33,12 @@ export async function readServerStatus({ fetchImpl = (...a) => globalThis.fetch(
   if (secure === false) return { mode: 'insecure', message: MODE_MESSAGES.insecure, immichUrl: body.immich.url, exiftool };
   return { mode: 'server', immichUrl: body.immich.url, exiftool };
 }
+
+// S04: the ExifTool the photo server found. Metadata editing (Phase 4) needs
+// it; nothing else does.
+export function exifToolText(exiftool) {
+  if (!exiftool) return { text: '', warn: false };
+  if (!exiftool.available) return { text: `Not available. ${exiftool.message} Metadata editing needs ExifTool; everything else works without it.`, warn: true };
+  const text = `ExifTool ${exiftool.version}${exiftool.tested ? ' (tested)' : ''}`;
+  return exiftool.outdated ? { text: exiftool.message, warn: true } : { text, warn: false };
+}

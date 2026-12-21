@@ -1,0 +1,96 @@
+// S04: finding and checking the user's ExifTool (server/exiftool.mjs).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { checkExifTool, compareVersions, resolveExifTool, TESTED_VERSION } from '../../server/exiftool.mjs';
+import { exifToolText } from '../../static/js/immich/server-status.js';
+import { createPhotoServer, statusBody } from '../../server/index.mjs';
+import { readConfig } from '../../server/config.mjs';
+
+const fake = fileURLToPath(new URL('../helpers/fake-exiftool.mjs', import.meta.url));
+const tool = mode => ({ command: process.execPath, args: [fake, mode], source: 'EXIFTOOL_PATH' });
+
+// The real ExifTool, when it was downloaded into .cache/tools for development.
+const realDir = fileURLToPath(new URL(`../../.cache/tools/exiftool/Image-ExifTool-${TESTED_VERSION}`, import.meta.url));
+const hasReal = existsSync(join(realDir, 'exiftool'));
+
+test('resolve: EXIFTOOL_DIR runs perl with its exiftool file, then EXIFTOOL_PATH, then PATH', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'exiftool-test-'));
+  try {
+    assert.match(resolveExifTool({ dir }).error, /no file named exiftool/);
+    mkdirSync(join(dir, 'exiftool'));
+    assert.match(resolveExifTool({ dir }).error, /no file named exiftool/, 'a folder named exiftool is not the program');
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+  if (hasReal) assert.deepEqual(resolveExifTool({ dir: realDir, path: 'ignored' }), { command: 'perl', args: [join(realDir, 'exiftool')], source: 'EXIFTOOL_DIR' });
+  assert.deepEqual(resolveExifTool({ path: 'C:\\Tools\\exiftool.exe' }), { command: 'C:\\Tools\\exiftool.exe', args: [], source: 'EXIFTOOL_PATH' });
+  assert.deepEqual(resolveExifTool({}), { command: 'exiftool', args: [], source: 'PATH' });
+});
+
+test('versions compare by number', () => {
+  assert.equal(compareVersions('13.70', '13.70'), 0);
+  assert.equal(compareVersions('13.9', '13.70'), -1);
+  assert.equal(compareVersions('14.01', '13.70'), 1);
+});
+
+test('check: the tested version, an older one with a warning, and a newer one', async () => {
+  assert.deepEqual(await checkExifTool({}, { tool: tool('ok') }), { available: true, version: '13.70', tested: true, outdated: false, source: 'EXIFTOOL_PATH', message: null });
+  const old = await checkExifTool({}, { tool: tool('old') });
+  assert.equal(old.available, true);
+  assert.equal(old.outdated, true);
+  assert.match(old.message, /12\.40 is older than 13\.70/);
+  const newer = await checkExifTool({}, { tool: tool('newer') });
+  assert.deepEqual([newer.available, newer.tested, newer.outdated, newer.message], [true, false, false, null]);
+});
+
+test('check: each failure turns ExifTool off with its own reason', async () => {
+  const msg = async mode => (await checkExifTool({}, { tool: tool(mode), timeoutMs: 1500 })).message;
+  assert.match(await msg('not-exiftool'), /does not answer -ver as ExifTool does/);
+  assert.match(await msg('missing-module'), /Perl lacks a module \(Can't locate Digest\/SHA\.pm.*use the full node image/);
+  assert.match(await msg('warning'), /test write failed: Warning: \[minor\] Something odd/);
+  assert.match(await msg('wrong-read'), /did not read the same value back/);
+  assert.match(await msg('hang'), /did not finish its version check/);
+  assert.match((await checkExifTool({ path: join(tmpdir(), 'no-such-exiftool.exe') })).message, /EXIFTOOL_PATH does not name a program/);
+  assert.match((await checkExifTool({ dir: realDir }, { perl: 'no-such-perl' })).message, hasReal ? /Perl was not found/ : /no file named exiftool/);
+  for (const mode of ['not-exiftool', 'warning']) {
+    const r = await checkExifTool({}, { tool: tool(mode) });
+    assert.deepEqual([r.available, r.version, r.source], [false, null, 'EXIFTOOL_PATH']);
+  }
+});
+
+test('check: the downloaded ExifTool writes and reads a tag through pipes', { skip: !hasReal && 'ExifTool is not in .cache/tools' }, async () => {
+  const r = await checkExifTool({ dir: realDir });
+  assert.deepEqual(r, { available: true, version: TESTED_VERSION, tested: true, outdated: false, source: 'EXIFTOOL_DIR', message: null });
+});
+
+test('status: the check result is reported, with no path', async () => {
+  const exiftool = await checkExifTool({}, { tool: tool('old') });
+  const config = readConfig({ EXIFTOOL_PATH: 'C:\\secret-folder\\exiftool.exe' });
+  assert.deepEqual(statusBody(config, exiftool).exiftool, exiftool);
+  const server = createPhotoServer(config, { exiftool });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  try {
+    const text = await (await fetch(`http://127.0.0.1:${server.address().port}/api/status`)).text();
+    assert.match(text, /"outdated":true/);
+    assert.doesNotMatch(text, /secret-folder/);
+  } finally {
+    server.close();
+  }
+  assert.equal(statusBody(config).exiftool.available, false, 'unchecked until the check ran');
+});
+
+test('page text: the version, a warning when old, and the reason when missing', () => {
+  assert.deepEqual(exifToolText({ available: true, version: '13.70', tested: true }), { text: 'ExifTool 13.70 (tested)', warn: false });
+  assert.deepEqual(exifToolText({ available: true, version: '14.01', tested: false }), { text: 'ExifTool 14.01', warn: false });
+  const old = exifToolText({ available: true, version: '12.40', outdated: true, message: 'ExifTool 12.40 is older than 13.70.' });
+  assert.equal(old.warn, true);
+  assert.equal(old.text, 'ExifTool 12.40 is older than 13.70.');
+  const missing = exifToolText({ available: false, message: 'ExifTool was not found.' });
+  assert.equal(missing.warn, true);
+  assert.match(missing.text, /^Not available\. ExifTool was not found\. Metadata editing needs ExifTool/);
+  assert.deepEqual(exifToolText(null), { text: '', warn: false });
+});

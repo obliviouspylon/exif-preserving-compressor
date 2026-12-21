@@ -32,8 +32,26 @@ All settings are environment variables.
 | `PORT` | 8080 | Listening port |
 | `HOST` | `127.0.0.1` | Listening address. Set `0.0.0.0` in a container |
 | `IMMICH_URL` | none | Your Immich server, for example `http://immich-server:2283`. Without it the app runs, and the Immich tab says the server has no Immich address |
+| `EXIFTOOL_DIR` | none | The unpacked ExifTool folder from exiftool.org, run as `perl <folder>/exiftool`. See "ExifTool" below |
+| `EXIFTOOL_PATH` | none | An ExifTool program to run directly, such as the Windows `exiftool.exe` |
 
 `IMMICH_URL` may use plain HTTP, such as Immich's internal address on a Docker network, because the server makes the call, not the browser. It must not contain a user name, password, `?` or `#`. A path such as `/immich` is fine; `/api` is added for you.
+
+## ExifTool
+
+Metadata editing (Phase 4, not built yet) needs ExifTool. The repository does not include it; you install it. Without it the server runs, the Immich library works, and the Immich tab says why metadata editing is off.
+
+The server looks in this order: `EXIFTOOL_DIR`, then `EXIFTOOL_PATH`, then `exiftool` on `PATH`. At start-up it runs `-ver`, then writes one tag into a small JPEG and reads it back, through pipes. It prints the result and reports it in `/api/status`. The Immich tab shows the version, or the reason ExifTool is off. An ExifTool older than 13.70, the tested version, works but gets a warning.
+
+To install it for Docker or `EXIFTOOL_DIR`:
+
+1. Download `Image-ExifTool-<version>.tar.gz` from https://exiftool.org/. Its download link goes to the project's SourceForge page.
+2. Check the file's SHA-256 against https://exiftool.org/checksums.txt.
+3. Unpack it. The folder you name is the one that holds the `exiftool` file and the `lib` folder.
+
+On Windows without Docker, you can instead unpack the Windows zip from exiftool.org and set `EXIFTOOL_PATH` to its `exiftool.exe`.
+
+To update ExifTool, replace the folder and restart the server.
 
 ## Run it with Node
 
@@ -41,20 +59,26 @@ Node 22 or later. The server uses Node's built-in modules only, so there is noth
 
 ```powershell
 $env:IMMICH_URL = 'http://192.168.1.20:2283'
+$env:EXIFTOOL_DIR = 'C:\Tools\Image-ExifTool-13.70'
 node server/index.mjs
 ```
+
+`EXIFTOOL_DIR` needs Perl on `PATH`. Git for Windows includes one.
 
 Then open `http://localhost:8080/`.
 
 ## Run it in Docker
 
-`docker-compose.yml` runs the stock `node:slim` image with no build step. It mounts `static/` and `server/` read-only.
+`docker-compose.yml` runs the stock `node:slim` image with no build step. It mounts `static/`, `server/` and your ExifTool folder read-only.
 
 1. Copy the repository to the machine (`git clone`, then `git pull` to update).
 2. Set `IMMICH_URL` in a `.env` file beside `docker-compose.yml`, for example `IMMICH_URL=http://immich-server:2283`. If the photo service is not on Immich's Docker network, use an address the container can reach.
-3. Run `docker compose up -d`.
+3. Unpack ExifTool into a folder named `exiftool` beside `docker-compose.yml`, so that `exiftool/exiftool` and `exiftool/lib` exist. To keep it elsewhere, set `EXIFTOOL_HOST_DIR` in `.env`.
+4. Run `docker compose up -d`, then `docker compose logs` to see the ExifTool check.
 
-The compose file has not run yet, because Docker is not installed on the test machine (`manual-checks.md`).
+ExifTool runs on the image's Perl. `node:slim` has only Debian's reduced Perl. If the log says Perl lacks a module, change the image in `docker-compose.yml` to `node:lts`.
+
+The compose file has not run yet, because Docker is not installed on the test machine (`manual-checks.md`). Whether ExifTool runs on `node:slim` is therefore not known.
 
 ## HTTPS for other machines
 

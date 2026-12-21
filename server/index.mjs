@@ -5,35 +5,38 @@
 //   IMMICH_URL=http://immich-server:2283 node server/index.mjs [port]
 //
 // Without IMMICH_URL it still serves the app, and the page says the Immich
-// library is off.
+// library is off. At start-up it checks the ExifTool the user installed
+// (exiftool.mjs); without one, metadata editing is off and the rest works.
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { readConfig } from './config.mjs';
 import { serveStatic, SECURITY_HEADERS } from './static-files.mjs';
 import { proxyImmich, PREFIX } from './immich-proxy.mjs';
+import { checkExifTool } from './exiftool.mjs';
 
 export const APP_ID = 'exif-preserving-compressor';
 export const API_VERSION = 1;
 
-export function statusBody(config) {
+export const EXIFTOOL_UNCHECKED = { available: false, version: null, tested: false, outdated: false, source: null, message: 'ExifTool has not been checked.' };
+
+export function statusBody(config, exiftool = EXIFTOOL_UNCHECKED) {
   return {
     app: APP_ID,
     api: API_VERSION,
     immich: config.immich.ok
       ? { configured: true, url: config.immich.display }
       : { configured: false, message: config.immich.message },
-    // S04 checks ExifTool at start-up.
-    exiftool: { available: false, version: null, tested: false, message: 'Metadata editing is not built yet.' },
+    exiftool,
   };
 }
 
-export function createPhotoServer(config, { fetchImpl } = {}) {
+export function createPhotoServer(config, { fetchImpl, exiftool } = {}) {
   return createServer(async (req, res) => {
     try {
       const path = new URL(req.url, 'http://localhost').pathname;
       if (path === '/api/status') {
         if (req.method !== 'GET') return void res.writeHead(405, { Allow: 'GET' }).end();
-        const text = JSON.stringify(statusBody(config));
+        const text = JSON.stringify(statusBody(config, exiftool));
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
         return void res.end(text);
       }
@@ -54,9 +57,11 @@ export function createPhotoServer(config, { fetchImpl } = {}) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const config = readConfig(process.env, process.argv.slice(2));
-  const server = createPhotoServer(config);
+  const exiftool = await checkExifTool(config.exiftool);
+  const server = createPhotoServer(config, { exiftool });
   server.listen(config.port, config.host, () => {
     console.log(`Photo server at http://${config.host}:${server.address().port}/`);
     console.log(config.immich.ok ? `Immich: ${config.immich.display}` : config.immich.message);
+    console.log(exiftool.available ? `ExifTool ${exiftool.version} (${exiftool.source})${exiftool.message ? `. ${exiftool.message}` : ''}` : exiftool.message);
   });
 }

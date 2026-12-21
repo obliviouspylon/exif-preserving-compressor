@@ -1,7 +1,7 @@
 // Source picker and Immich connection form (A02). Server text is only ever
 // set with textContent.
 import { immich } from './client.js';
-import { readServerStatus } from './server-status.js';
+import { exifToolText, readServerStatus } from './server-status.js';
 import { openGallery, closeGallery } from './gallery-ui.js';
 import { switchView } from '../views.js';
 import { state } from '../state.js';
@@ -14,6 +14,8 @@ const $ = id => document.getElementById(id);
 const tabs = [$('source-tab-local'), $('source-tab-immich')];
 const form = $('immich-connect-form');
 const serverText = $('immich-server-address');
+const exiftoolGroup = $('immich-exiftool-group');
+const exiftoolText = $('immich-exiftool');
 const modeNote = $('immich-mode-note');
 const keyInput = $('immich-api-key');
 const keyToggle = $('immich-key-toggle');
@@ -55,12 +57,20 @@ function setAvailable(on) {
   connectBtn.disabled = !on;
 }
 
+function renderExifTool(info) {
+  const { text, warn } = exifToolText(info.exiftool);
+  exiftoolGroup.hidden = !text;
+  exiftoolText.textContent = text;
+  exiftoolText.classList.toggle('is-warning', warn);
+}
+
 function renderMode(info) {
   serverInfo = info;
   const on = info.mode === 'server';
   setAvailable(on);
   tabs[1].dataset.mode = info.mode;
   serverText.textContent = info.immichUrl || 'Not available';
+  renderExifTool(info);
   modeNote.hidden = on;
   modeNote.replaceChildren();
   if (on) return;

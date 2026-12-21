@@ -227,6 +227,18 @@
   overflow-wrap: anywhere;
 }
 
+.immich-exiftool {
+  overflow-wrap: anywhere;
+}
+
+.immich-exiftool.is-warning {
+  max-width: 640px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.08);
+}
+
 .immich-input:disabled {
   opacity: 0.5;
   cursor: not-allowed;

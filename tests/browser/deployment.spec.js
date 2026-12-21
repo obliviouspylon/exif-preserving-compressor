@@ -39,6 +39,7 @@ test('browser-only: the Immich tab says it needs the photo server, and its contr
   await expect(page.locator('#immich-api-key')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Test and connect' })).toBeDisabled();
   await expect(page.locator('#immich-server-address')).toHaveText('Not available');
+  await expect(page.locator('#immich-exiftool-group')).toBeHidden();
   // Local files still work.
   await page.getByRole('tab', { name: 'Local files' }).click();
   await page.locator('#sample-btn').click();
@@ -59,6 +60,22 @@ test('server mode: the Immich address comes from the server, and the form is on'
   await expect(page.locator('#immich-mode-note')).toBeHidden();
   await expect(page.locator('#immich-api-key')).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Test and connect' })).toBeEnabled();
+});
+
+// S04. The server on 4176 uses the ExifTool in .cache/tools when it was
+// downloaded; the one on 4178 names a program that does not exist.
+test('server mode: the Immich tab shows the ExifTool the server found', async ({ page }) => {
+  const status = await (await page.request.get(`${SERVER}api/status`)).json();
+  test.skip(!status.exiftool.available, `No ExifTool for this server: ${status.exiftool.message}`);
+  await openImmichTab(page, SERVER);
+  await expect(page.locator('#immich-exiftool')).toHaveText(`ExifTool ${status.exiftool.version} (tested)`);
+  await expect(page.locator('#immich-exiftool')).not.toHaveClass(/is-warning/);
+});
+
+test('server mode: a missing ExifTool is explained, and the rest of the tab still works', async ({ page }) => {
+  await openImmichTab(page, BARE);
+  await expect(page.locator('#immich-exiftool')).toHaveText(/^Not available\. EXIFTOOL_PATH does not name a program that exists\. Metadata editing needs ExifTool/);
+  await expect(page.locator('#immich-exiftool')).toHaveClass(/is-warning/);
 });
 
 test('server mode without IMMICH_URL: the tab says so and stays off', async ({ page }) => {

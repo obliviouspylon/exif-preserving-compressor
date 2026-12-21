@@ -2,6 +2,8 @@ services:
   photo-compressor:
     # Stock Node image, no build step. The photo server uses only Node's
     # built-in modules, so a newer Node release is not expected to break it.
+    # ExifTool runs on the image's Perl. If the photo server reports that
+    # Perl lacks a module, change this to the full image: node:lts.
     image: node:slim
     container_name: exif-photo-compressor
     working_dir: /app
@@ -13,9 +15,15 @@ services:
       # Your Immich server, as this container reaches it. Without it the app
       # runs and the Immich tab says no Immich server is set.
       - IMMICH_URL=${IMMICH_URL:-}
+      # The ExifTool you unpacked from exiftool.org, mounted below. Without
+      # it the app runs and metadata editing is off.
+      - EXIFTOOL_DIR=/exiftool
     volumes:
       - ./static:/app/static:ro
       - ./server:/app/server:ro
+      # The unpacked Image-ExifTool folder: the one that holds the exiftool
+      # file and the lib folder. To update, replace it and restart.
+      - ${EXIFTOOL_HOST_DIR:-./exiftool}:/exiftool:ro
     ports:
       - "${PORT:-8080}:${PORT:-8080}"
     read_only: true

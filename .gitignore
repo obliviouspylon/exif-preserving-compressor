@@ -7,3 +7,6 @@ node_modules/
 test-results/
 playwright-report/
 tests/reference/__pycache__/
+
+# The ExifTool folder docker-compose.yml mounts. The user supplies it.
+/exiftool/

@@ -1,6 +1,8 @@
 // Browser regression tests. Run through `npm run test:browser`, which sets the
 // repo-local cache and browser paths (scripts/local-env.mjs).
 import { defineConfig, devices } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 // Browser-only mode: static/ served as plain files, as on GitHub Pages.
 const PORT = 4173;
@@ -14,10 +16,19 @@ const PHOTO_PORT = 4176;
 const LARGE_PHOTO_PORT = 4177;
 const BARE_PHOTO_PORT = 4178;
 
+// ExifTool (S04): the server in front of the main mock uses the copy
+// downloaded into .cache/tools for development, when there is one. The bare
+// server names a program that does not exist, so its message is the same on
+// every machine.
+const EXIFTOOL_DIR = fileURLToPath(new URL('./.cache/tools/exiftool/Image-ExifTool-13.70', import.meta.url));
+const exiftoolEnv = port => port === PHOTO_PORT && existsSync(`${EXIFTOOL_DIR}/exiftool`)
+  ? { EXIFTOOL_DIR }
+  : { EXIFTOOL_PATH: `${EXIFTOOL_DIR}/no-such-exiftool` };
+
 const photoServer = (port, immichPort) => ({
   command: `node server/index.mjs ${port}`,
   url: `http://127.0.0.1:${port}/api/status`,
-  env: immichPort ? { IMMICH_URL: `http://127.0.0.1:${immichPort}` } : {},
+  env: { ...(immichPort ? { IMMICH_URL: `http://127.0.0.1:${immichPort}` } : {}), ...exiftoolEnv(port) },
   reuseExistingServer: false,
   timeout: 30_000,
 });
