@@ -1,5 +1,7 @@
 # A01 audit: where Immich connects to the existing app
 
+> **Changed 2026-12-21 (S02).** The browser no longer calls Immich. The photo server, `server/index.mjs`, passes the calls through, so deployment modes B and C, the typed server address and `reachability.js` are gone. [deployment.md](deployment.md) describes the current setup. This record is kept as written.
+
 Date: 2026-12-19. Code audited: commit `eb6a1bb` on `main`. That commit holds the Phase 1 baseline (`docs/phase1/v08-release.md`) and the Phase 2 baseline (`docs/phase2/o06-release.md`). The manual tests of both phases are postponed.
 
 ## Owner decisions this audit relies on

@@ -11,7 +11,7 @@ Steps 1 to 3 use the "Measure the library" panel. Step 4 is manual.
 
 ## Before you start
 
-- Serve the app in deployment mode B or C ([deployment.md](deployment.md)).
+- Run the photo server with `IMMICH_URL` set to your Immich server ([deployment.md](deployment.md)).
 - Create an API key in Immich under Account settings, API keys, with these permissions: `asset.read`, `asset.view`, `asset.download`, `album.read`, `user.read`, `server.about`, `tag.read` and `face.read`. Without `face.read` the measurement cannot count manual faces and says so.
 - Use a desktop browser with enough free memory for the sample. Each sampled original is held in memory while it is measured, then dropped.
 

@@ -1,5 +1,7 @@
 # A02 and A03: Immich connection and library gallery
 
+> **Changed 2026-12-21 (S02).** The browser no longer calls Immich. The photo server, `server/index.mjs`, passes the calls through, so deployment modes B and C, the typed server address and `reachability.js` are gone. [deployment.md](deployment.md) describes the current setup. This record is kept as written.
+
 Date: 2026-12-19. Both tickets are read only. No code path in them sends a write request. The browser tests check the mock server's write log after browsing, and it stays empty.
 
 ## Connection (A02)

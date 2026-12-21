@@ -1,18 +1,21 @@
 services:
   photo-compressor:
-    # Stock Node image, no build step. The server uses only Node's built-in
-    # modules, so a newer Node release is not expected to break it.
+    # Stock Node image, no build step. The photo server uses only Node's
+    # built-in modules, so a newer Node release is not expected to break it.
     image: node:slim
     container_name: exif-photo-compressor
     working_dir: /app
     user: node
-    command: ["node", "scripts/serve.mjs"]
+    command: ["node", "server/index.mjs"]
     environment:
       - PORT=${PORT:-8080}
       - HOST=0.0.0.0
+      # Your Immich server, as this container reaches it. Without it the app
+      # runs and the Immich tab says no Immich server is set.
+      - IMMICH_URL=${IMMICH_URL:-}
     volumes:
       - ./static:/app/static:ro
-      - ./scripts/serve.mjs:/app/scripts/serve.mjs:ro
+      - ./server:/app/server:ro
     ports:
       - "${PORT:-8080}:${PORT:-8080}"
     read_only: true
