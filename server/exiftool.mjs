@@ -34,8 +34,10 @@ export function resolveExifTool({ dir = null, path = null } = {}, { perl = 'perl
   return { command: 'exiftool', args: [], source: 'PATH' };
 }
 
-// Runs one ExifTool command with optional stdin. Never uses a shell.
-export function runExifTool({ command, args }, extra, input = null, timeoutMs = TIMEOUT_MS) {
+// Runs one ExifTool command with optional stdin. Never uses a shell. Output
+// over outputLimit stops the process and resolves { tooLarge: true }, never a
+// cut-off result.
+export function runExifTool({ command, args }, extra, input = null, timeoutMs = TIMEOUT_MS, { outputLimit = OUTPUT_LIMIT } = {}) {
   return new Promise(resolve => {
     let child;
     try {
@@ -60,7 +62,11 @@ export function runExifTool({ command, args }, extra, input = null, timeoutMs = 
     child.on('error', e => finish({ spawnError: e }));
     child.stdout.on('data', d => {
       size += d.length;
-      if (size <= OUTPUT_LIMIT) out.push(d);
+      if (size > outputLimit) {
+        child.kill();
+        return finish({ tooLarge: true });
+      }
+      out.push(d);
     });
     child.stderr.on('data', d => err.push(d));
     child.on('close', code => finish({ code, stdout: Buffer.concat(out), stderr: Buffer.concat(err).toString('utf8').trim() }));

@@ -7,12 +7,15 @@
 // Without IMMICH_URL it still serves the app, and the page says the Immich
 // library is off. At start-up it checks the ExifTool the user installed
 // (exiftool.mjs); without one, metadata editing is off and the rest works.
+// With it, /api/metadata/read and /write run ExifTool (metadata-routes.mjs).
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { readConfig } from './config.mjs';
 import { serveStatic, SECURITY_HEADERS } from './static-files.mjs';
 import { proxyImmich, PREFIX } from './immich-proxy.mjs';
-import { checkExifTool } from './exiftool.mjs';
+import { checkExifTool, resolveExifTool } from './exiftool.mjs';
+import { createMetadataEngine } from './metadata.mjs';
+import { handleMetadata, METADATA_PREFIX } from './metadata-routes.mjs';
 
 export const APP_ID = 'exif-preserving-compressor';
 export const API_VERSION = 1;
@@ -30,7 +33,7 @@ export function statusBody(config, exiftool = EXIFTOOL_UNCHECKED) {
   };
 }
 
-export function createPhotoServer(config, { fetchImpl, exiftool } = {}) {
+export function createPhotoServer(config, { fetchImpl, exiftool, metadataEngine = null } = {}) {
   return createServer(async (req, res) => {
     try {
       const path = new URL(req.url, 'http://localhost').pathname;
@@ -41,6 +44,7 @@ export function createPhotoServer(config, { fetchImpl, exiftool } = {}) {
         return void res.end(text);
       }
       if (path === PREFIX || path.startsWith(`${PREFIX}/`)) return await proxyImmich(req, res, config.immich, { fetchImpl });
+      if (path.startsWith(`${METADATA_PREFIX}/`)) return await handleMetadata(req, res, path, { engine: metadataEngine, exiftool });
       if (path === '/api' || path.startsWith('/api/')) {
         res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS });
         return void res.end(JSON.stringify({ kind: 'not-found', message: 'No such route.' }));
@@ -58,7 +62,8 @@ export function createPhotoServer(config, { fetchImpl, exiftool } = {}) {
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const config = readConfig(process.env, process.argv.slice(2));
   const exiftool = await checkExifTool(config.exiftool);
-  const server = createPhotoServer(config, { exiftool });
+  const metadataEngine = exiftool.available ? createMetadataEngine(resolveExifTool(config.exiftool)) : null;
+  const server = createPhotoServer(config, { exiftool, metadataEngine });
   server.listen(config.port, config.host, () => {
     console.log(`Photo server at http://${config.host}:${server.address().port}/`);
     console.log(config.immich.ok ? `Immich: ${config.immich.display}` : config.immich.message);

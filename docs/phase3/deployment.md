@@ -53,6 +53,8 @@ On Windows without Docker, you can instead unpack the Windows zip from exiftool.
 
 To update ExifTool, replace the folder and restart the server.
 
+With ExifTool available, the server answers `POST /api/metadata/read` and `POST /api/metadata/write`. Each call starts its own ExifTool, and the photo goes in and out through pipes, so nothing is written to disk. [docs/phase4/m01b-engine.md](../phase4/m01b-engine.md) describes them.
+
 ## Run it with Node
 
 Node 22 or later. The server uses Node's built-in modules only, so there is nothing to install.

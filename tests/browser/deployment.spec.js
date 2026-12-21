@@ -78,6 +78,38 @@ test('server mode: a missing ExifTool is explained, and the rest of the tab stil
   await expect(page.locator('#immich-exiftool')).toHaveClass(/is-warning/);
 });
 
+// M01b. Firefox and WebKit send `Origin: null` on these posts, so the routes
+// are called from a real page in each browser.
+test('server mode: the page can read and write metadata through the photo server', async ({ page }) => {
+  const status = await (await page.request.get(`${SERVER}api/status`)).json();
+  test.skip(!status.exiftool.available, `No ExifTool for this server: ${status.exiftool.message}`);
+  await page.goto(SERVER);
+  const r = await page.evaluate(async () => {
+    const original = await (await fetch('samples/mesh-gradient-2000x1225.jpg')).blob();
+    const form = new FormData();
+    form.append('file', original, 'photo.jpg');
+    form.append('tags', JSON.stringify({ 'XMP-dc:Description': 'Écrit dans le navigateur', 'XMP-xmp:Rating': 5 }));
+    const written = await fetch('api/metadata/write', { method: 'POST', body: form });
+    const read = async blob => (await fetch('api/metadata/read', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: blob })).json();
+    const before = await read(original);
+    const after = await read(await written.blob());
+    return { status: written.status, type: written.headers.get('content-type'), before: before.imageDataSha256, after: after.imageDataSha256, description: after.tags['XMP-dc:Description'], rating: after.tags['XMP-xmp:Rating'] };
+  });
+  expect(r.status).toBe(200);
+  expect(r.type).toBe('image/jpeg');
+  expect(r.after).toBe(r.before);
+  expect(r.description).toBe('Écrit dans le navigateur');
+  expect(r.rating).toBe(5);
+});
+
+// A page on another origin cannot even send this from the app's own pages
+// (connect-src 'self'), so the request states a cross-site origin itself.
+test('server mode: a request marked as from another site is refused', async ({ request }) => {
+  const res = await request.post(`${SERVER}api/metadata/read`, { headers: { 'content-type': 'image/jpeg', 'sec-fetch-site': 'cross-site' }, data: Buffer.from([0xff, 0xd8, 0xff]) });
+  expect(res.status()).toBe(403);
+  expect((await res.json()).kind).toBe('cross-site');
+});
+
 test('server mode without IMMICH_URL: the tab says so and stays off', async ({ page }) => {
   await openImmichTab(page, BARE);
   await expect(page.locator('#immich-mode-note')).toContainText('no Immich server set');
