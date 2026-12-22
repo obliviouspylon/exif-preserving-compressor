@@ -98,6 +98,7 @@ The spec's SSIM targets were written for SSIM alone. Since the owner decision of
 
 ### Performance exceptions
 
+- **Rechecked on 2026-12-22 with Firefox 162 on the same script, one run per size: the slowdown below did not come back.** At 24 MP the difference map took 194 ms, the gain redraw 73 ms and SSIMULACRA 2 7.6 s. At 48 MP they took 367 ms, 147 ms and 14.6 s. That meets the difference map target, so drawing only the visible region is not needed. Every step was slow in the first run, encoding too, so the cause was probably the computer at that time.
 - Firefox at 24 MP and above runs every step three to four times slower per pixel than at 12 MP. Chromium does not. The cause is not yet known. Memory pressure from the large decoded buffers is the likely cause, since the full pass holds both decoded images, the difference map and the SSIMULACRA 2 planes at once.
 - The gain redraw maps the whole frame, not only the visible region. It takes 108 ms at 48 MP in Chromium and 536 ms in Firefox. Drawing only the visible region would make the cost depend on the screen size, about 2 MP at most, instead of the image size. At 2 MP the whole-frame redraw takes 10 ms in Chromium and 6 ms in Firefox. This is a candidate for Phase 2 work, not for V05b: the CPU path is fast enough below 24 MP.
 - SSIMULACRA 2 at full resolution takes 14 s at 48 MP in Chromium and 53 s in Firefox. The preview score appears within 2 s and 8 s.

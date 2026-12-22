@@ -63,6 +63,14 @@
       overflow-x: hidden;
     }
 
+    /* Browsers give form controls the system font unless told otherwise. */
+    button,
+    input,
+    select,
+    textarea {
+      font-family: inherit;
+    }
+
     .container {
       width: 100%;
       max-width: var(--container-max-width, 1200px);
@@ -1513,12 +1521,14 @@
 
     .decisions-row {
       display: flex;
+      flex-wrap: wrap;
       gap: 12px;
       flex: 1;
     }
 
     .decision-btn {
       flex: 1;
+      min-width: 125px;
       border: 1px solid rgba(255, 255, 255, 0.08);
       border-radius: 16px;
       padding: 16px;
@@ -1572,6 +1582,7 @@
       color: white;
     }
 
+    .stats-row[hidden],
     .decision-btn[hidden] {
       display: none;
     }
