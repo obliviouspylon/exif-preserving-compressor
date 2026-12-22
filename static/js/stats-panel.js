@@ -71,6 +71,7 @@ function rows(fileItem) {
       }
     }
     out.push(['Exact decoded pixels', `${num(s.exactPixelPct, 3)}%${s.hasAlpha ? ' (alpha 0 in both counts as equal)' : ''}`]);
+    out.push(['Colour shift over 32 px blocks', `${num(s.colourShift, 4)} of 255`]);
     out.push(['Mean RGB error', `${num(s.meanAbsError, 4)} of 255`]);
     out.push(['Maximum RGB error', `${num(s.maxError, 1)} of 255`]);
     out.push(['RMSE', num(s.rmse, 4)]);

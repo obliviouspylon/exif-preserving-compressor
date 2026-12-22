@@ -43,7 +43,7 @@ const els = {
   minQuality: $('opt-min-quality'),
   maxQuality: $('opt-max-quality'),
   mode: $('opt-mode'),
-  colourGuard: $('opt-colour-guard'),
+  colourShift: $('opt-colour-shift'),
   thisImageOnly: $('opt-this-image-only'),
   errors: $('optimizer-errors'),
   status: $('optimizer-status'),
@@ -56,6 +56,8 @@ const els = {
 function loadSavedPolicy() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    // The limit saved by policy v1 was on another scale, so it is dropped.
+    if (saved) delete saved.maxMeanRgbError;
     if (saved && validatePolicy({ ...DEFAULT_POLICY, ...saved }, { allowAbove85: true }).length === 0) {
       return { ...DEFAULT_POLICY, ...saved };
     }
@@ -91,7 +93,7 @@ function readForm() {
     minQuality: num(els.minQuality),
     maxQuality: num(els.maxQuality),
     mode: els.mode.value,
-    maxMeanRgbError: num(els.colourGuard),
+    maxColourShift: num(els.colourShift),
   };
 }
 
@@ -103,7 +105,7 @@ function writeForm(policy, ownPolicy) {
   els.minQuality.value = policy.minQuality;
   els.maxQuality.value = policy.maxQuality;
   els.mode.value = policy.mode;
-  els.colourGuard.value = policy.maxMeanRgbError;
+  els.colourShift.value = policy.maxColourShift;
   els.thisImageOnly.checked = !!ownPolicy;
 }
 
@@ -144,7 +146,7 @@ function onFormChange(e) {
   renderOptimizer(fileItem);
 }
 
-for (const el of [els.preset, els.minScore, els.minSavedPct, els.minSavedKiB, els.minQuality, els.maxQuality, els.mode, els.colourGuard, els.thisImageOnly]) {
+for (const el of [els.preset, els.minScore, els.minSavedPct, els.minSavedKiB, els.minQuality, els.maxQuality, els.mode, els.colourShift, els.thisImageOnly]) {
   el.addEventListener('change', onFormChange);
 }
 
@@ -358,7 +360,7 @@ function renderTable(fileItem) {
       <td>${t.savedPct.toFixed(1)}%</td>
       <td>${fmtScore(t.preview)}</td>
       <td>${fmtScore(t.full)}</td>
-      <td>${typeof t.meanRgbError === 'number' ? t.meanRgbError.toFixed(2) : '–'}</td>
+      <td>${typeof t.colourShift === 'number' ? t.colourShift.toFixed(2) : '–'}</td>
       <td>${t.status}${reason ? `: ${reason}` : ''}</td>
       <td><button type="button" class="opt-view-btn" data-quality="${t.quality}" aria-label="View quality ${t.quality}">View</button></td>
     </tr>`;

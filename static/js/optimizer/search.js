@@ -62,6 +62,7 @@ export function trialRow(t, extra = {}) {
     savedPct: t.savedPct,
     preview: t.preview ? t.preview.ssimulacra2 : null,
     full: t.full ? t.full.ssimulacra2 : null,
+    colourShift: t.full ? t.full.colourShift : null,
     meanRgbError: t.full ? t.full.meanRgbError : null,
     formatOk: t.formatOk,
     qualified: t.qualified,

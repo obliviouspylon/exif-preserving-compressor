@@ -16,7 +16,7 @@ Phase 2 adds an optimizer that finds the smallest JPEG quality whose full-resolu
 ## Rules the optimizer keeps
 
 - A candidate qualifies only on its full-resolution SSIMULACRA 2 score, at full precision. The 1024 px preview only steers the search.
-- The mean RGB error (colour guard) must be at most the policy's limit. SSIM is recorded and never qualifies a candidate.
+- The colour shift must be at most the policy's limit. Until 2026-12-22 this was a limit on the mean RGB error (`docs/phase4/colour-shift.md`). SSIM is recorded and never qualifies a candidate.
 - Savings are counted on the final bytes after metadata is put back. Both floors, percent and bytes, apply, and the saving must be positive.
 - The format check compares metadata segments (JPEG APP1 to APP15 and COM; PNG text, ICC, eXIf and pHYs chunks) between original and candidate.
 - PNGs with partial transparency, 16-bit samples or a palette are skipped with the reason. Other PNGs get one lossless trial and need exact pixels.
@@ -90,7 +90,7 @@ The mean RGB error at each fully checked quality (from the same runs):
 | Test scene (fine checkerboard, stripes, grass noise) | 3.35 | 2.83 | 2.58 |
 | Synthetic, noisy (per-pixel noise of ±12) | 5.77 | 5.38 | 4.80 |
 
-On these images the 2.0 limit never rejected a candidate that the score accepted. Every image over 2.0 also failed the SSIMULACRA 2 minimum. The mean RGB error is a per-pixel average, though, so fine grain and texture raise it even without a colour shift. Real camera photos with sensor noise may fail the guard while scoring above 80. The default stays at 2.0 until it is checked on a set of the owner's own photos.
+On these images the 2.0 limit never rejected a candidate that the score accepted. Every image over 2.0 also failed the SSIMULACRA 2 minimum. The mean RGB error is a per-pixel average, though, so fine grain and texture raise it even without a colour shift. Real camera photos with sensor noise may fail the guard while scoring above 80. It was checked on the owner's photos on 2026-12-22, refused a good one, and was replaced by a limit on the colour shift (`docs/phase4/colour-shift.md`).
 
 ## Not done, and why
 
@@ -98,7 +98,7 @@ On these images the 2.0 limit never rejected a candidate that the score accepted
   - In Safari and on iOS, run "Optimize this image" on a phone photo. The panel reports a recommendation, no qualifying result, or a clear skip reason.
   - In Edge, run "Optimize all pending" on three photos, pause, resume and stop it.
   - In Docker, open the app and run one optimization.
-  - Check the colour guard on a few of your own photos: compare the colour error column with how the candidates look.
+  - Done 2026-12-22: the colour guard was checked on the owner's photos and replaced (`docs/phase4/colour-shift.md`).
 - **Raw-sample PNG decoder.** Not added (owner decision 2026-12-19). Transparent, 16-bit and palette PNGs are skipped.
 - **Memory of the workers.** Browsers do not report worker memory to the page. The benchmark records the main thread's peak JS heap in Chromium only. The trial cache holds at most 4 candidate files and 200 diagnostic rows per run, and the batch runs one image at a time.
 - **No release tag yet.** As with Phase 1, a tag such as `phase2-baseline` waits until the owner has run the manual checks.

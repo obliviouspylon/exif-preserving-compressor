@@ -170,7 +170,7 @@ test('time spent at the gate does not count against the time limit', async () =>
   const runner = {
     async encode(q) { clock += 10; return { quality: q, finalBytes: 100 + q, savedPct: 50, rejected: false, reasons: [], candidateIdentity: `c${q}` }; },
     async preview(t) { t.preview = { ssimulacra2: 95 }; return t; },
-    async full(t) { t.full = { ssimulacra2: 95, meanRgbError: 0.5 }; t.qualified = true; return t; },
+    async full(t) { t.full = { ssimulacra2: 95, colourShift: 0.1 }; t.qualified = true; return t; },
   };
   // Each wait at the gate takes far longer than the whole time limit.
   const gate = async () => { clock += 1_000_000; };

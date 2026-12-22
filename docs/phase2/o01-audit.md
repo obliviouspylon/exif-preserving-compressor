@@ -4,7 +4,7 @@ Date: 2026-12-19. Code audited: commit `0e02294` on `main`, the Phase 1 baseline
 
 ## Owner decisions this audit relies on
 
-- 2026-12-19: the optimizer's minimum score is full-resolution SSIMULACRA 2. Presets: Conservative 90, Balanced 80, Space saving 70. The colour guard is mandatory. SSIM is recorded but never qualifies a candidate.
+- 2026-12-19: the optimizer's minimum score is full-resolution SSIMULACRA 2. Presets: Conservative 90, Balanced 80, Space saving 70. The colour guard is mandatory (replaced by a colour shift limit on 2026-12-22, `docs/phase4/colour-shift.md`). SSIM is recorded but never qualifies a candidate.
 - 2026-12-19: PNGs with 16-bit depth, a palette or transparency are skipped with a reason. No PNG decoder is added.
 - 2026-12-18: a manual approval and Accept All Optimal wait for the full-resolution score.
 
@@ -37,7 +37,7 @@ O02 therefore starts a second instance of `analysis-worker.js` for the optimizer
 
 ## Policy
 
-`static/js/optimizer/policy.js` holds the versioned policy (`optimizer-policy-v1`):
+`static/js/optimizer/policy.js` holds the versioned policy (`optimizer-policy-v1`, now `optimizer-policy-v2`):
 
 - Presets, search modes with the spec 2.3 budgets, and the default policy.
 - `validatePolicy`: finite values, score 0 to 100, savings share 0 to below 100%, non-negative bytes, whole-number quality range within 1 to 85, or 1 to 100 with "Allow quality > 85".

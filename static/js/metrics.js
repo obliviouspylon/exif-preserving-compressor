@@ -117,6 +117,54 @@ export function pixelStats(a, b, width, height) {
   };
 }
 
+// Colour shift: how far the colours themselves moved, 0 to 255. Each image is
+// averaged over blocks of 32 x 32 pixels first and the block averages are
+// compared, so grain and fine texture that compression smooths away cancel
+// out, and a tint, a lost colour profile or faded colours do not. A mean over
+// single pixels (meanAbsError) cannot tell the two apart
+// (docs/phase4/colour-shift.md). Blocks cut off by the right or bottom edge
+// count by their area. Transparent pixels follow the pixel policy above: the
+// larger of the results over black and over white.
+export const COLOUR_BLOCK = 32;
+
+export function colourShift(a, b, width, height) {
+  const n = width * height;
+  if (!n) return null;
+  let sumBlack = 0;
+  let sumWhite = 0;
+  for (let y0 = 0; y0 < height; y0 += COLOUR_BLOCK) {
+    const y1 = Math.min(y0 + COLOUR_BLOCK, height);
+    for (let x0 = 0; x0 < width; x0 += COLOUR_BLOCK) {
+      const x1 = Math.min(x0 + COLOUR_BLOCK, width);
+      let red = 0;
+      let green = 0;
+      let blue = 0;
+      let alpha = 0;
+      for (let y = y0; y < y1; y++) {
+        let i = (y * width + x0) * 4;
+        for (let x = x0; x < x1; x++, i += 4) {
+          const aA = a[i + 3];
+          const aB = b[i + 3];
+          if (aA === 255 && aB === 255) {
+            red += a[i] - b[i];
+            green += a[i + 1] - b[i + 1];
+            blue += a[i + 2] - b[i + 2];
+          } else {
+            red += (a[i] * aA - b[i] * aB) / 255;
+            green += (a[i + 1] * aA - b[i + 1] * aB) / 255;
+            blue += (a[i + 2] * aA - b[i + 2] * aB) / 255;
+            alpha += aA - aB;
+          }
+        }
+      }
+      sumBlack += Math.abs(red) + Math.abs(green) + Math.abs(blue);
+      // Over white every channel gains 255 - alpha.
+      sumWhite += Math.abs(red - alpha) + Math.abs(green - alpha) + Math.abs(blue - alpha);
+    }
+  }
+  return Math.max(sumBlack, sumWhite) / (n * 3);
+}
+
 // Deterministic area downsample for preview scores (spec 1.7). The block
 // size is the smallest whole factor that brings the longest edge to maxEdge
 // or below. Colour is averaged premultiplied, so transparent pixels do not

@@ -7,9 +7,13 @@
 //
 // Owner decision 2026-12-19: the minimum score is full-resolution SSIMULACRA 2,
 // not raw SSIM. SSIM is still recorded with each trial but never qualifies a
-// candidate. The colour guard is mandatory.
+// candidate. The colour shift limit is mandatory.
+//
+// Owner decision 2026-12-22 (v2): the limit applies to the colour shift over
+// 32 x 32 pixel blocks, not to the mean RGB error of single pixels, which
+// refused good photos for lost grain (docs/phase4/colour-shift.md).
 
-export const POLICY_VERSION = 'optimizer-policy-v1';
+export const POLICY_VERSION = 'optimizer-policy-v2';
 
 // The error message every optimizer step throws after a cancel.
 export const CANCELLED = 'Optimization cancelled';
@@ -42,7 +46,7 @@ export const DEFAULT_POLICY = Object.freeze({
   minQuality: 40,
   maxQuality: 85,
   mode: 'balanced',
-  maxMeanRgbError: 2.0, // colour guard, out of 255, on full-resolution pixels
+  maxColourShift: 0.5, // out of 255, metrics.js colourShift on full-resolution pixels
   maxElapsedMs: 5 * 60 * 1000,
 });
 
@@ -84,8 +88,8 @@ export function validatePolicy(policy, { allowAbove85 = false } = {}) {
     }
   }
   if (!MODES[policy.mode]) errors.push(`Unknown search mode: ${policy.mode}`);
-  if (finite(policy.maxMeanRgbError, 'Colour guard') && policy.maxMeanRgbError < 0) {
-    errors.push('Colour guard cannot be negative');
+  if (finite(policy.maxColourShift, 'Colour shift limit') && policy.maxColourShift < 0) {
+    errors.push('Colour shift limit cannot be negative');
   }
   if (finite(policy.maxElapsedMs, 'Time limit') && policy.maxElapsedMs <= 0) {
     errors.push('Time limit must be positive');
@@ -96,7 +100,7 @@ export function validatePolicy(policy, { allowAbove85 = false } = {}) {
 // A stable string for the policy's decision-relevant fields. Two policies
 // with the same revision make the same decisions on the same trials.
 export function policyRevision(policy) {
-  const fields = ['minScore', 'minSavedPct', 'minSavedBytes', 'minQuality', 'maxQuality', 'mode', 'maxMeanRgbError'];
+  const fields = ['minScore', 'minSavedPct', 'minSavedBytes', 'minQuality', 'maxQuality', 'mode', 'maxColourShift'];
   return `${POLICY_VERSION}:${fields.map(f => `${f}=${policy[f]}`).join(';')}`;
 }
 
@@ -138,7 +142,7 @@ export function savingsFailure(originalBytes, finalBytes, policy) {
 // Does one fully checked trial qualify? Uses raw values, never rounded
 // display values, and no epsilon: a score just below the minimum fails.
 // trial: { type, originalBytes, finalBytes, formatOk, full: { scope,
-//   ssimulacra2, meanRgbError, identical } }
+//   ssimulacra2, colourShift, identical } }
 export function qualifyTrial(trial, policy) {
   const reasons = [];
   if (!trial.formatOk) reasons.push('Output format, size or metadata check failed');
@@ -156,10 +160,10 @@ export function qualifyTrial(trial, policy) {
     } else if (full.ssimulacra2 < policy.minScore) {
       reasons.push(`SSIMULACRA 2 ${full.ssimulacra2.toFixed(2)} is below the minimum ${policy.minScore}`);
     }
-    if (typeof full.meanRgbError !== 'number' || !Number.isFinite(full.meanRgbError)) {
-      reasons.push('Colour guard could not be measured');
-    } else if (full.meanRgbError > policy.maxMeanRgbError) {
-      reasons.push(`Mean RGB error ${full.meanRgbError.toFixed(2)} exceeds the colour guard ${policy.maxMeanRgbError}`);
+    if (typeof full.colourShift !== 'number' || !Number.isFinite(full.colourShift)) {
+      reasons.push('Colour shift could not be measured');
+    } else if (full.colourShift > policy.maxColourShift) {
+      reasons.push(`Colour shift ${full.colourShift.toFixed(2)} is above the limit ${policy.maxColourShift}`);
     }
   }
   return { qualified: reasons.length === 0, reasons };

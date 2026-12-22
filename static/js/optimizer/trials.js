@@ -11,7 +11,7 @@
 //   preview  SSIMULACRA 2 on a 1024 px downsample, to steer the search only.
 //   full     SSIMULACRA 2 and pixel statistics on the full arrays. Only a full
 //            trial can qualify (policy.qualifyTrial), and only it measures the
-//            colour guard.
+//            colour shift.
 //
 // Metadata changes (Phase 4 M05) are part of every trial's bytes, so its size
 // is the real one. ExifTool writes them once, into the first encoded photo.
@@ -342,6 +342,7 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
       ssimulacra2: res.score.ssimulacra2.score,
       ssimulacra2Unavailable: res.score.ssimulacra2.unavailable || null,
       ssim: res.score.ssim.ssimRaw,
+      colourShift: s.colourShift,
       meanRgbError: s.meanAbsError,
       maxError: s.maxError,
       identical: s.identical,

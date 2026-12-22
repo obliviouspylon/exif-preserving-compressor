@@ -6,7 +6,7 @@
 //   node scripts/local-env.mjs node scripts/bench-optimizer.mjs [browser ...]
 //
 // Records per run: outcome, recommended quality and bytes, full score, mean
-// RGB error, encodes, full checks, elapsed time against the UI's estimate,
+// RGB error, colour shift, encodes, full checks, elapsed time against the UI's estimate,
 // and in Chromium the main thread's peak JS heap (workers are not counted).
 // Results go to .cache/bench/optimizer.json and print as Markdown tables.
 import { chromium, firefox } from '@playwright/test';
@@ -89,12 +89,12 @@ for (const r of results) {
     `${r.encodes} | ${r.fullChecks} | ${(r.elapsedMs / 1000).toFixed(1)} s | ${r.estimate} | ${r.peakHeapMB ? `${r.peakHeapMB} MB` : 'n/a'} |`);
 }
 
-// Colour guard check: mean RGB error at every fully checked quality.
-console.log('\n| Browser | Image | Mode | Quality: SSIMULACRA 2 / mean RGB error |');
+// Colour shift and mean RGB error at every fully checked quality.
+console.log('\n| Browser | Image | Mode | Quality: SSIMULACRA 2 / colour shift / mean RGB error |');
 console.log('|---|---|---|---|');
 for (const r of results) {
   if (r.error || !r.fullRows.length) continue;
-  const cells = r.fullRows.map(t => `${t.quality}: ${t.full.toFixed(1)} / ${t.rgb.toFixed(2)}`).join(', ');
+  const cells = r.fullRows.map(t => `${t.quality}: ${t.full.toFixed(1)} / ${t.shift.toFixed(2)} / ${t.rgb.toFixed(2)}`).join(', ');
   console.log(`| ${r.browser} | ${r.image} | ${r.mode} | ${cells} |`);
 }
 
@@ -178,6 +178,6 @@ async function measure({ file, synth, scale, mode, engine }) {
       score: res.best.full.ssimulacra2, rgb: res.best.full.meanRgbError,
     } : null,
     fullRows: res.trials.filter(t => typeof t.full === 'number')
-      .map(t => ({ quality: t.quality, full: t.full, rgb: t.meanRgbError })),
+      .map(t => ({ quality: t.quality, full: t.full, shift: t.colourShift, rgb: t.meanRgbError })),
   };
 }

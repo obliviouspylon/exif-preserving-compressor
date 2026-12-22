@@ -66,6 +66,7 @@ test('a JPEG trial is encoded, checked and scored on full-resolution pixels @com
   expect(r.hi.preview.ssimulacra2).toEqual(expect.any(Number));
   expect(r.hi.full.ssimulacra2).toBeGreaterThan(r.lo.full.ssimulacra2);
   expect(r.hi.full.meanRgbError).toBeLessThan(r.lo.full.meanRgbError);
+  expect(r.hi.full.colourShift).toBeLessThan(r.lo.full.colourShift);
   expect(r.hi.full.ssim).toEqual(expect.any(Number));
   expect(r.hi.candidateIdentity).toMatch(/^[0-9a-f]{64}$/);
   expect(r.originalIdentity).toMatch(/^[0-9a-f]{64}$/);
@@ -102,16 +103,16 @@ test('EXIF and XMP survive: the format and metadata check passes @compress', asy
   expect(r.formatOk, r.reasons.join('; ')).toBe(true);
 });
 
-test('the colour guard is applied to full trials @compress', async ({ page }) => {
+test('the colour shift limit is applied to full trials @compress', async ({ page }) => {
   const r = await withRunner(page, scene, 'image/jpeg', async ({ makeRunner, policyMod, load }) => {
-    const runner = await makeRunner({ ...policyMod.DEFAULT_POLICY, minScore: 0, minSavedPct: 0, maxMeanRgbError: 0.01 });
+    const runner = await makeRunner({ ...policyMod.DEFAULT_POLICY, minScore: 0, minSavedPct: 0, maxColourShift: 0.01 });
     const t = await runner.full(await runner.encode(50));
     runner.dispose();
-    return { qualified: t.qualified, reasons: t.reasons, meanRgbError: t.full.meanRgbError };
+    return { qualified: t.qualified, reasons: t.reasons, colourShift: t.full.colourShift };
   });
-  expect(r.meanRgbError).toBeGreaterThan(0.01);
+  expect(r.colourShift).toBeGreaterThan(0.01);
   expect(r.qualified).toBe(false);
-  expect(r.reasons.join(' ')).toMatch(/exceeds the colour guard 0\.01/);
+  expect(r.reasons.join(' ')).toMatch(/Colour shift .* is above the limit 0\.01/);
 });
 
 test('savings floors reject a candidate before scoring @compress', async ({ page }) => {
@@ -224,8 +225,7 @@ test('Balanced optimization recommends a verified candidate within budget @compr
 });
 
 test('a detailed image that fails at the highest quality gets no recommendation @compress', async ({ page }) => {
-  // scene.jpg scores about 72 at quality 85 and its mean RGB error is
-  // about 2.6, so nothing up to 85 meets Balanced.
+  // scene.jpg scores about 72 at quality 85, so nothing up to 85 meets Balanced.
   const r = await withRunner(page, scene, 'image/jpeg', async ({ item, policyMod, load }) => {
     const { optimizeImage } = await load('/js/optimizer/controller.js');
     const res = await optimizeImage({ ...item, quality: 82, generation: 0 }, policyMod.DEFAULT_POLICY).promise;
@@ -368,6 +368,14 @@ test.describe('optimizer panel', () => {
     await expect(page.locator('#optimizer-policy-summary')).toContainText('Conservative: SSIMULACRA 2 at least 90');
     await expect(page.locator('#opt-min-score')).toHaveValue('90');
     expect(JSON.parse(await page.evaluate(() => localStorage.getItem('optimizer-policy-v1'))).minScore).toBe(90);
+  });
+
+  test('a limit saved for the old colour check is not used for the new one @compress', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('optimizer-policy-v1', JSON.stringify({ minScore: 75, preset: 'custom', maxMeanRgbError: 3 })));
+    await openWizard(page, sample);
+    await page.click('#optimizer-settings summary');
+    await expect(page.locator('#opt-min-score')).toHaveValue('75');
+    await expect(page.locator('#opt-colour-shift')).toHaveValue('0.5');
   });
 
   test('no qualifying result keeps the current candidate @compress', async ({ page }) => {

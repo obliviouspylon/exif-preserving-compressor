@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readPng } from '../helpers/png.js';
-import { pixelStats, downsampleArea, checkAlignment, flattenOnto } from '../../static/js/metrics.js';
+import { pixelStats, colourShift, downsampleArea, checkAlignment, flattenOnto } from '../../static/js/metrics.js';
 
 const root = new URL('../../', import.meta.url);
 const ref = JSON.parse(readFileSync(new URL('tests/reference/ssim_reference.json', root), 'utf8'));
@@ -82,4 +82,45 @@ test('preview downsample is deterministic and keeps flat colour exact', () => {
 test('flattenOnto composites straight alpha onto a colour and makes every pixel opaque (PL02)', () => {
   const px = Uint8ClampedArray.of(200, 100, 0, 255, 200, 100, 0, 0, 200, 100, 0, 51);
   assert.deepEqual([...flattenOnto(px, [255, 255, 255])], [200, 100, 0, 255, 255, 255, 255, 255, 244, 224, 204, 255]);
+});
+
+// A mid-grey image with strong per-pixel noise, and the same image smooth.
+function grain(w, h, amount) {
+  const d = solid(w, h, [120, 130, 140, 255]);
+  let seed = 7;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] += Math.round((rand() - 0.5) * amount);
+  return d;
+}
+
+test('colour shift ignores lost grain that the mean RGB error counts', () => {
+  const [a, b] = [grain(256, 192, 24), solid(256, 192, [120, 130, 140, 255])];
+  assert.ok(pixelStats(a, b, 256, 192).meanAbsError > 5);
+  const shift = colourShift(a, b, 256, 192);
+  assert.ok(shift < 0.4, `shift ${shift}`);
+});
+
+test('colour shift measures a tint exactly, also on part blocks and tiny images', () => {
+  for (const [w, h] of [[256, 192], [100, 70], [5, 3], [1, 1]]) {
+    const a = solid(w, h, [100, 100, 100, 255]);
+    const near = (v, want) => assert.ok(Math.abs(v - want) < 1e-9, `${w}x${h}: ${v}`);
+    near(colourShift(a, solid(w, h, [103, 100, 100, 255]), w, h), 1);
+    near(colourShift(a, solid(w, h, [103, 100, 97, 255]), w, h), 2);
+    near(colourShift(a, a, w, h), 0);
+  }
+});
+
+test('colour shift counts a local tint that the whole image average hides', () => {
+  const a = solid(64, 32, [100, 100, 100, 255]);
+  const b = solid(64, 32, [100, 100, 100, 255]);
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 64; x++) b[(y * 64 + x) * 4] += x < 32 ? 6 : -6;
+  assert.equal(colourShift(a, b, 64, 32), 2);
+});
+
+test('colour shift follows the transparency policy', () => {
+  // Hidden colour under alpha 0 does not count.
+  assert.equal(colourShift(solid(40, 40, [10, 20, 30, 0]), solid(40, 40, [200, 100, 50, 0]), 40, 40), 0);
+  // White turning half transparent shows over black, black over white.
+  assert.ok(Math.abs(colourShift(solid(40, 40, [255, 255, 255, 255]), solid(40, 40, [255, 255, 255, 128]), 40, 40) - 127) < 1e-9);
+  assert.ok(Math.abs(colourShift(solid(40, 40, [0, 0, 0, 255]), solid(40, 40, [0, 0, 0, 128]), 40, 40) - 127) < 1e-9);
 });

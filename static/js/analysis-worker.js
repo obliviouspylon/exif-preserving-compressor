@@ -25,7 +25,7 @@
 //   { type: 'ready', canDecode }
 //   { type: 'result', id, status, ... }
 //     status: 'ready' | 'unsupported' | 'too-large' | 'not-comparable' | 'error'
-import { checkAlignment, pixelStats, downsampleArea, hasTransparency, flattenOnto } from './metrics.js';
+import { checkAlignment, pixelStats, colourShift, downsampleArea, hasTransparency, flattenOnto } from './metrics.js';
 import { ssimLuma, SSIM_ALGORITHM } from './ssim.js';
 import { ssimulacra2, SSIMULACRA2_ALGORITHM } from './ssimulacra2.js';
 import { differenceMap } from './difference.js';
@@ -162,6 +162,7 @@ async function analyze(msg) {
   if (msg.stats) {
     const t1 = performance.now();
     result.stats = pixelStats(a.data, b.data, a.width, a.height);
+    result.stats.colourShift = colourShift(a.data, b.data, a.width, a.height);
     timings.stats = performance.now() - t1;
   }
   const t2 = performance.now();

@@ -8,9 +8,9 @@ import { runSearch, isBetter, PREVIEW_MARGIN, estimateSeconds, formatEstimate, e
 const ORIGINAL = 1_000_000;
 
 // A smooth photo: size grows with quality, score too. full = preview - 0.5.
-const smooth = q => ({ bytes: 200_000 + q * 8_000, preview: 30 + q * 0.7, full: 29.5 + q * 0.7, rgb: 1 });
+const smooth = q => ({ bytes: 200_000 + q * 8_000, preview: 30 + q * 0.7, full: 29.5 + q * 0.7, shift: 0.1 });
 
-// spec(q) -> { bytes, preview, full, rgb, scoreError }
+// spec(q) -> { bytes, preview, full, shift, scoreError }
 function fakeRunner(spec, policy) {
   const log = { encode: [], preview: [], full: [] };
   let cancelAt = null;
@@ -42,7 +42,7 @@ function fakeRunner(spec, policy) {
         t.reasons.push('Scoring failed: worker crashed');
         return t;
       }
-      t.full = { scope: 'full', ssimulacra2: s.full, meanRgbError: s.rgb, identical: false };
+      t.full = { scope: 'full', ssimulacra2: s.full, colourShift: s.shift, identical: false };
       const r = qualifyTrial(t, policy);
       t.qualified = r.qualified;
       t.reasons.push(...r.reasons);
@@ -143,7 +143,7 @@ test('Thorough on a nonmonotonic encoder finds the true minimum and reports comp
   // Quality 60 is an outlier: smaller than its neighbours and qualifying.
   // A binary search on a smooth curve would not land on it.
   const spec = q => {
-    if (q === 60) return { bytes: 500_000, preview: 70, full: 85, rgb: 1 };
+    if (q === 60) return { bytes: 500_000, preview: 70, full: 85, shift: 0.1 };
     return smooth(q);
   };
   const { r, log } = await run(spec, { mode: 'thorough' });
@@ -186,7 +186,7 @@ test('ties: smaller bytes, then higher score, then higher quality, then identity
 });
 
 test('tied final sizes pick the higher score in Thorough', async () => {
-  const spec = q => (q >= 74 && q <= 75 ? { bytes: 400_000, preview: 90, full: q === 74 ? 85 : 86, rgb: 1 } : { ...smooth(q), full: 50 });
+  const spec = q => (q >= 74 && q <= 75 ? { bytes: 400_000, preview: 90, full: q === 74 ? 85 : 86, shift: 0.1 } : { ...smooth(q), full: 50 });
   const { r } = await run(spec, { mode: 'thorough' });
   assert.equal(r.best.quality, 75);
 });
