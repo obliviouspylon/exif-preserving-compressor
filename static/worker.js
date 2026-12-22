@@ -116,6 +116,7 @@ async function extractMetadata({ file, name, type }, id) {
           resetXmpOrientationInSegment(seg.data);
         }
       }
+      await turnTagsUpright(originalBuffer, originalSegments);
     }
   } else {
     originalSegments = extractPngMetadataChunks(originalBuffer);
@@ -269,7 +270,8 @@ async function compressConverted(file, quality, type, convert, id) {
 let extraDataToolsPromise = null;
 function loadExtraDataTools() {
   if (!extraDataToolsPromise) {
-    extraDataToolsPromise = import('./js/jpeg/extra-data.js');
+    extraDataToolsPromise = Promise.all([import('./js/jpeg/extra-data.js'), import('./js/jpeg/upright-tags.js')])
+      .then(([extra, tags]) => ({ ...extra, ...tags }));
     extraDataToolsPromise.catch(() => { extraDataToolsPromise = null; });
   }
   return extraDataToolsPromise;
@@ -279,7 +281,7 @@ function loadExtraDataTools() {
 // have to be turned the same way. That is the only case where they are encoded
 // again. Their own segments, such as a gain map's settings, are kept.
 const TURNED_IMAGE_QUALITY = 0.95;
-async function turnUpright(tools, bytes, orientation) {
+async function drawUpright(tools, bytes, orientation, draw) {
   const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }), { colorSpaceConversion: 'none' });
   try {
     const { matrix, width, height } = tools.uprightTransform(orientation, bitmap.width, bitmap.height);
@@ -287,13 +289,45 @@ async function turnUpright(tools, bytes, orientation) {
     const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
     ctx.setTransform(...matrix);
     ctx.drawImage(bitmap, 0, 0);
+    return await draw(canvas, bitmap);
+  } finally {
+    bitmap.close();
+  }
+}
+
+function turnUpright(tools, bytes, orientation) {
+  return drawUpright(tools, bytes, orientation, async canvas => {
     const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: TURNED_IMAGE_QUALITY });
     // An Adobe APP14 segment describes the old encoding's colour transform.
     const segments = extractJpegMetadata(bytes.buffer).filter(seg => seg.marker !== 0xEE);
     const turned = injectJpegMetadata(await blob.arrayBuffer(), segments);
     return new Uint8Array(await turned.arrayBuffer());
-  } finally {
-    bitmap.close();
+  });
+}
+
+// M06: the size tags and the EXIF thumbnail of a rotated photo, which the
+// compressed photo stores upright. Edits the segments in place.
+async function turnTagsUpright(originalBuffer, segments) {
+  const tools = await loadExtraDataTools();
+  const orientation = tools.exifOrientation(new Uint8Array(originalBuffer));
+  if (orientation === 1) return;
+  const stored = readImageDimensions(originalBuffer, 'image/jpeg');
+  tools.swapSizeTags(segments, orientation, stored);
+  const thumbnail = tools.readThumbnail(segments, orientation);
+  if (!thumbnail) return;
+  try {
+    await drawUpright(tools, thumbnail.bytes, orientation, async (canvas, bitmap) => {
+      // A thumbnail with the other shape than the photo is already upright.
+      if (orientation >= 5 && stored && (bitmap.width - bitmap.height) * (stored.width - stored.height) < 0) return;
+      // It has to fit in the old one's place, so the quality drops until it does.
+      for (const quality of [0.92, 0.85, 0.75, 0.6, 0.45, 0.3]) {
+        const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality });
+        const bare = injectJpegMetadata(await blob.arrayBuffer(), []);
+        if (tools.writeThumbnail(thumbnail, new Uint8Array(await bare.arrayBuffer()), canvas)) return;
+      }
+    });
+  } catch (_) {
+    // A thumbnail this browser cannot decode or draw stays as it is.
   }
 }
 

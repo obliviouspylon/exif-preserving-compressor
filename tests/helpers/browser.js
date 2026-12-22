@@ -42,3 +42,48 @@ export async function addFilesInOrder(page, paths) {
   }
   await waitForQueueReady(page);
 }
+
+// Runs the compression worker directly and returns the compressed file.
+export async function compressInWorker(page, input) {
+  const result = await page.evaluate(async b64 => {
+    const file = new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'hdr.jpg', { type: 'image/jpeg' });
+    const worker = new Worker('worker.js');
+    const run = (id, action, payload) => new Promise((resolve, reject) => {
+      worker.onmessage = e => (e.data.success ? resolve(e.data.result) : reject(new Error(e.data.error)));
+      worker.postMessage({ id, action, payload });
+    });
+    const { originalSegments } = await run(1, 'extract_metadata', { file, name: file.name, type: file.type });
+    const blob = await run(2, 'compress', { file, quality: 90, originalSegments, type: 'image/jpeg', sourceType: 'image/jpeg' });
+    worker.terminate();
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(text);
+  }, input.toString('base64'));
+  return Buffer.from(result, 'base64');
+}
+
+// Mean absolute difference per channel (0 to 255) between two images, the
+// second drawn at the first one's shape, both at the smaller width. Infinity
+// when their shapes differ.
+export function imageDifference(page, a, b) {
+  return page.evaluate(async files => {
+    const [x, y] = await Promise.all(files.map(f => createImageBitmap(new Blob([Uint8Array.from(atob(f), c => c.charCodeAt(0))]))));
+    if (Math.abs(x.width / x.height - y.width / y.height) > 0.02) return Infinity;
+    const width = Math.min(x.width, y.width);
+    const height = Math.min(x.height, y.height);
+    const pixels = bitmap => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      return ctx.getImageData(0, 0, width, height).data;
+    };
+    const [p, q] = [pixels(x), pixels(y)];
+    let sum = 0;
+    for (let i = 0; i < p.length; i++) sum += Math.abs(p[i] - q[i]);
+    return sum / p.length;
+  }, [a, b].map(f => Buffer.from(f).toString('base64')));
+}

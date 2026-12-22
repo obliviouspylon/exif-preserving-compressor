@@ -83,7 +83,7 @@ function readMpf(bytes) {
   return { base, view, le, countAt, listEntry, listAt, images };
 }
 
-function exifOrientation(bytes) {
+export function exifOrientation(bytes) {
   const seg = headerSegments(bytes).find(s => s.marker === 0xe1 && startsWith(s.data, 'Exif\0\0'));
   const ifd = seg && readIfd(seg.data.subarray(6));
   const at = ifd && ifd.entries.get(0x0112);
