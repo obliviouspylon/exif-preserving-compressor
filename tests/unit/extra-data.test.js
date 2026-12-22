@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readExtraData, attachExtraData, uprightTransform } from '../../static/js/jpeg/extra-data.js';
+import { readExtraData, attachExtraData, replaceHeader, correctMainSize, uprightTransform } from '../../static/js/jpeg/extra-data.js';
 import { gainMapJpeg, mpfImages, ultraHdr } from '../helpers/ultra-hdr.js';
 import { loadWorker, toArrayBuffer } from '../helpers/load-worker.js';
 import { xmpText } from '../helpers/image-meta.js';
@@ -75,6 +75,35 @@ test('a gain map that is cut short is copied as it is and leaves the main image 
   const mainEnd = mpfImages(original)[0].size;
   assert.ok(out.subarray(main.length).equals(original.subarray(mainEnd)));
   assert.equal(mpfImages(out)[1].start, main.length + 12, 'the index still points to its start');
+});
+
+test('metadata from another photo: its header, this picture, and an index that fits both', async () => {
+  const original = ultraHdr(photo, gain, { preview: small, trailer });
+  const extra = readExtraData(original);
+  const a = Buffer.from(attachExtraData(await newMain(original), extra));
+  // The reference: the same header with one more segment and another picture.
+  const more = Buffer.concat([Buffer.from([0xff, 0xfe, 0, 102]), Buffer.alloc(100, 65)]);
+  const withMore = Buffer.concat([original.subarray(0, 2), more, original.subarray(2)]);
+  const out = Buffer.from(replaceHeader(a, withMore));
+  assert.equal(out.length, a.length + more.length);
+  assert.ok(out.subarray(2, 2 + more.length).equals(more));
+  const [main, preview, map] = mpfImages(out);
+  assert.equal(main.size, mpfImages(a)[0].size + more.length);
+  assert.ok(imageAt(out, preview).equals(small));
+  assert.ok(imageAt(out, map).equals(gain));
+  assert.ok(out.subarray(main.size).equals(a.subarray(mpfImages(a)[0].size)));
+  assert.ok(Buffer.from(replaceHeader(a, a)).equals(a), 'its own header changes nothing');
+});
+
+test('the main image size is corrected after a write that left it at the old value', () => {
+  const source = ultraHdr(photo, gain, { trailer });
+  const size = mpfImages(source)[0].size;
+  const more = Buffer.concat([Buffer.from([0xff, 0xfe, 0, 102]), Buffer.alloc(100, 65)]);
+  const written = Buffer.concat([source.subarray(0, 2), more, source.subarray(2)]);
+  assert.equal(correctMainSize(source, written), true);
+  assert.equal(mpfImages(written)[0].size, size + more.length);
+  assert.equal(correctMainSize(source, written), false, 'a size that was already updated stays');
+  assert.equal(correctMainSize(photo, Buffer.from(photo)), false);
 });
 
 test('files with nothing after the main image give null', () => {

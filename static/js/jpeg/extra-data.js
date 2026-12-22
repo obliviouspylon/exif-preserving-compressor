@@ -172,6 +172,54 @@ function updateContainerXmp(jpeg, sizes) {
   return jpeg;
 }
 
+// M05: the picture of `jpeg` under the metadata of `reference`, both made
+// from the same original. Every APP and COM segment comes from the reference.
+// The MPF index then describes the new layout, because a header of another
+// length moves everything after it.
+export function replaceHeader(jpeg, reference) {
+  const kept = headerSegments(reference).filter(isMetadata);
+  const own = headerSegments(jpeg);
+  const first = own.findIndex(s => !isMetadata(s));
+  if (first === -1) throw new Error('The JPEG has no image data');
+  // The compressor writes all metadata before the image tables.
+  if (own.slice(first).some(isMetadata)) throw new Error('The JPEG has metadata between its image tables');
+  const from = own[first].start;
+  const length = kept.reduce((n, s) => n + s.end - s.start, 2);
+  const out = new Uint8Array(length + jpeg.length - from);
+  out.set([0xff, 0xd8]);
+  let at = 2;
+  for (const s of kept) { out.set(reference.subarray(s.start, s.end), at); at += s.end - s.start; }
+  out.set(jpeg.subarray(from), at);
+
+  const before = readMpf(jpeg);
+  const after = readMpf(out);
+  if (before && after && before.images.length === after.images.length) {
+    const moved = length - from;
+    before.images.forEach(({ size, offset }, i) => {
+      const entry = after.listAt + i * ENTRY_SIZE;
+      after.view.setUint32(entry + 4, i === 0 ? size + moved : size, after.le);
+      after.view.setUint32(entry + 8, offset ? before.base + offset + moved - after.base : 0, after.le);
+    });
+  }
+  return out;
+}
+
+// ExifTool moves the MPF offsets when it changes a photo's metadata, but it
+// leaves the main image's size at the old value. Corrects that size in
+// `written`, in place, by as much as the main image grew or shrank since
+// `source`. Returns true when it changed the bytes.
+export function correctMainSize(source, written) {
+  const before = readMpf(source);
+  const after = readMpf(written);
+  if (!before || !after || after.images[0].size !== before.images[0].size) return false;
+  const moved = mainImageEnd(written) - mainImageEnd(source);
+  if (!moved) return false;
+  after.view.setUint32(after.listAt + 4, before.images[0].size + moved, after.le);
+  return true;
+}
+
+const isMetadata = s => (s.marker >= 0xe0 && s.marker <= 0xef) || s.marker === 0xfe;
+
 // Puts the original's extra data after `jpeg`, the new main image with the
 // original's header segments. `turned` maps an entry of extra.images to its
 // new bytes; images without one are copied. Index entries that point outside

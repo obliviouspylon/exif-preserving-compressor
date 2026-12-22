@@ -45,11 +45,12 @@ export function gainMapJpeg(jpeg) {
 }
 
 // `preview` is an ordinary extra image stored between the photo and the gain
-// map. `trailer` is other data after everything.
-export function ultraHdr(photo, gain, { orientation = 1, le = true, preview = null, trailer = Buffer.alloc(0) } = {}) {
+// map. `trailer` is other data after everything. ExifTool 13.70 cannot read an
+// `Item:Padding` on the first item alone, so its tests turn padding off.
+export function ultraHdr(photo, gain, { orientation = 1, le = true, preview = null, trailer = Buffer.alloc(0), padding = true } = {}) {
   const item = (semantic, extra) => `<rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="${semantic}" Item:Mime="image/jpeg"${extra}/></rdf:li>`;
   const xmp = xmpSegment('<rdf:Description rdf:about="" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/" xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0"><Container:Directory><rdf:Seq>'
-    + item('Primary', ' Item:Padding="12"') + item('GainMap', ` Item:Length="${gain.length}"`)
+    + item('Primary', padding ? ' Item:Padding="12"' : '') + item('GainMap', ` Item:Length="${gain.length}"`)
     + '</rdf:Seq></Container:Directory></rdf:Description>');
   const extras = preview ? [preview, gain] : [gain];
   const before = Buffer.concat([photo.subarray(0, 2), exif(orientation), xmp]);
@@ -57,12 +58,13 @@ export function ultraHdr(photo, gain, { orientation = 1, le = true, preview = nu
   const mainSize = before.length + indexSize + photo.length - 2;
   const base = before.length + 8;
   const images = [{ size: mainSize, offset: 0 }];
-  let at = mainSize + 12; // the padding
+  const gap = padding ? 12 : 0;
+  let at = mainSize + gap;
   for (const e of extras) {
     images.push({ size: e.length, offset: at - base });
     at += e.length;
   }
-  return Buffer.concat([before, mpf(images, le), photo.subarray(2), Buffer.alloc(12), ...extras, trailer]);
+  return Buffer.concat([before, mpf(images, le), photo.subarray(2), Buffer.alloc(gap), ...extras, trailer]);
 }
 
 // The MPF index as a reader sees it: [{ size, start }], start in the file.

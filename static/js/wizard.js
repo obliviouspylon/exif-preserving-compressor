@@ -23,10 +23,10 @@ import { render as renderDifference } from './difference-view.js';
 import { renderStatsPanel } from './stats-panel.js';
 import { renderMetadataPanel, renderStatus as renderMetadataStatus, onPlanChange } from './metadata/wizard-panel.js';
 import { applyPlan } from './metadata/write.js';
-import { isEmptyPlan } from './metadata/plan.js';
+import { isEmptyPlan, planKey } from './metadata/plan.js';
 import { metadataOnly } from './metadata/original-only.js';
 import { ensureDigest, decisionEvidence } from './report.js';
-import { renderOptimizer, cancelOptimizationFor } from './optimizer-ui.js';
+import { renderOptimizer, cancelOptimizationFor, dropOptimization } from './optimizer-ui.js';
 import { outputType, formatLabel } from './output-format.js';
 import { renderFormatGroup } from './convert-ui.js';
 import './batch-ui.js';
@@ -541,14 +541,11 @@ function syncSlider(fileItem) {
 // optimization, or clicked to load its result.
 export function loadVerifiedCandidate(fileItem, quality, blob) {
   clearTimeout(compressionTimeout);
-  if (!isEmptyPlan(fileItem.metadataPlan)) {
-    // The optimizer's bytes lack the metadata changes. Encode at its quality
-    // and write the plan (M05 will splice the tags into the trials instead).
-    fileItem.quality = quality;
-    resetCandidate(fileItem);
-    if (state.files[state.currentIndex] === fileItem) renderWizardItem();
-    return;
-  }
+  // The file has to carry the photo's current metadata changes. A changed
+  // plan drops the optimizer's result, so this only guards against a mistake.
+  const plan = isEmptyPlan(fileItem.metadataPlan) ? null : planKey(fileItem.metadataPlan);
+  if ((blob.metadata ? blob.metadata.planKey : null) !== plan) return;
+  fileItem.metadataError = null;
   if (fileItem.activeWorkerTaskId !== undefined && fileItem.activeWorkerTaskId !== null) {
     cancelWorkerTask(fileItem.activeWorkerTaskId);
     fileItem.activeWorkerTaskId = null;
@@ -877,6 +874,7 @@ onPlanChange((fileItem, plan) => {
   fileItem.metadataError = null;
   fileItem.metadataOnly = null;
   if (fileItem.decision === 'accepted_metadata') returnToPending(fileItem);
+  dropOptimization(fileItem); // its files hold the old metadata
   resetCandidate(fileItem);
   if (state.files[state.currentIndex] === fileItem) renderWizardItem();
 });

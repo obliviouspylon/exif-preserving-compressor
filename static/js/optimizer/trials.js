@@ -13,6 +13,11 @@
 //            trial can qualify (policy.qualifyTrial), and only it measures the
 //            colour guard.
 //
+// Metadata changes (Phase 4 M05) are part of every trial's bytes, so its size
+// is the real one. ExifTool writes them once, into the first encoded photo.
+// Every other JPEG trial takes that photo's checked metadata blocks, which
+// costs no server call. finish() has ExifTool check the winner itself.
+//
 // Scoring runs in the optimizer's own analysis worker, so it never cancels or
 // delays the comparison of the image on screen (docs/phase2/o01-audit.md).
 //
@@ -30,6 +35,9 @@ import {
 import { formatFailure } from './format-check.js';
 import { OXIPNG_VERSION, DEFAULT_LEVEL, THOROUGH_LEVEL } from '../png/lossless.js';
 import { outputType, backgroundRgb } from '../output-format.js';
+import { applyPlan, checkPlan } from '../metadata/write.js';
+import { isEmptyPlan, planKey } from '../metadata/plan.js';
+import { replaceHeader } from '../jpeg/extra-data.js';
 
 export { CANCELLED };
 
@@ -39,6 +47,9 @@ const MAX_RECORDS = 200;
 // ---- cache ----
 const trialCache = new Map(); // key -> trial record
 const blobOrder = [];         // keys whose blob is held, oldest first
+// A trial's file with spliced metadata -> { raw, tags }: the file before the
+// changes and the tags written, for the winner's check. Goes with the file.
+const spliced = new WeakMap();
 
 function remember(trial) {
   trialCache.delete(trial.key);
@@ -137,6 +148,10 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
     .map(seg => `${seg.marker ?? seg.type}:${seg.data ? seg.data.byteLength : 0}`).join(',');
   const d = fileItem.dimensions;
   const area = d ? d.width * d.height : 0;
+  const plan = isEmptyPlan(fileItem.metadataPlan) ? null : fileItem.metadataPlan;
+  const planPart = plan ? `|plan:${planKey(plan)}` : '';
+  const serverCalls = new AbortController();
+  let reference = null; // { bytes, metadata } of the first written photo
   const analysis = new AnalysisClient();
   let cancelled = false;
   let encodeTaskId = null;
@@ -163,7 +178,42 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
   }
 
   const keyFor = quality =>
-    `${originalIdentity}|${encoder}|${outType}|q${quality}|meta:${segmentsKey}`;
+    `${originalIdentity}|${encoder}|${outType}|q${quality}|meta:${segmentsKey}${planPart}`;
+
+  async function withPlan(raw) {
+    if (!plan) return raw;
+    if (reference && raw.type === 'image/jpeg') {
+      if (!Object.keys(reference.metadata.tags).length) {
+        const same = new Blob([raw], { type: raw.type });
+        same.metadata = reference.metadata;
+        return same;
+      }
+      const out = new Blob([replaceHeader(new Uint8Array(await raw.arrayBuffer()), reference.bytes)], { type: raw.type });
+      spliced.set(out, { raw, tags: reference.metadata.tags });
+      return out;
+    }
+    let written;
+    try {
+      written = await applyPlan(raw, plan, { signal: serverCalls.signal });
+    } catch (err) {
+      if (cancelled) throw new Error(CANCELLED);
+      throw new Error(`The metadata changes could not be written: ${err.message}`);
+    }
+    reference = { bytes: new Uint8Array(await written.arrayBuffer()), metadata: written.metadata };
+    return written;
+  }
+
+  // ExifTool reads the recommended file itself before anyone sees it.
+  async function finish(blob) {
+    if (!plan || blob.metadata) return;
+    const from = spliced.get(blob);
+    try {
+      blob.metadata = await checkPlan(from.raw, blob, plan, from.tags, { signal: serverCalls.signal });
+    } catch (err) {
+      if (cancelled) throw new Error(CANCELLED);
+      throw new Error(`The metadata changes did not pass the check: ${[err.message, ...(err.problems || [])].join(' ')}`);
+    }
+  }
 
   async function encode(quality) {
     check();
@@ -174,9 +224,9 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
       return judge(cached);
     }
     const t0 = performance.now();
-    let blob;
+    let raw;
     try {
-      blob = await runWorkerTask('compress', {
+      raw = await runWorkerTask('compress', {
         file: original, quality, originalSegments: fileItem.originalSegments, type: outType,
         sourceType: fileItem.type, convert, pngLevel,
       }, id => { encodeTaskId = id; });
@@ -190,8 +240,10 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
     check();
     stats.encodes++;
     const encodeMs = performance.now() - t0;
-    const buffer = await blob.arrayBuffer();
-    const formatFail = formatFailure(originalBuffer, buffer, outType);
+    // The original's metadata must all be there before any change is made.
+    const formatFail = formatFailure(originalBuffer, await raw.arrayBuffer(), outType);
+    const blob = formatFail ? raw : await withPlan(raw);
+    check();
     const trial = {
       key, quality, type: outType, encoder,
       originalIdentity, candidateIdentity: await ensureDigest(blob),
@@ -288,13 +340,14 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
 
   function cancel() {
     cancelled = true;
+    serverCalls.abort();
     if (encodeTaskId !== null) cancelWorkerTask(encodeTaskId);
     analysis.dispose();
   }
 
   return {
     encoder, originalIdentity, stats,
-    encode, preview, full, cancel,
+    encode, preview, full, finish, cancel,
     dispose: () => analysis.dispose(),
   };
 }

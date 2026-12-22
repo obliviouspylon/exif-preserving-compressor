@@ -255,6 +255,15 @@ export function cancelOptimizationFor(fileItem) {
   if (currentFile() === fileItem) renderOptimizer(fileItem);
 }
 
+// Forgets this image's optimization, running or done, because its files no
+// longer match the photo's settings.
+export function dropOptimization(fileItem) {
+  if (!fileItem.optimizer) return;
+  if (fileItem.optimizer.status === 'optimizing') fileItem.optimizer.run.cancel();
+  fileItem.optimizer = null;
+  queueChanged();
+}
+
 els.button.addEventListener('click', startOptimization);
 els.cancel.addEventListener('click', () => {
   const fileItem = currentFile();

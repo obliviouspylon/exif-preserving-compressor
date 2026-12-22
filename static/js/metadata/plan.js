@@ -61,7 +61,8 @@ const STRUCTURAL = new Set([
 // Where embedded data starts in the file. Adding a GPS block moves the
 // thumbnail and an HDR gain map along, so ExifTool updates these pointers.
 // The data itself is compared through its length tags, which must not change.
-const POSITION = /^(IFD1:ThumbnailOffset|MPImage\d+:MPImageStart)$/;
+// The exception is MPImage1, the main image, whose length includes its metadata.
+const POSITION = /^(IFD1:ThumbnailOffset|MPImage\d+:MPImageStart|MPImage1:MPImageLength)$/;
 const isDerived = key => key.startsWith('Composite:') || STRUCTURAL.has(key) || POSITION.test(key);
 
 const has = (tags, readName) => tags[readName] !== undefined && tags[readName] !== null && tags[readName] !== '';

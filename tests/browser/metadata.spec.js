@@ -230,6 +230,77 @@ test('server mode: a kept original stays byte for byte, and bad values are refus
   expect(entry.data.equals(readFileSync(path))).toBe(true);
 });
 
+// M05: the optimizer's trials carry the metadata changes.
+test('server mode: the optimizer writes the changes once, and its recommendation equals a direct write @compress', async ({ page, request }) => {
+  test.setTimeout(150_000); // An optimization and three checked writes: about 60 s beside other tests.
+  const writes = [];
+  page.on('request', r => { if (r.url().endsWith('/api/metadata/write')) writes.push(r); });
+  // An Ultra HDR photo with a trailer: the index has to follow the new header.
+  const { ultraHdr, gainMapJpeg } = await import('../helpers/ultra-hdr.js');
+  const scene = readFileSync(new URL('../../static/samples/mesh-gradient-2000x1225.jpg', import.meta.url));
+  const gain = gainMapJpeg(readFileSync(fixturePath('viewer', 'p3_scene.jpg')));
+  const buffer = ultraHdr(scene, gain, { trailer: Buffer.from('SEFH some phone data SEFT'), padding: false });
+  await openInCompressor(page, SERVER, { name: 'hdr.jpg', mimeType: 'image/jpeg', buffer });
+  const panel = page.locator('#metadata-panel');
+  if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
+  await change(panel, 'Capture date and time', '2024-01-02T03:04:05');
+  await change(panel, 'Latitude and longitude', '10, 20');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(panel.locator('.metadata-write-status')).toHaveClass(/is-ok/, { timeout: 30_000 });
+  await expect(page.locator('#accept-metadata-btn')).toBeEnabled({ timeout: 30_000 });
+  // The original with changes: ExifTool leaves the main image's size behind.
+  const only = Buffer.from(await page.evaluate(async () => {
+    const { state } = await import('./js/state.js');
+    return [...new Uint8Array(await state.files[0].metadataOnly.blob.arrayBuffer())];
+  }));
+  expect(mpfImages(only)[0].size).toBe(mpfImages(only)[1].start);
+  await scoreReady(page);
+  const before = writes.length;
+
+  await page.click('#optimize-btn');
+  await expect(page.locator('#optimizer-status')).toHaveAttribute('data-status', 'recommended', { timeout: 60_000 });
+  expect(writes.length - before).toBe(1);
+  await expect(page.locator('#optimizer-candidates-body tr').nth(1)).toBeAttached();
+  await expect(panel.locator('.metadata-write-status')).toHaveClass(/is-ok/);
+  await expect(panel.locator('.metadata-readback dd')).toHaveText(['2024-01-02 03:04:05', '10.00000, 20.00000']);
+  await scoreReady(page);
+
+  // The same quality encoded and written directly gives the same bytes.
+  const same = await page.evaluate(async () => {
+    const { state } = await import('./js/state.js');
+    const { getOrCompressItem } = await import('./js/wizard.js');
+    const f = state.files[0];
+    const best = f.optimizer.result.best.blob;
+    const direct = await getOrCompressItem({ ...f, compressedBlob: null, compressionPromise: null, activeWorkerTaskId: null });
+    const [a, b] = await Promise.all([best, direct].map(async x => new Uint8Array(await x.arrayBuffer())));
+    return { loaded: f.compressedBlob === best, equal: a.length === b.length && a.every((v, i) => v === b[i]), checked: !!best.metadata };
+  });
+  expect(same).toEqual({ loaded: true, equal: true, checked: true });
+
+  await page.click('#accept-compressed-btn');
+  await page.click('#complete-wizard-btn');
+  const [entry] = readZip(await readDownload(page, '#download-zip-btn'));
+  const tags = await tagsOf(request, entry.data);
+  expect(tags['ExifIFD:DateTimeOriginal']).toBe('2024:01:02 03:04:05');
+  const [main, map] = mpfImages(Buffer.from(entry.data));
+  expect(main.size).toBe(map.start);
+  expect(Buffer.from(entry.data).subarray(map.start, map.start + map.size).equals(gain)).toBe(true);
+});
+
+test('server mode: new metadata changes drop the optimizer\'s recommendation @compress', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openInCompressor(page, SERVER, fixturePath('phase0', 'jpeg_srgb_icc.jpg'));
+  await scoreReady(page);
+  await page.click('#optimize-btn');
+  await expect(page.locator('#optimizer-status')).not.toHaveAttribute('data-status', /none|optimizing/, { timeout: 40_000 });
+  const panel = page.locator('#metadata-panel');
+  if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
+  await change(panel, 'Description', 'New text');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(page.locator('#optimizer-status')).toHaveAttribute('data-status', 'none');
+  await expect(panel.locator('.metadata-write-status')).toHaveClass(/is-ok/, { timeout: 30_000 });
+});
+
 // M04: the original picture with only the metadata changed.
 for (const [name, compressTag, field, value, tag, expected] of [
   ['jpeg_srgb_icc.jpg', ' @compress', 'Latitude and longitude', '10, 20', 'GPS:GPSLatitude', 10],

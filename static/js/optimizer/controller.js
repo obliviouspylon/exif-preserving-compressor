@@ -69,6 +69,7 @@ export function optimizeImage(fileItem, policy, { startQuality = fileItem.qualit
         }
         result.best = { ...result.best, blob: again.blob, evicted: false };
       }
+      if (result.best) await runner.finish(result.best.blob);
       return { ...base, encoder: runner.encoder, ...result };
     } finally {
       runner.dispose();
