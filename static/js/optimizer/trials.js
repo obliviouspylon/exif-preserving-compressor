@@ -289,10 +289,24 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
     trial.rejected = true;
   }
 
+  // The search tests up to 8 qualities and can come back to one whose file
+  // the cache has dropped. Encoding it again gives the same bytes.
+  async function restoreFile(trial) {
+    if (trial.blob) return;
+    const again = await encode(trial.quality);
+    if (again === trial) return;
+    if (again.candidateIdentity !== trial.candidateIdentity) {
+      throw new Error('Encoding the candidate again gave different bytes');
+    }
+    trial.blob = again.blob;
+    trial.evicted = false;
+    remember(trial);
+  }
+
   async function preview(trial) {
     check();
     if (trial.rejected || trial.preview) return trial;
-    if (!trial.blob) throw new Error('Candidate file was evicted; encode it again');
+    await restoreFile(trial);
     const res = await analyze(trial, 'preview');
     check();
     stats.previews++;
@@ -314,7 +328,7 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
   async function full(trial) {
     check();
     if (trial.rejected || trial.full) return trial;
-    if (!trial.blob) throw new Error('Candidate file was evicted; encode it again');
+    await restoreFile(trial);
     const res = await analyze(trial, 'full');
     check();
     stats.fullChecks++;

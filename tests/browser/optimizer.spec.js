@@ -553,6 +553,26 @@ test('a different metadata plan is a different trial: new cache key, bytes count
   expect(r.bytes[0] - r.bytes[1]).toBeGreaterThanOrEqual(r.app1);
 });
 
+test('a trial whose file was dropped is encoded again before its full check @compress', async ({ page }) => {
+  const r = await withRunner(page, scene, 'image/jpeg', async ({ makeRunner }) => {
+    const runner = await makeRunner();
+    const first = await runner.preview(await runner.encode(80));
+    const id = first.candidateIdentity;
+    for (const q of [60, 61, 62, 63, 64]) await runner.encode(q);
+    const dropped = first.evicted && !first.blob;
+    const before = runner.stats.encodes;
+    await runner.full(first);
+    const out = {
+      dropped, same: first.candidateIdentity === id, score: first.full && first.full.ssimulacra2,
+      held: !!first.blob && !first.evicted, extraEncodes: runner.stats.encodes - before,
+      cached: (await runner.encode(80)) === first,
+    };
+    runner.dispose();
+    return out;
+  });
+  expect(r).toEqual({ dropped: true, same: true, score: expect.any(Number), held: true, extraEncodes: 1, cached: true });
+});
+
 test('Thorough re-encodes an evicted winner and checks it is the same bytes @compress', async ({ page }) => {
   test.setTimeout(240_000);
   const r = await withRunner(page, sample, 'image/jpeg', async ({ item, policyMod, load }) => {
