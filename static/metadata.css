@@ -1,6 +1,10 @@
 /* M02: the embedded metadata comparison, in the compressor's side panel and
    in the Immich details drawer. Server mode with ExifTool only. */
 
+.metadata-panel-body {
+  container-type: inline-size;
+}
+
 .metadata-panel-body,
 .gallery-metadata {
   display: flex;
@@ -194,5 +198,132 @@
   .metadata-table td[data-label]::before {
     content: attr(data-label) ": ";
     color: var(--text-muted);
+  }
+}
+
+/* M03: per-field choices and the result of the write. */
+
+.metadata-summary-badge {
+  margin-left: 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid #818cf8;
+  color: #c7d2fe;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.metadata-choices fieldset {
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.metadata-choices legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+
+.metadata-choice {
+  display: grid;
+  grid-template-columns: minmax(140px, 200px) 1fr;
+  gap: 4px 12px;
+  align-items: start;
+  font-size: 0.85rem;
+}
+
+.metadata-choice-label {
+  font-weight: 600;
+  padding-top: 6px;
+}
+
+.metadata-choice select,
+.metadata-manual {
+  width: 100%;
+  max-width: 420px;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--card-border);
+  background: rgba(15, 23, 42, 0.6);
+  color: inherit;
+  font: inherit;
+}
+
+.metadata-manual-box {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.metadata-manual-box[hidden] {
+  display: none;
+}
+
+.metadata-manual[aria-invalid="true"] {
+  border-color: #f87171;
+}
+
+.metadata-choice-error {
+  margin: 0;
+  color: #fca5a5;
+  font-size: 0.8rem;
+}
+
+.metadata-choice-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.metadata-write-status {
+  border-radius: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--card-border);
+  font-size: 0.85rem;
+}
+
+.metadata-write-status p {
+  margin: 0 0 6px;
+}
+
+.metadata-write-status.is-ok {
+  border-color: #10b981;
+}
+
+.metadata-write-status.is-failed {
+  border-color: #f87171;
+}
+
+.metadata-readback {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0 0 6px;
+}
+
+.metadata-readback dt {
+  color: var(--text-muted);
+}
+
+.metadata-readback dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 560px) {
+  .metadata-choice {
+    grid-template-columns: 1fr;
+  }
+
+  .metadata-manual-box {
+    grid-column: 1;
   }
 }

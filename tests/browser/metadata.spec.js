@@ -1,10 +1,13 @@
-// M02: the embedded metadata panel in the compressor and the "Inspect
-// embedded metadata" action in the Immich details drawer. Server mode with
+// M02 and M03: the embedded metadata panel in the compressor, its per-field
+// changes written into the compressed photo, and the "Inspect embedded
+// metadata" action in the Immich details drawer. Server mode with
 // ExifTool only: the photo server on 4176 uses the ExifTool in .cache/tools
 // when it was downloaded (playwright.config.js), and the tests skip without
 // it. Read only: the mock Immich server records any write.
 import { test, expect } from '../helpers/tagged-user-agent.js';
-import { fixturePath } from '../helpers/browser.js';
+import { readFileSync } from 'node:fs';
+import { fixturePath, skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
+import { readZip } from '../helpers/zip.js';
 
 const MOCK = 'http://127.0.0.1:4174';
 const SERVER = 'http://127.0.0.1:4176/';
@@ -14,7 +17,9 @@ const BARE = 'http://127.0.0.1:4178/';
 const row = (scope, field) => scope.locator(`.metadata-table tr[data-field="${field}"]`);
 const cells = (scope, field) => row(scope, field).locator('td');
 
-test.beforeEach(async ({ request }, testInfo) => {
+test.beforeEach(async ({ page, request }, testInfo) => {
+  // JPEG candidates need a canvas in workers, which some WebKit builds lack.
+  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
   if (!testInfo.title.startsWith('server mode')) return;
   const status = await (await request.get(`${SERVER}api/status`)).json();
   test.skip(!status.exiftool.available, `No ExifTool for this server: ${status.exiftool.message}`);
@@ -97,7 +102,7 @@ test('server mode: the details drawer compares the original with Immich, field b
   expect(await writes(request)).toEqual([]);
 });
 
-test('server mode: a photo opened in the compressor from Immich shows both columns @compress', async ({ page, request }) => {
+test('server mode: a photo opened in the compressor from Immich shows both columns', async ({ page, request }) => {
   await openLibrary(page);
   await page.getByRole('checkbox', { name: 'Select scene.jpg', exact: true }).check();
   await page.getByRole('button', { name: 'Open in compressor' }).click();
@@ -111,6 +116,8 @@ test('server mode: a photo opened in the compressor from Immich shows both colum
 });
 
 test('server mode: axe finds no WCAG A or AA problems in the metadata views', async ({ page }) => {
+  // Two views, a write and two scans: more than the default 30 s under a full run.
+  test.setTimeout(60_000);
   const { default: AxeBuilder } = await import('@axe-core/playwright');
   const scan = async label => (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze())
     .violations.map(v => `${label}: ${v.id} ${v.help} ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(', ')}`);
@@ -120,10 +127,134 @@ test('server mode: axe finds no WCAG A or AA problems in the metadata views', as
   await page.locator('#gallery-details').getByRole('button', { name: 'Inspect embedded metadata' }).click();
   await expect(page.locator('#gallery-details .metadata-table')).toBeVisible();
   problems.push(...await scan('drawer'));
-  await openInCompressor(page, SERVER, fixturePath('phase0', 'jpeg_srgb_icc.jpg'));
+  // A PNG: its candidate needs no canvas, so this runs in every browser.
+  await openInCompressor(page, SERVER, fixturePath('phase0', 'png_icc.png'));
   await page.locator('#metadata-panel summary').click();
   await page.locator('#metadata-panel .metadata-raw summary').click();
   await expect(page.locator('#metadata-panel .metadata-table')).toBeVisible();
+  const panel = page.locator('#metadata-panel');
+  await panel.getByLabel('Rating', { exact: true }).selectOption('manual');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(panel.locator('.metadata-write-status.is-ok')).toBeVisible({ timeout: 30_000 });
+  await panel.getByLabel('Latitude and longitude', { exact: true }).selectOption('manual');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(panel.locator('#metadata-error-gps')).toBeVisible();
   problems.push(...await scan('compressor panel'));
   expect(problems, problems.join('\n')).toEqual([]);
+});
+
+// --- M03: changes written into the compressed photo ---------------------------
+
+async function readDownload(page, selector) {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
+  return Buffer.concat(await (await download.createReadStream()).toArray());
+}
+
+// The tags of a downloaded photo, read by the photo server's ExifTool.
+async function tagsOf(request, bytes) {
+  const res = await request.post(`${SERVER}api/metadata/read`, { headers: { 'content-type': 'application/octet-stream' }, data: bytes });
+  expect(res.ok()).toBe(true);
+  return (await res.json()).tags;
+}
+
+async function change(panel, field, value) {
+  await panel.getByLabel(field, { exact: true }).selectOption(value === null ? 'clear' : value === 'immich' ? 'immich' : 'manual');
+  if (value !== null && value !== 'immich') {
+    const input = panel.getByLabel(`${field}, new value`);
+    if (await input.evaluate(n => n.tagName) === 'SELECT') await input.selectOption(value);
+    else await input.fill(value);
+  }
+}
+
+const scoreReady = page => expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
+
+test('server mode: changes go into the compressed photo, are checked, and reach the ZIP; a new change needs a new approval @compress', async ({ page, request }) => {
+  await openInCompressor(page, SERVER, fixturePath('phase0', 'jpeg_srgb_icc.jpg'));
+  const panel = page.locator('#metadata-panel');
+  if (!(await panel.getAttribute('open') !== null)) await panel.locator('summary').click();
+  await change(panel, 'Capture date and time', '2019-06-12T14:30:05');
+  await change(panel, 'Latitude and longitude', '-33.9, 151.2');
+  await change(panel, 'Rating', '4');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  const status = panel.locator('.metadata-write-status');
+  await expect(status).toHaveClass(/is-ok/, { timeout: 30_000 });
+  await expect(status.locator('dd')).toHaveText(['2019-06-12 14:30:05', '-33.90000, 151.20000', '4 of 5']);
+  await expect(status).toContainText('Image data unchanged');
+  await expect(page.locator('#metadata-panel-badge')).toHaveText('3 changes');
+
+  await scoreReady(page);
+  await page.click('#accept-compressed-btn');
+  await expect(page.locator('#accept-compressed-btn')).toHaveClass(/selected/);
+  // Changing the plan changes the bytes, so the approval goes.
+  await change(panel, 'Rating', '5');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
+  await expect(status.locator('dd')).toHaveText(['2019-06-12 14:30:05', '-33.90000, 151.20000', '5 of 5'], { timeout: 30_000 });
+  await scoreReady(page);
+  await page.click('#accept-compressed-btn');
+  await page.click('#complete-wizard-btn');
+
+  const [entry] = readZip(await readDownload(page, '#download-zip-btn'));
+  const tags = await tagsOf(request, entry.data);
+  expect(tags['ExifIFD:DateTimeOriginal']).toBe('2019:06:12 14:30:05');
+  expect([tags['GPS:GPSLatitude'], tags['GPS:GPSLatitudeRef'], tags['GPS:GPSLongitude'], tags['GPS:GPSLongitudeRef']]).toEqual([33.9, 'S', 151.2, 'E']);
+  expect(tags['XMP-xmp:Rating']).toBe(5);
+  expect(tags['IFD0:Make']).toBe('FixtureCam');
+});
+
+test('server mode: a kept original stays byte for byte, and bad values are refused before anything is written @compress', async ({ page }) => {
+  const path = fixturePath('phase0', 'jpeg_srgb_icc.jpg');
+  await openInCompressor(page, SERVER, path);
+  const panel = page.locator('#metadata-panel');
+  if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
+  await change(panel, 'Latitude and longitude', '95, 10');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  const input = panel.getByLabel('Latitude and longitude, new value');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(input).toBeFocused();
+  await expect(panel.locator('#metadata-error-gps')).toHaveText('Latitude runs from -90 to 90 and longitude from -180 to 180.');
+  await expect(page.locator('#metadata-panel-badge')).toBeHidden();
+
+  await input.fill('10, 10');
+  await change(panel, 'Description', 'Only in the compressed photo');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(panel.locator('.metadata-write-status')).toHaveClass(/is-ok/, { timeout: 30_000 });
+  await page.click('#accept-original-btn');
+  await page.click('#complete-wizard-btn');
+  const [entry] = readZip(await readDownload(page, '#download-zip-btn'));
+  expect(entry.data.equals(readFileSync(path))).toBe(true);
+});
+
+test('server mode: a plan this format cannot hold fails with the reason, and discarding it brings the candidate back', async ({ page }) => {
+  await openInCompressor(page, SERVER, fixturePath('phase0', 'png_icc.png'));
+  const panel = page.locator('#metadata-panel');
+  if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
+  await change(panel, 'UTC offset', '+01:00');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  const status = panel.locator('.metadata-write-status');
+  await expect(status).toHaveClass(/is-failed/, { timeout: 30_000 });
+  await expect(status).toContainText('A PNG keeps its UTC offset in the XMP capture date');
+  await expect(page.locator('#size-compressed')).toHaveText('Metadata not written');
+  await panel.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.locator('#metadata-panel-badge')).toBeHidden();
+  await expect(status).toBeHidden();
+  await expect(page.locator('#size-compressed')).not.toHaveText(/Metadata not written|Sizing/, { timeout: 30_000 });
+});
+
+test('server mode: Immich\'s values can be written into a photo opened from Immich, without writing to Immich @compress', async ({ page, request }) => {
+  await openLibrary(page);
+  await page.getByRole('checkbox', { name: 'Select scene.jpg', exact: true }).check();
+  await page.getByRole('button', { name: 'Open in compressor' }).click();
+  await expect(page.locator('#wizard-file-name')).toHaveText('scene.jpg');
+  const panel = page.locator('#metadata-panel');
+  if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
+  await expect(panel.getByLabel('Description', { exact: true }).locator('option[value="immich"]')).toHaveText('Use Immich\'s value: Harbour at dusk');
+  await change(panel, 'Description', 'immich');
+  await change(panel, 'Capture date and time', 'immich');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  const status = panel.locator('.metadata-write-status');
+  await expect(status).toHaveClass(/is-ok/, { timeout: 30_000 });
+  await expect(status.locator('dt')).toHaveText(['Capture date and time', 'Description']);
+  await expect(status.locator('dd').nth(1)).toHaveText('Harbour at dusk');
+  expect(await writes(request)).toEqual([]);
 });

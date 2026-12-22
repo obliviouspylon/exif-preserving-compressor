@@ -64,6 +64,9 @@ export const ALLOWED_TAGS = {
   'XMP-exif:DateTimeOriginal': { check: v => XMP_DATE.test(v) },
   'XMP-photoshop:DateCreated': { check: v => XMP_DATE.test(v) },
   'XMP-xmp:CreateDate': { check: v => XMP_DATE.test(v) },
+  // IPTC keeps the date and the time, with its offset, apart.
+  'IPTC:DateCreated': { check: v => /^\d{4}:\d{2}:\d{2}$/.test(v), iptc: true },
+  'IPTC:TimeCreated': { check: v => /^\d{2}:\d{2}:\d{2}([+-]\d{2}:\d{2})?$/.test(v), iptc: true },
   // EXIF GPS stores the size and the hemisphere apart. Zero is a position.
   'EXIF:GPSLatitude': { check: v => isNumber(v, 0, 90), numeric: true },
   'EXIF:GPSLatitudeRef': { check: oneOf('N', 'S') },
@@ -79,6 +82,9 @@ export const ALLOWED_TAGS = {
   'IPTC:Caption-Abstract': { check: v => text(v) && v.length <= 2000, iptc: true },
   // -1 is rejected, 0 unrated, 1 to 5 stars.
   'XMP-xmp:Rating': { check: v => Number.isInteger(v) && v >= -1 && v <= 5, numeric: true },
+  // The Windows copies of the rating, in IFD0: stars 0 to 5 and a percentage.
+  'EXIF:Rating': { check: v => Number.isInteger(v) && v >= 0 && v <= 5, numeric: true },
+  'EXIF:RatingPercent': { check: v => Number.isInteger(v) && v >= 0 && v <= 100, numeric: true },
   'XMP-dc:Subject': { check: list, list: true },
   'IPTC:Keywords': { check: v => list(v) && v.every(x => x.length <= 64), list: true, iptc: true },
   'EXIF:Orientation': { check: v => Number.isInteger(v) && v >= 1 && v <= 8, numeric: true },

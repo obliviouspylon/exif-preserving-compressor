@@ -21,7 +21,9 @@ import { analyzeCandidate, markStale, approvalState, onAnalysisChange, waitForFi
 import { ssimulacra2Display, ssimulacra2Band } from './ssimulacra2.js';
 import { render as renderDifference } from './difference-view.js';
 import { renderStatsPanel } from './stats-panel.js';
-import { renderMetadataPanel } from './metadata/wizard-panel.js';
+import { renderMetadataPanel, renderStatus as renderMetadataStatus, onPlanChange } from './metadata/wizard-panel.js';
+import { applyPlan } from './metadata/write.js';
+import { isEmptyPlan } from './metadata/plan.js';
 import { ensureDigest, decisionEvidence } from './report.js';
 import { renderOptimizer, cancelOptimizationFor } from './optimizer-ui.js';
 import { outputType, formatLabel } from './output-format.js';
@@ -53,9 +55,11 @@ export function getOrCompressItem(fileItem) {
   }
 
   let currentTaskId = null;
+  // The plan at the start: a later change resets the candidate (M03).
+  const plan = isEmptyPlan(fileItem.metadataPlan) ? null : fileItem.metadataPlan;
   const promise = (async () => {
     try {
-      const finalBlob = await runWorkerTask('compress', {
+      let finalBlob = await runWorkerTask('compress', {
         file: fileItem.fileObj,
         quality: fileItem.quality,
         originalSegments: fileItem.originalSegments,
@@ -66,6 +70,18 @@ export function getOrCompressItem(fileItem) {
         currentTaskId = id;
         fileItem.activeWorkerTaskId = id;
       });
+
+      // M03: the approved metadata changes go into the compressed photo,
+      // and ExifTool's read-back is checked, before anyone sees it.
+      if (plan) {
+        try {
+          finalBlob = await applyPlan(finalBlob, plan);
+          if (fileItem.compressionPromise === promise) fileItem.metadataError = null;
+        } catch (err) {
+          if (fileItem.compressionPromise === promise) fileItem.metadataError = err;
+          throw Object.assign(new Error(`The metadata changes could not be written: ${err.message}`), { metadata: true });
+        }
+      }
 
       finalBlob.qualityTag = fileItem.quality;
 
@@ -79,6 +95,7 @@ export function getOrCompressItem(fileItem) {
       }
       return finalBlob;
     } catch (err) {
+      if (err.metadata) throw err;
       throw new Error("Failed to render and compress image via worker: " + err.message);
     } finally {
       if (fileItem.compressionPromise === promise) {
@@ -247,6 +264,7 @@ function showCandidate(fileItem, compressedBlob) {
   ensureDigest(compressedBlob).then(() => {
     if (state.files[state.currentIndex] === fileItem && fileItem.compressedBlob === compressedBlob) reflectAnalysis(fileItem);
   });
+  renderMetadataStatus(fileItem);
 }
 
 function showCompressionError(fileItem, err) {
@@ -259,16 +277,17 @@ function showCompressionError(fileItem, err) {
     analyzeCandidate(fileItem, null); // records the explicit status
   } else {
     console.error("Compression error: ", err);
-    const notDecoded = /decod/i.test(err.message);
-    sizeCompressed.textContent = notDecoded ? "Could not decode" : "Compression failed";
+    const notDecoded = !err.metadata && /decod/i.test(err.message);
+    sizeCompressed.textContent = err.metadata ? "Metadata not written" : notDecoded ? "Could not decode" : "Compression failed";
     sizeCompressed.className = "size-badge bloated";
     acceptCompressedBadge.textContent = "None";
     // An explicit status, so the score line does not say "calculating" and
     // no earlier score is shown for this file.
     recordCompressionFailure(fileItem, notDecoded
       ? 'the browser could not decode this image. The file may be damaged.'
-      : `compression failed (${err.message}).`);
+      : err.metadata ? `${err.message} See Embedded metadata.` : `compression failed (${err.message}).`);
   }
+  renderMetadataStatus(fileItem);
   updateDecisionButtonsActiveState(fileItem);
 }
 
@@ -490,6 +509,14 @@ function syncSlider(fileItem) {
 // optimization, or clicked to load its result.
 export function loadVerifiedCandidate(fileItem, quality, blob) {
   clearTimeout(compressionTimeout);
+  if (!isEmptyPlan(fileItem.metadataPlan)) {
+    // The optimizer's bytes lack the metadata changes. Encode at its quality
+    // and write the plan (M05 will splice the tags into the trials instead).
+    fileItem.quality = quality;
+    resetCandidate(fileItem);
+    if (state.files[state.currentIndex] === fileItem) renderWizardItem();
+    return;
+  }
   if (fileItem.activeWorkerTaskId !== undefined && fileItem.activeWorkerTaskId !== null) {
     cancelWorkerTask(fileItem.activeWorkerTaskId);
     fileItem.activeWorkerTaskId = null;
@@ -806,4 +833,13 @@ function updateApprovalGate(fileItem) {
 
 onAnalysisChange(fileItem => {
   if (state.files[state.currentIndex] === fileItem) reflectAnalysis(fileItem);
+});
+
+// M03: the user applied or discarded metadata changes for a photo. The plan
+// is part of the candidate, so its candidate, score and approval go.
+onPlanChange((fileItem, plan) => {
+  fileItem.metadataPlan = plan;
+  fileItem.metadataError = null;
+  resetCandidate(fileItem);
+  if (state.files[state.currentIndex] === fileItem) renderWizardItem();
 });
