@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { fixturePath, skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
 import { readZip } from '../helpers/zip.js';
+import { mpfImages } from '../helpers/ultra-hdr.js';
 
 const MOCK = 'http://127.0.0.1:4174';
 const SERVER = 'http://127.0.0.1:4176/';
@@ -170,6 +171,7 @@ async function change(panel, field, value) {
 const scoreReady = page => expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
 
 test('server mode: changes go into the compressed photo, are checked, and reach the ZIP; a new change needs a new approval @compress', async ({ page, request }) => {
+  test.setTimeout(60_000); // Firefox needs about 30 s when other tests run beside it.
   await openInCompressor(page, SERVER, fixturePath('phase0', 'jpeg_srgb_icc.jpg'));
   const panel = page.locator('#metadata-panel');
   if (!(await panel.getAttribute('open') !== null)) await panel.locator('summary').click();
@@ -286,11 +288,16 @@ test('server mode: a real phone photo keeps its camera and maker tags through co
   const after = await tagsOf(request, entry.data);
   expect(after['ExifIFD:DateTimeOriginal']).toBe('2026:12:21 19:00:00');
   expect([after['GPS:GPSLatitude'], after['GPS:GPSLongitudeRef']]).toEqual([43.6426, 'W']);
-  // Compression drops what is stored after the main image: the Ultra HDR
-  // gain map and the Samsung trailer. Everything else, apart from the date,
-  // location, the pixel data and where embedded data starts, is unchanged.
-  const expected = /^(ExifIFD:(DateTimeOriginal|SubSecTimeOriginal)|IFD0:ImageDescription|GPS:|Composite:|File:(FileSize|CurrentIPTCDigest|ExifByteOrder)|XMP-x:XMPToolkit|IFD1:ThumbnailOffset|MPImage\d+:MPImageStart|Google:GainMapImage|Samsung:)/;
+  // Compression keeps the Ultra HDR gain map and drops the Samsung trailer.
+  // Everything else, apart from the date, location, the pixel data and where
+  // embedded data starts, is unchanged.
+  const expected = /^(ExifIFD:(DateTimeOriginal|SubSecTimeOriginal)|IFD0:ImageDescription|GPS:|Composite:|File:(FileSize|CurrentIPTCDigest|ExifByteOrder)|XMP-x:XMPToolkit|IFD1:ThumbnailOffset|MPImage\d+:MPImageStart|MPImage1:MPImageLength|Samsung:)/;
   const differ = Object.keys({ ...before, ...after }).filter(k => !expected.test(k) && JSON.stringify(before[k]) !== JSON.stringify(after[k]));
   expect(differ).toEqual([]);
-  for (const k of ['IFD0:Make', 'IFD0:Model', 'ExifIFD:ISO', 'ExifIFD:FNumber', 'ExifIFD:ExposureTime', 'ICC_Profile:ProfileDescription']) expect(after[k], k).toEqual(before[k]);
+  const gainOf = buf => {
+    const [, g] = mpfImages(buf);
+    return buf.subarray(g.start, g.start + g.size);
+  };
+  expect(gainOf(Buffer.from(entry.data)).equals(gainOf(readFileSync(PHONE)))).toBe(true);
+  for (const k of ['IFD0:Make', 'IFD0:Model', 'ExifIFD:ISO', 'ExifIFD:FNumber', 'ExifIFD:ExposureTime', 'ICC_Profile:ProfileDescription', 'Google:GainMapImage']) expect(after[k], k).toEqual(before[k]);
 });

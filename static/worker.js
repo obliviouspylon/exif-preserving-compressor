@@ -264,6 +264,49 @@ async function compressConverted(file, quality, type, convert, id) {
   return new Blob([out], { type });
 }
 
+// Ultra HDR: the gain map stored after the main image of many phone photos.
+let gainMapToolsPromise = null;
+function loadGainMapTools() {
+  if (!gainMapToolsPromise) {
+    gainMapToolsPromise = import('./js/jpeg/gain-map.js');
+    gainMapToolsPromise.catch(() => { gainMapToolsPromise = null; });
+  }
+  return gainMapToolsPromise;
+}
+
+// The main image is encoded upright, so the gain map of a rotated photo has to
+// be turned the same way. That is the only case where it is encoded again. Its
+// own segments, which hold the brightness settings, are kept.
+const TURNED_GAIN_MAP_QUALITY = 0.95;
+async function uprightGainMap(tools, gainMap) {
+  if (gainMap.orientation === 1) return gainMap.bytes;
+  const bitmap = await createImageBitmap(new Blob([gainMap.bytes], { type: 'image/jpeg' }), { colorSpaceConversion: 'none' });
+  try {
+    const { matrix, width, height } = tools.uprightTransform(gainMap.orientation, bitmap.width, bitmap.height);
+    const canvas = new OffscreenCanvas(width, height);
+    const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
+    ctx.setTransform(...matrix);
+    ctx.drawImage(bitmap, 0, 0);
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: TURNED_GAIN_MAP_QUALITY });
+    // An Adobe APP14 segment describes the old encoding's colour transform.
+    const segments = extractJpegMetadata(gainMap.bytes.buffer).filter(seg => seg.marker !== 0xEE);
+    const turned = injectJpegMetadata(await blob.arrayBuffer(), segments);
+    return new Uint8Array(await turned.arrayBuffer());
+  } finally {
+    bitmap.close();
+  }
+}
+
+// Adds the original's gain map to the finished JPEG, when it has one.
+async function keepGainMap(file, compressed) {
+  const tools = await loadGainMapTools();
+  const gainMap = tools.readGainMap(new Uint8Array(await file.arrayBuffer()));
+  if (!gainMap) return compressed;
+  const main = new Uint8Array(await compressed.arrayBuffer());
+  const out = tools.attachGainMap(main, await uprightGainMap(tools, gainMap), gainMap.index);
+  return new Blob([out], { type: 'image/jpeg' });
+}
+
 async function compressImage({ file, quality, originalSegments, type, sourceType, convert, pngLevel }, id) {
   if (cancelledTaskIds.has(id)) {
     cancelledTaskIds.delete(id);
@@ -312,7 +355,11 @@ async function compressImage({ file, quality, originalSegments, type, sourceType
       cancelledTaskIds.delete(id);
       throw new Error("Task cancelled");
     }
-    finalBlob = injectJpegMetadata(arrBuffer, originalSegments);
+    finalBlob = await keepGainMap(file, injectJpegMetadata(arrBuffer, originalSegments));
+    if (cancelledTaskIds.has(id)) {
+      cancelledTaskIds.delete(id);
+      throw new Error("Task cancelled");
+    }
   } finally {
     try {
       imgBitmap.close();

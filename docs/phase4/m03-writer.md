@@ -90,7 +90,27 @@ The owner gave a photo from a phone for testing. It is kept out of the repositor
 The photo has no GPS position.
 
 - Writing a date, location and description into the original changed only those tags and the two pointers above. Every other tag read back identical, the gain map and Samsung trailer included.
-- Compressing it, before any metadata change, kept every tag in the EXIF, XMP, colour profile and MPF blocks. It lost what is stored after the main image: the 82 KB gain map (`Google:GainMapImage`) and the Samsung trailer (`Samsung:TimeStamp`, `Samsung:MCCData`). This loss predates Phase 4. The MPF index still points to the missing gain map, so ExifTool warns when it reads the compressed photo. Phase 4 section 4.1 lists that orphaned index for M06.
+- Compressing it, before any metadata change, kept every tag in the EXIF, XMP, colour profile and MPF blocks. It lost what is stored after the main image: the 82 KB gain map (`Google:GainMapImage`) and the Samsung trailer (`Samsung:TimeStamp`, `Samsung:MCCData`). This loss predates Phase 4. The gain map is now kept, see the next section. The Samsung trailer is still dropped.
+
+## The HDR gain map
+
+An Ultra HDR photo is a normal JPEG followed by a second, smaller JPEG, the gain map. It records how much brighter each area should be on an HDR screen. The owner chose on 2026-12-22 to keep it.
+
+`static/js/jpeg/gain-map.js` finds the gain map through the original's MPF index and checks that it is one, by its `hdrgm` XMP or its ISO 21496-1 segment. The worker then stores it directly after the new main image and corrects:
+
+- the main image's size, and the gain map's position and size, in the MPF index;
+- the gain map's `Item:Length` in the main image's XMP, when its size changed;
+- the main image's `Item:Padding` in that XMP, which becomes 0.
+
+An upright photo keeps its gain map byte for byte. Compression turns a rotated photo upright, so its gain map is turned the same way and encoded again at JPEG quality 95. Its own XMP and ISO segments, with the brightness settings, are copied.
+
+On the owner's photo the main image stays the same size as before, the file grows by the gain map's 82,487 bytes, and ExifTool no longer warns. The gain map counts towards every size the app shows and towards the optimizer's trials.
+
+Limits:
+
+- Other images in the MPF index, such as previews and depth maps, are still dropped. When a gain map is kept, their entries are removed from the index. Without a gain map the index is copied unchanged, and M06 covers it.
+- A gain map is not kept when the file has no MPF index or the gain map is cut short. The photo is then compressed as before, with no message.
+- Nobody has compared the original and the compressed photo on an HDR screen yet.
 
 ## Limits
 
@@ -114,7 +134,9 @@ The photo has no GPS position.
   - a bad value is refused;
   - a PNG offset without a date fails with its reason, and discarding brings the candidate back;
   - Immich's date, offset and location written into a photo opened from Immich, with no write sent to Immich;
-  - the phone photo compressed and given a date, location and description: every tag but those, the gain map and the Samsung trailer reads back identical;
+  - the phone photo compressed and given a date, location and description: every tag but those, the main image's size and the Samsung trailer reads back identical, and the gain map is byte for byte the same;
   - an axe scan with the form, an error and a result on screen.
+- `tests/unit/gain-map.test.js`: the gain map copied byte for byte, both byte orders, a changed size, an extra preview image, damaged and ordinary files.
+- `tests/browser/gain-map.spec.js`: an Ultra HDR photo through the compressor to the ZIP, and all eight EXIF orientations, with one picture as both the photo and the gain map so the two must match after turning.
 
-  The JPEG tests skip in WebKit builds without a canvas in workers, like the other compress tests.
+The JPEG tests skip in WebKit builds without a canvas in workers, like the other compress tests.
