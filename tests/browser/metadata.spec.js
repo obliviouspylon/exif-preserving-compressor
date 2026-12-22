@@ -104,6 +104,41 @@ test('server mode: the details drawer compares the original with Immich, field b
   expect(await writes(request)).toEqual([]);
 });
 
+test('server mode: a scan compares the selected originals, marks mismatches and fills the Scanned view', async ({ page, request }) => {
+  await openLibrary(page);
+  const scan = page.getByRole('button', { name: 'Scan metadata' });
+  const mismatches = page.locator('.gallery-badge', { hasText: 'Metadata mismatch' });
+  await expect(scan).toBeDisabled();
+  for (const name of ['scene.jpg', 'alpha_scene.png']) await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  await expect(mismatches).toHaveCount(0);
+  await scan.click();
+  const box = page.getByRole('region', { name: 'Metadata scan' });
+  await expect(box.locator('#gallery-scan-status')).toHaveText(/^Scan finished\. 2 of 2 compared: 2 with a mismatch/, { timeout: 20_000 });
+  await expect(mismatches).toHaveCount(2);
+  await expect(page.locator('.gallery-card', { hasText: 'scene.jpg' }).locator('.gallery-badge[title*="Description"]')).toHaveCount(1);
+
+  await box.getByRole('button', { name: 'Show scanned photos' }).click();
+  await expect(page.getByRole('button', { name: 'Scanned (2)' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.gallery-card')).toHaveCount(2);
+  const { default: AxeBuilder } = await import('@axe-core/playwright');
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(violations.map(v => `${v.id}: ${v.nodes.map(n => `${n.target} ${n.any.map(a => a.message)}`).join('; ')}`)).toEqual([]);
+
+  await page.locator('#gallery-metadata-filter').selectOption('match');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.locator('.gallery-empty')).toHaveText('No scanned photo matches the filters.');
+  await page.locator('#gallery-metadata-filter').selectOption('none');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Select scene.jpg', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Select png_icc.png', exact: true })).toHaveCount(1);
+  expect(await writes(request)).toEqual([]);
+
+  // Disconnecting forgets the comparisons.
+  await page.click('#gallery-disconnect-btn');
+  await expect(page.locator('#gallery-view-scanned')).toHaveText('Scanned (0)');
+});
+
 test('server mode: a photo opened in the compressor from Immich shows both columns', async ({ page, request }) => {
   await openLibrary(page);
   await page.getByRole('checkbox', { name: 'Select scene.jpg', exact: true }).check();

@@ -26,13 +26,19 @@ export const DEFAULT_FILTERS = Object.freeze({
   formats: ['jpeg', 'png'], // any of 'jpeg' | 'png' | 'other'
   filename: '',
   excludeProtected: false,
+  metadata: 'any', // 'any' | 'mismatch' | 'match' | 'failed' | 'none' (M02b)
 });
 
+const bySize = (a, b) => (a.bytes ?? -1) - (b.bytes ?? -1);
+const byTaken = (a, b) => String(a.taken ?? '').localeCompare(String(b.taken ?? ''));
+
+// `scanned` puts the Scanned view, which has no server order, in the same
+// order. Ratings are not in an asset's summary, so that sort keeps scan order.
 export const SORTS = {
-  'size-desc': { label: 'Largest first', server: { field: 'fileSizeInBytes', direction: 'desc' } },
-  'size-asc': { label: 'Smallest first', server: { field: 'fileSizeInBytes', direction: 'asc' } },
-  'taken-desc': { label: 'Newest capture date', server: { field: 'fileCreatedAt', direction: 'desc' } },
-  'taken-asc': { label: 'Oldest capture date', server: { field: 'fileCreatedAt', direction: 'asc' } },
+  'size-desc': { label: 'Largest first', scanned: (a, b) => bySize(b, a), server: { field: 'fileSizeInBytes', direction: 'desc' } },
+  'size-asc': { label: 'Smallest first', scanned: bySize, server: { field: 'fileSizeInBytes', direction: 'asc' } },
+  'taken-desc': { label: 'Newest capture date', scanned: (a, b) => byTaken(b, a), server: { field: 'fileCreatedAt', direction: 'desc' } },
+  'taken-asc': { label: 'Oldest capture date', scanned: byTaken, server: { field: 'fileCreatedAt', direction: 'asc' } },
   'rating-desc': { label: 'Highest rating', server: { field: 'rating', direction: 'desc' } },
   'name-asc': { label: 'File name (loaded assets)', local: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.id.localeCompare(b.id) },
   'resolution-desc': { label: 'Resolution (loaded assets)', local: (a, b) => (b.pixels ?? -1) - (a.pixels ?? -1) || a.id.localeCompare(b.id) },
@@ -149,14 +155,16 @@ function formatGroup(item) {
   return 'other';
 }
 
-// Filters that run on loaded assets.
-export function applyLocal(items, filters, sortKey) {
+// Filters that run on loaded assets. scans: id -> { status }, the metadata
+// comparisons done so far (metadata-scan.js).
+export function applyLocal(items, filters, sortKey, scans = new Map()) {
   const f = { ...DEFAULT_FILTERS, ...filters };
   const name = f.filename.trim().toLowerCase();
   let out = items.filter(item =>
     f.formats.includes(formatGroup(item))
     && (!name || item.name.toLowerCase().includes(name))
-    && (!f.excludeProtected || !item.protected));
+    && (!f.excludeProtected || !item.protected)
+    && (f.metadata === 'any' || (scans.get(item.id)?.status ?? 'none') === f.metadata));
   const sort = SORTS[sortKey];
   if (sort?.local) out = [...out].sort(sort.local);
   return out;
@@ -164,7 +172,7 @@ export function applyLocal(items, filters, sortKey) {
 
 export function hasLocalNarrowing(filters, sortKey) {
   const f = { ...DEFAULT_FILTERS, ...filters };
-  return f.formats.length < 3 || !!f.filename.trim() || f.excludeProtected || !!SORTS[sortKey]?.local;
+  return f.formats.length < 3 || !!f.filename.trim() || f.excludeProtected || f.metadata !== 'any' || !!SORTS[sortKey]?.local;
 }
 
 // Loaded pages of one query, in server order, without repeats.

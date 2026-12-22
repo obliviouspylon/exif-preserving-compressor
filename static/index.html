@@ -2521,6 +2521,17 @@
 
             <label class="immich-choice"><input type="checkbox" name="excludeProtected"> Hide protected assets <span aria-hidden="true">◐</span><span class="sr-only">(loaded assets only)</span></label>
 
+            <div data-needs-metadata hidden>
+              <label class="immich-label" for="gallery-metadata-filter">Metadata <span aria-hidden="true">◐</span><span class="sr-only">(loaded assets only)</span></label>
+              <select id="gallery-metadata-filter" name="metadata" class="immich-input">
+                <option value="any">Any</option>
+                <option value="mismatch">Mismatch with Immich</option>
+                <option value="match">Matches Immich</option>
+                <option value="failed">Could not be read</option>
+                <option value="none">Not scanned</option>
+              </select>
+            </div>
+
             <div class="immich-actions">
               <button type="submit" class="immich-primary-btn">Apply</button>
               <button type="reset" class="immich-secondary-btn">Reset</button>
@@ -2529,6 +2540,10 @@
         </aside>
 
         <div class="gallery-main">
+          <div class="gallery-views" role="group" aria-label="View" data-needs-metadata hidden>
+            <button type="button" id="gallery-view-library" class="immich-secondary-btn" aria-pressed="true">Library</button>
+            <button type="button" id="gallery-view-scanned" class="immich-secondary-btn" aria-pressed="false">Scanned (0)</button>
+          </div>
           <div class="gallery-toolbar">
             <label class="gallery-sort">Sort
               <select id="gallery-sort" class="immich-input"></select>
@@ -2556,6 +2571,7 @@
       <div class="gallery-selection-bar" role="region" aria-label="Selection">
         <span id="gallery-selection-summary" aria-live="polite">Nothing selected</span>
         <button type="button" id="gallery-clear-selection-btn" class="immich-secondary-btn">Clear</button>
+        <button type="button" id="gallery-scan-btn" class="immich-secondary-btn" data-needs-metadata hidden disabled title="Downloads each selected original and compares its date, location and description with Immich. Read only.">Scan metadata</button>
         <button type="button" id="gallery-open-btn" class="immich-primary-btn" disabled aria-describedby="gallery-open-note">Open in compressor</button>
         <span id="gallery-open-note" class="field-note">Downloads each original and checks it against the checksum Immich records. Nothing is changed in Immich.</span>
       </div>
@@ -2568,6 +2584,17 @@
           <button type="button" id="gallery-import-cancel-btn" class="immich-secondary-btn">Cancel</button>
           <button type="button" id="gallery-import-continue-btn" class="immich-primary-btn" hidden>Continue to the compressor</button>
           <button type="button" id="gallery-import-close-btn" class="immich-secondary-btn" hidden>Close</button>
+        </div>
+      </div>
+
+      <div id="gallery-scan" class="gallery-import" role="region" aria-label="Metadata scan" hidden>
+        <p id="gallery-scan-status" aria-live="polite"></p>
+        <progress id="gallery-scan-progress" max="1" value="0" aria-label="Photos compared"></progress>
+        <ul id="gallery-scan-failures" class="gallery-import-failures"></ul>
+        <div class="gallery-import-actions">
+          <button type="button" id="gallery-scan-cancel-btn" class="immich-secondary-btn">Cancel</button>
+          <button type="button" id="gallery-scan-show-btn" class="immich-primary-btn" hidden>Show scanned photos</button>
+          <button type="button" id="gallery-scan-close-btn" class="immich-secondary-btn" hidden>Close</button>
         </div>
       </div>
 

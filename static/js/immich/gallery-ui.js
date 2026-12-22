@@ -14,9 +14,13 @@ import './measure-ui.js';
 import { metadataAvailable, onServerInfo } from './server-status.js';
 import { readEmbeddedMetadata } from '../metadata/read.js';
 import { renderMessage, renderMetadata } from '../metadata/panel.js';
+import { scanMetadata, scanResult } from './metadata-scan.js';
 
 let serverInfo = null;
-onServerInfo(info => { serverInfo = info; });
+onServerInfo(info => {
+  serverInfo = info;
+  for (const node of document.querySelectorAll('[data-needs-metadata]')) node.hidden = !metadataAvailable(info);
+});
 
 const $ = id => document.getElementById(id);
 const grid = $('gallery-grid');
@@ -54,6 +58,10 @@ let loading = false;
 let loadingAll = false;
 let opened = false;
 let loadError = null;
+// M02b: id -> { item, status, fields, message } for every original compared
+// with Immich in this session. view: 'library' or 'scanned'.
+const scans = new Map();
+let view = 'library';
 
 // --- Thumbnails --------------------------------------------------------------
 
@@ -182,16 +190,26 @@ function buildCard(item) {
 
   const badges = document.createElement('div');
   badges.className = 'gallery-badges';
-  for (const b of item.badges) {
-    const span = document.createElement('span');
-    span.className = `gallery-badge${b === 'unsupported' || b === 'not-owner' ? ' is-warning' : ''}`;
-    span.textContent = BADGE_TEXT[b] || b;
-    badges.append(span);
-  }
+  fillBadges(badges, item);
 
   frame.append(box, open, badges);
   card.append(frame);
   return card;
+}
+
+function fillBadges(container, item) {
+  const badge = (text, warning, title) => {
+    const span = document.createElement('span');
+    span.className = `gallery-badge${warning ? ' is-warning' : ''}`;
+    span.textContent = text;
+    if (title) span.title = title;
+    return span;
+  };
+  const badges = item.badges.map(b => badge(BADGE_TEXT[b] || b, b === 'unsupported' || b === 'not-owner'));
+  // Shown only after the original was downloaded and compared.
+  const scan = scans.get(item.id);
+  if (scan?.status === 'mismatch') badges.push(badge('Metadata mismatch', true, `Differs from Immich: ${scan.fields.join(', ')}`));
+  container.replaceChildren(...badges);
 }
 
 function layout() {
@@ -244,15 +262,17 @@ function renderGrid() {
       empty.className = 'gallery-empty';
       inner.append(empty);
     }
-    empty.textContent = index.items.length
-      ? 'No loaded asset matches the format, file name or protection filters.'
-      : 'No asset matches these filters.';
+    empty.textContent = view === 'scanned'
+      ? (scans.size ? 'No scanned photo matches the filters.' : 'No photo scanned yet. Select photos in the library and choose Scan metadata.')
+      : index.items.length
+        ? 'No loaded asset matches the format, file name, protection or metadata filters.'
+        : 'No asset matches these filters.';
   } else {
     empty?.remove();
   }
 
   // Near the end: fetch the next page.
-  if (!index.done && !loading && !loadError && lastRow >= rows - 3) loadNextPage();
+  if (view === 'library' && !index.done && !loading && !loadError && lastRow >= rows - 3) loadNextPage();
 }
 
 let frameRequested = false;
@@ -277,6 +297,14 @@ function clearGrid() {
 // --- Status, selection bar ---------------------------------------------------
 
 function renderStatus() {
+  loadAllBtn.hidden = view === 'scanned';
+  if (view === 'scanned') {
+    const count = s => [...scans.values()].filter(r => r.status === s).length;
+    statusEl.textContent = `${scans.size.toLocaleString()} scanned: ${count('mismatch')} with a mismatch, ${count('match')} matching, ${count('failed')} not read. Showing ${shown.length.toLocaleString()}.`;
+    localNote.hidden = false;
+    localNote.textContent = 'Only the format, file name, protection and metadata filters apply here. The list is kept until you disconnect.';
+    return;
+  }
   const loaded = index.items.length.toLocaleString();
   let text;
   if (loadError) text = `Loading stopped: ${loadError}`;
@@ -299,7 +327,7 @@ function renderStatus() {
   const local = hasLocalNarrowing(filters, sortKey) && !index.done;
   localNote.hidden = !local;
   localNote.textContent = local
-    ? `The format, file name and protection filters${SORTS[sortKey].local ? ', and this sort,' : ''} apply to the ${loaded} assets loaded so far, not the whole library. Use Load all for library-wide results.`
+    ? `The format, file name, protection and metadata filters${SORTS[sortKey].local ? ', and this sort,' : ''} apply to the ${loaded} assets loaded so far, not the whole library. Use Load all for library-wide results.`
     : '';
   loadAllBtn.disabled = index.done;
   loadAllBtn.textContent = loadingAll ? 'Stop loading' : 'Load all';
@@ -309,6 +337,7 @@ function renderStatus() {
 function renderSelection() {
   const s = selection.summary(shownIds);
   openBtn.disabled = importing || s.count - s.unsupported === 0;
+  scanBtn.disabled = !!scanController || s.count - s.unsupported === 0;
   if (!s.count) {
     selectionSummary.textContent = 'Nothing selected';
     return;
@@ -438,10 +467,115 @@ importContinueBtn.addEventListener('click', () => {
 });
 importCloseBtn.addEventListener('click', () => { importBox.hidden = true; });
 
+// --- Metadata scan (M02b) ------------------------------------------------------
+
+const scanBtn = $('gallery-scan-btn');
+const scanBox = $('gallery-scan');
+const scanStatus = $('gallery-scan-status');
+const scanProgress = $('gallery-scan-progress');
+const scanFailures = $('gallery-scan-failures');
+const scanCancelBtn = $('gallery-scan-cancel-btn');
+const scanShowBtn = $('gallery-scan-show-btn');
+const scanCloseBtn = $('gallery-scan-close-btn');
+const viewButtons = { library: $('gallery-view-library'), scanned: $('gallery-view-scanned') };
+let scanController = null;
+
+function recordScan(result) {
+  scans.set(result.item.id, result);
+  const badges = cards.get(result.item.id)?.querySelector('.gallery-badges');
+  if (badges) fillBadges(badges, result.item);
+  renderViewButtons();
+  // The list itself changes only where it depends on the comparisons.
+  if (view === 'scanned' || filters.metadata !== 'any') {
+    recompute();
+    renderStatus();
+    renderSelection();
+    renderGrid();
+  }
+}
+
+function renderViewButtons() {
+  for (const [name, button] of Object.entries(viewButtons)) button.setAttribute('aria-pressed', String(view === name));
+  viewButtons.scanned.textContent = `Scanned (${scans.size.toLocaleString()})`;
+}
+
+function showView(name) {
+  view = name;
+  renderViewButtons();
+  recompute();
+  clearGrid();
+  grid.scrollTop = 0;
+  renderStatus();
+  renderSelection();
+  renderGrid();
+}
+for (const [name, button] of Object.entries(viewButtons)) button.addEventListener('click', () => showView(name));
+
+scanBtn.addEventListener('click', async () => {
+  if (scanController) return;
+  const items = [...selection.items.values()].filter(i => i.supported);
+  if (!items.length) return;
+  const total = items.reduce((sum, i) => sum + (i.bytes ?? 0), 0);
+  if (total > LARGE_IMPORT_BYTES
+    && !confirm(`The scan downloads ${items.length.toLocaleString()} originals, ${formatBytes(total)} in total. None is kept. Continue?`)) return;
+
+  const run = new AbortController();
+  scanController = run;
+  renderSelection();
+  scanBox.hidden = false;
+  scanFailures.replaceChildren();
+  scanProgress.hidden = false;
+  scanProgress.max = items.length;
+  scanProgress.value = 0;
+  scanCancelBtn.hidden = false;
+  scanShowBtn.hidden = true;
+  scanCloseBtn.hidden = true;
+  let last = null;
+  let end;
+  try {
+    await scanMetadata(items, {
+      signal: run.signal,
+      onResult: r => {
+        recordScan(r);
+        if (r.status !== 'failed') return;
+        const li = document.createElement('li');
+        li.textContent = `${r.item.name}: ${r.message}`;
+        scanFailures.append(li);
+      },
+      onProgress: p => {
+        last = p;
+        scanProgress.value = p.done;
+        scanStatus.textContent = `Comparing metadata: ${p.done.toLocaleString()} of ${p.total.toLocaleString()} photos…`;
+      },
+    });
+    end = 'Scan finished.';
+  } catch (err) {
+    end = err?.name === 'AbortError' ? 'Scan cancelled.' : `The scan stopped: ${err?.message || err}.`;
+  }
+  if (scanController !== run) return; // disconnected
+  scanController = null;
+  scanStatus.textContent = `${end} ${last.done.toLocaleString()} of ${last.total.toLocaleString()} compared: ${last.mismatch} with a mismatch, ${last.match} matching, ${last.failed} not read. Nothing was changed in Immich.`;
+  scanProgress.hidden = true;
+  scanCancelBtn.hidden = true;
+  scanShowBtn.hidden = !last.done;
+  scanCloseBtn.hidden = false;
+  renderSelection();
+});
+scanCancelBtn.addEventListener('click', () => scanController?.abort());
+scanShowBtn.addEventListener('click', () => {
+  scanBox.hidden = true;
+  showView('scanned');
+  viewButtons.scanned.focus();
+});
+scanCloseBtn.addEventListener('click', () => { scanBox.hidden = true; });
+
 // --- Loading -----------------------------------------------------------------
 
 function recompute() {
-  shown = applyLocal(index.items, filters, sortKey);
+  shown = view === 'scanned'
+    ? applyLocal([...scans.values()].map(s => s.item), filters, sortKey, scans)
+    : applyLocal(index.items, filters, sortKey, scans);
+  if (view === 'scanned' && SORTS[sortKey]?.scanned) shown.sort(SORTS[sortKey].scanned);
   shownIds = new Set(shown.map(i => i.id));
 }
 
@@ -541,6 +675,7 @@ function readFilters() {
     formats: data.getAll('formats'),
     filename: data.get('filename') || '',
     excludeProtected: data.has('excludeProtected'),
+    metadata: data.get('metadata') || 'any',
   };
 }
 
@@ -648,7 +783,8 @@ function metadataSection(item, asset, gen) {
       renderMessage(result, 'Reading the metadata on the photo server…');
       const read = await readEmbeddedMetadata(r.blob, { signal });
       if (gen !== detailsGen) return;
-      renderMetadata(result, read, { asset, caption: 'The original file next to Immich\'s values' });
+      const rows = renderMetadata(result, read, { asset, caption: 'The original file next to Immich\'s values' });
+      recordScan({ item, message: null, ...scanResult(rows) });
       button.hidden = true;
     } catch (err) {
       if (gen !== detailsGen || err?.name === 'AbortError') return;
@@ -761,6 +897,14 @@ export function closeGallery() {
   controller = null;
   importController?.abort();
   importBox.hidden = true;
+  scanController?.abort();
+  scanController = null;
+  scanBox.hidden = true;
+  scanStatus.textContent = '';
+  scanFailures.replaceChildren();
+  scans.clear();
+  view = 'library';
+  renderViewButtons();
   sessionController?.abort();
   sessionController = null;
   opened = false;
