@@ -34,8 +34,8 @@ export const MODES = {
   thorough: { label: 'Thorough', maxEncodes: Infinity, maxFullChecks: Infinity },
 };
 
-export const QUALITY_LIMIT = 85;      // the app's default encoder cap
-export const QUALITY_LIMIT_HIGH = 100; // with "Allow quality > 85"
+export const QUALITY_LIMIT = 85;      // the browser encoder's cap; MozJPEG's is in jpeg/encoder.js
+export const QUALITY_LIMIT_HIGH = 100; // with "Allow quality above"
 
 export const DEFAULT_POLICY = Object.freeze({
   preset: 'balanced',
@@ -44,6 +44,7 @@ export const DEFAULT_POLICY = Object.freeze({
   minSavedBytes: 0,
   minQuality: 40,
   maxQuality: 85,
+  maxQualityMozjpeg: 90, // MozJPEG's own limit; policyForEncoder puts it in maxQuality
   mode: 'balanced',
   maxColourShift: 0.5, // out of 255, metrics.js colourShift on full-resolution pixels
   maxElapsedMs: 5 * 60 * 1000,
@@ -56,9 +57,14 @@ export function policyFromPreset(preset, overrides = {}) {
   return { ...DEFAULT_POLICY, preset, minScore: p.minScore, minSavedPct: p.minSavedPct, ...overrides };
 }
 
-// Returns a list of problems; empty means valid. allowAbove85 mirrors the
-// app's "Allow quality > 85" checkbox.
-export function validatePolicy(policy, { allowAbove85 = false } = {}) {
+// The policy a photo is judged by: maxQuality is the limit of its encoder.
+export function policyForEncoder(policy, encoder) {
+  return encoder === 'mozjpeg' ? { ...policy, maxQuality: policy.maxQualityMozjpeg } : policy;
+}
+
+// Returns a list of problems; empty means valid. limit is the encoder's cap,
+// and allowAbove85 mirrors the checkbox that lifts it.
+export function validatePolicy(policy, { allowAbove85 = false, limit = QUALITY_LIMIT } = {}) {
   const errors = [];
   const finite = (v, name) => {
     if (typeof v !== 'number' || !Number.isFinite(v)) {
@@ -76,7 +82,7 @@ export function validatePolicy(policy, { allowAbove85 = false } = {}) {
   if (finite(policy.minSavedBytes, 'Minimum bytes saved') && policy.minSavedBytes < 0) {
     errors.push('Minimum bytes saved cannot be negative');
   }
-  const cap = allowAbove85 ? QUALITY_LIMIT_HIGH : QUALITY_LIMIT;
+  const cap = allowAbove85 ? QUALITY_LIMIT_HIGH : limit;
   const minOk = finite(policy.minQuality, 'Lowest quality');
   const maxOk = finite(policy.maxQuality, 'Highest quality');
   if (minOk && maxOk) {

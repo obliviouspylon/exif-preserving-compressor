@@ -50,4 +50,4 @@ Balanced improves by 1 to 4 points on six of the seven and gives a file 2 points
 ## Limits
 
 - The curve comes from one person's photos and one browser's encoder. Firefox gave results in the same range.
-- An encoder with another quality scale, such as MozJPEG, needs its own curve.
+- An encoder with another quality scale needs its own curve. MozJPEG has one, see `docs/phase4/mozjpeg.md`.

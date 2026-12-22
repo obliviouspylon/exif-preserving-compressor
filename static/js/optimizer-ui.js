@@ -18,9 +18,10 @@
 import { state } from './state.js';
 import { formatBytes, escapeHtml } from './format.js';
 import {
-  DEFAULT_POLICY, PRESETS, MODES, validatePolicy,
+  DEFAULT_POLICY, PRESETS, MODES, validatePolicy, policyForEncoder,
 } from './optimizer/policy.js';
 import { estimateSeconds, formatEstimate } from './optimizer/search.js';
+import { encoderFor, qualityCap } from './jpeg/encoder.js';
 import { optimizeImage } from './optimizer/controller.js';
 import { loadVerifiedCandidate, selectQuality } from './wizard.js';
 import { qualitySlider } from './dom.js';
@@ -58,8 +59,9 @@ function loadSavedPolicy() {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     // The limit saved by policy v1 was on another scale, so it is dropped.
     if (saved) delete saved.maxMeanRgbError;
-    if (saved && validatePolicy({ ...DEFAULT_POLICY, ...saved }, { allowAbove85: true }).length === 0) {
-      return { ...DEFAULT_POLICY, ...saved };
+    const policy = { ...DEFAULT_POLICY, ...saved };
+    if (saved && ['browser', 'mozjpeg'].every(e => validatePolicy(policyForEncoder(policy, e), { allowAbove85: true }).length === 0)) {
+      return policy;
     }
   } catch { /* fall back to the default */ }
   return { ...DEFAULT_POLICY };
@@ -75,23 +77,34 @@ function allowAbove85() {
   return !!($('allow-above-85') && $('allow-above-85').checked);
 }
 
-// The policy for this image: its own override, else the saved one.
 export { allowAbove85, megapixels };
 
-export function policyFor(fileItem) {
+// This image's own settings, else the saved ones, with both quality limits.
+function settingsFor(fileItem) {
   return (fileItem && fileItem.optimizerPolicy) || state.optimizerPolicy;
 }
 
-function readForm() {
+// The policy for this image and its encoder.
+export function policyFor(fileItem) {
+  return policyForEncoder(settingsFor(fileItem), fileItem ? encoderFor(fileItem) : 'browser');
+}
+
+// The highest quality belongs to the encoder of the image on screen. The
+// other encoder keeps its own.
+function readForm(fileItem) {
   const num = el => (el.value.trim() === '' ? NaN : Number(el.value));
+  const settings = settingsFor(fileItem);
+  const encoder = fileItem ? encoderFor(fileItem) : 'browser';
   return {
     ...DEFAULT_POLICY,
+    maxQuality: settings.maxQuality,
+    maxQualityMozjpeg: settings.maxQualityMozjpeg,
     preset: els.preset.value,
     minScore: num(els.minScore),
     minSavedPct: num(els.minSavedPct),
     minSavedBytes: Math.round(num(els.minSavedKiB) * 1024),
     minQuality: num(els.minQuality),
-    maxQuality: num(els.maxQuality),
+    [encoder === 'mozjpeg' ? 'maxQualityMozjpeg' : 'maxQuality']: num(els.maxQuality),
     mode: els.mode.value,
     maxColourShift: num(els.colourShift),
   };
@@ -130,8 +143,9 @@ function onFormChange(e) {
   } else if (e && (e.target === els.minScore || e.target === els.minSavedPct)) {
     els.preset.value = 'custom';
   }
-  const policy = readForm();
-  const errors = validatePolicy(policy, { allowAbove85: allowAbove85() });
+  const policy = readForm(fileItem);
+  const errors = validatePolicy(policyForEncoder(policy, fileItem ? encoderFor(fileItem) : 'browser'),
+    { allowAbove85: allowAbove85(), limit: fileItem ? qualityCap(fileItem) : undefined });
   showErrors(errors);
   if (errors.length) return;
   if (els.thisImageOnly.checked && fileItem) {
@@ -166,7 +180,7 @@ export function thoroughWarning(policy, fileItems) {
   if (policy.mode !== 'thorough' || jpegs.length === 0) return null;
   const est = estimateSeconds(policy, 0);
   const sum = jpegs.reduce((acc, f) => {
-    const e = estimateSeconds(policy, megapixels(f));
+    const e = estimateSeconds(policy, megapixels(f), undefined, encoderFor(f));
     return { ...est, low: acc.low + e.low, high: acc.high + e.high };
   }, { ...est, low: 0, high: 0 });
   const n = policy.maxQuality - policy.minQuality + 1;
@@ -233,7 +247,7 @@ function startOptimization() {
   const fileItem = currentFile();
   if (!fileItem) return;
   const policy = policyFor(fileItem);
-  const errors = validatePolicy(policy, { allowAbove85: allowAbove85() });
+  const errors = validatePolicy(policy, { allowAbove85: allowAbove85(), limit: qualityCap(fileItem) });
   if (errors.length) {
     showErrors(errors);
     els.settings.open = true;
@@ -383,7 +397,7 @@ export function renderOptimizer(fileItem) {
   els.cancel.hidden = !running;
   els.estimate.textContent = outputType(fileItem) === 'image/png'
     ? 'Lossless PNG: one check'
-    : `${MODES[policy.mode].label}: ${formatEstimate(estimateSeconds(policy, megapixels(fileItem)))}`;
+    : `${MODES[policy.mode].label}: ${formatEstimate(estimateSeconds(policy, megapixels(fileItem), undefined, encoderFor(fileItem)))}`;
   els.group.dataset.status = fileItem.optimizer ? fileItem.optimizer.status : 'none';
   renderStatus(fileItem);
   renderTable(fileItem);

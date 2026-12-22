@@ -887,6 +887,38 @@
       color: #111;
     }
 
+    .mozjpeg-row {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+      column-gap: 8px;
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .mozjpeg-row[hidden] {
+      display: none;
+    }
+
+    .mozjpeg-row input {
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+      accent-color: var(--purple);
+    }
+
+    .mozjpeg-row label {
+      text-transform: none;
+      font-size: 0.82rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .mozjpeg-row .format-note {
+      grid-column: 2;
+    }
+
     .format-note:empty {
       display: none;
     }
@@ -2852,8 +2884,13 @@
                       style="width: 15px; height: 15px; cursor: pointer; accent-color: var(--purple);" />
                     <label for="allow-above-85"
                       style="text-transform: none; font-size: 0.82rem; font-weight: 500; cursor: pointer; user-select: none;">
-                      Allow quality > 85 (diminishing returns, larger file size)
+                      Allow quality &gt; <span id="quality-cap">85</span> (diminishing returns, larger file size)
                     </label>
+                  </div>
+                  <div id="mozjpeg-row" class="mozjpeg-row">
+                    <input type="checkbox" id="use-mozjpeg" aria-describedby="mozjpeg-note" />
+                    <label for="use-mozjpeg">Use MozJPEG (smaller files, slower)</label>
+                    <p id="mozjpeg-note" class="format-note">Applies to this photo and every undecided photo. For the same look, set the quality about 3 higher.</p>
                   </div>
                 </div>
 

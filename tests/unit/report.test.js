@@ -180,7 +180,7 @@ test('Immich source columns, and ZIP names for repeated file names (A04)', () =>
   assert.equal(r2.immichProtection, 'edited stack');
   assert.equal(reportRow(local).zipName, null);
   const csv = toCsv([r2]).split('\r\n')[1];
-  assert.match(csv, /,f1_1\.jpg,immich,a0000000-0000-4000-8000-000000000001,abc=,true,edited stack,$/);
+  assert.match(csv, /,f1_1\.jpg,immich,a0000000-0000-4000-8000-000000000001,abc=,true,edited stack,,$/);
 });
 
 test('PL02: an accepted conversion has the new extension and output format; a kept original does not', () => {

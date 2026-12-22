@@ -9,6 +9,7 @@
 // the score it had. The batch report is built from that evidence.
 import { ssimulacra2Display } from './ssimulacra2.js';
 import { outputName, outputType, formatLabel } from './output-format.js';
+import { encoderFor } from './jpeg/encoder.js';
 
 export async function sha256Hex(blob) {
   if (!globalThis.crypto || !crypto.subtle) return null; // insecure context
@@ -103,6 +104,8 @@ export const REPORT_COLUMNS = [
   'zipName', 'source', 'immichAssetId', 'immichChecksum', 'originalSha1Verified', 'immichProtection',
   // Phase 4 M04: the metadata fields changed in the file kept.
   'metadataChanged',
+  // The encoder of an accepted JPEG: 'browser' or 'mozjpeg'.
+  'jpegEncoder',
 ];
 
 // The names the ZIP uses: a repeated name gets _1, _2 and so on before the
@@ -163,6 +166,7 @@ export function reportRow(fileItem, zipName = null) {
     ...optimizerColumns(fileItem, e),
     ...sourceColumns(fileItem, zipName),
     metadataChanged: accepted || only ? (e.metadataFields || []).join(' ') : '',
+    jpegEncoder: accepted && outputType(fileItem) === 'image/jpeg' ? encoderFor(fileItem) : '',
   };
 }
 

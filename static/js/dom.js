@@ -29,6 +29,7 @@ export const qualityValBadge = document.getElementById('wizard-quality-val');
 export const qualityGroup = document.getElementById('quality-control-group');
 export const pngInfoGroup = document.getElementById('png-info-group');
 export const allowAbove85 = document.getElementById('allow-above-85');
+export const qualityCapLabel = document.getElementById('quality-cap');
 
 export const acceptOriginalBtn = document.getElementById('accept-original-btn');
 export const acceptMetadataBtn = document.getElementById('accept-metadata-btn');

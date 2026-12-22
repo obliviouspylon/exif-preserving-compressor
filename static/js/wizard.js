@@ -4,7 +4,7 @@
 import { state, ui } from './state.js';
 import {
   wizardStepIndex, wizardFileName, sizeOriginal, sizeCompressed,
-  qualitySlider, qualityValBadge, qualityGroup, pngInfoGroup, allowAbove85,
+  qualitySlider, qualityValBadge, qualityGroup, pngInfoGroup, allowAbove85, qualityCapLabel,
   acceptOriginalBtn, acceptCompressedBtn, acceptOriginalBadge, acceptCompressedBadge,
   acceptMetadataBtn, acceptMetadataBadge, acceptAllOptimalBtn, completeWizardBtn, nextBtn, prevBtn
 } from './dom.js';
@@ -29,6 +29,8 @@ import { ensureDigest, decisionEvidence } from './report.js';
 import { renderOptimizer, cancelOptimizationFor, dropOptimization } from './optimizer-ui.js';
 import { outputType, formatLabel } from './output-format.js';
 import { renderFormatGroup } from './convert-ui.js';
+import { encoderFor, qualityCap } from './jpeg/encoder.js';
+import { renderEncoder } from './encoder-ui.js';
 import './batch-ui.js';
 
 const qualityLabel = document.getElementById('quality-label');
@@ -66,7 +68,8 @@ export function getOrCompressItem(fileItem) {
         originalSegments: fileItem.originalSegments,
         type: outputType(fileItem),
         sourceType: fileItem.type,
-        convert: fileItem.convert || null
+        convert: fileItem.convert || null,
+        encoder: encoderFor(fileItem)
       }, (id) => {
         currentTaskId = id;
         fileItem.activeWorkerTaskId = id;
@@ -175,6 +178,7 @@ export async function renderWizardItem() {
 
   // Setup inputs depending on the output type: a lossless PNG has no quality.
   renderFormatGroup(fileItem);
+  renderEncoder(fileItem);
   const lossless = outputType(fileItem) === 'image/png';
   if (lossless) {
     qualityGroup.style.display = 'none';
@@ -185,15 +189,17 @@ export async function renderWizardItem() {
     qualityLabel.textContent = `${formatLabel(outputType(fileItem))} Quality Setting`;
 
     // Configure limits based on loaded quality and checkbox state
-    if (fileItem.quality > 85) {
+    const cap = qualityCap(fileItem);
+    qualityCapLabel.textContent = cap;
+    if (fileItem.quality > cap) {
       allowAbove85.checked = true;
       qualitySlider.max = 100;
     } else {
-      // Locked at 85 by default unless checkbox is already checked
+      // Locked at the encoder's cap unless the checkbox is already checked
       if (allowAbove85.checked) {
         qualitySlider.max = 100;
       } else {
-        qualitySlider.max = 85;
+        qualitySlider.max = cap;
       }
     }
 
@@ -426,9 +432,11 @@ function updateSliderColorAndTrack() {
   const val = parseInt(qualitySlider.value);
   const min = parseInt(qualitySlider.min) || 1;
   const max = parseInt(qualitySlider.max) || 85;
+  const shown = state.files[state.currentIndex];
+  const cap = shown ? qualityCap(shown) : 85;
   const pct = ((val - min) / (max - min)) * 100;
 
-  let color = '#10b981'; // Green (80 - 85)
+  let color = '#10b981'; // Green (80 to the cap)
   let glow = 'rgba(16, 185, 129, 0.35)';
   let hoverColor = '#34d399';
 
@@ -436,7 +444,7 @@ function updateSliderColorAndTrack() {
     color = '#eab308'; // Yellow
     glow = 'rgba(234, 179, 8, 0.35)';
     hoverColor = '#facc15';
-  } else if (val > 85) {
+  } else if (val > cap) {
     color = '#ef4444'; // Red
     glow = 'rgba(239, 68, 68, 0.35)';
     hoverColor = '#f87171';
@@ -598,7 +606,7 @@ qualitySlider.addEventListener('input', () => {
   }, 150);
 });
 
-// Checkbox to unlock values above 85
+// Checkbox to unlock values above the encoder's cap
 allowAbove85.addEventListener('change', () => {
   if (state.files.length === 0) return;
   const fileItem = state.files[state.currentIndex];
@@ -607,12 +615,13 @@ allowAbove85.addEventListener('change', () => {
     qualitySlider.max = 100;
   } else {
     const val = parseInt(qualitySlider.value);
-    qualitySlider.max = 85;
+    const cap = qualityCap(fileItem);
+    qualitySlider.max = cap;
 
-    if (val > 85) {
-      qualitySlider.value = 85;
-      qualityValBadge.textContent = 85;
-      fileItem.quality = 85;
+    if (val > cap) {
+      qualitySlider.value = cap;
+      qualityValBadge.textContent = cap;
+      fileItem.quality = cap;
       invalidateCandidateApproval(fileItem);
       markStale(fileItem);
       triggerCompression(fileItem);

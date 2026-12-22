@@ -44,8 +44,8 @@ export async function addFilesInOrder(page, paths) {
 }
 
 // Runs the compression worker directly and returns the compressed file.
-export async function compressInWorker(page, input) {
-  const result = await page.evaluate(async b64 => {
+export async function compressInWorker(page, input, { encoder = 'browser', quality = 90 } = {}) {
+  const result = await page.evaluate(async ({ b64, encoder, quality }) => {
     const file = new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'hdr.jpg', { type: 'image/jpeg' });
     const worker = new Worker('worker.js');
     const run = (id, action, payload) => new Promise((resolve, reject) => {
@@ -53,13 +53,13 @@ export async function compressInWorker(page, input) {
       worker.postMessage({ id, action, payload });
     });
     const { originalSegments } = await run(1, 'extract_metadata', { file, name: file.name, type: file.type });
-    const blob = await run(2, 'compress', { file, quality: 90, originalSegments, type: 'image/jpeg', sourceType: 'image/jpeg' });
+    const blob = await run(2, 'compress', { file, quality, originalSegments, type: 'image/jpeg', sourceType: 'image/jpeg', encoder });
     worker.terminate();
     const bytes = new Uint8Array(await blob.arrayBuffer());
     let text = '';
     for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
     return btoa(text);
-  }, input.toString('base64'));
+  }, { b64: input.toString('base64'), encoder, quality });
   return Buffer.from(result, 'base64');
 }
 

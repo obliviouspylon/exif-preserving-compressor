@@ -38,7 +38,7 @@ function thumbnailOf(jpeg) {
   return { tags, bytes: exif.subarray(tags[0x0201], tags[0x0201] + tags[0x0202]) };
 }
 
-test('size tags and thumbnail match the upright photo for all eight orientations @compress', async ({ page }) => {
+for (const encoder of ['browser', 'mozjpeg']) test(`size tags and thumbnail match the upright photo for all eight orientations, ${encoder} encoder @compress`, async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/');
   const thumbnail = await sceneThumbnail(page);
@@ -47,7 +47,7 @@ test('size tags and thumbnail match the upright photo for all eight orientations
       exifSegment({ orientation, width: 960, height: 640, thumbnail, thumbnailSize: [192, 128] }),
       xmpSizeSegment(960, 640),
     ]);
-    const out = await compressInWorker(page, input);
+    const out = await compressInWorker(page, input, { encoder });
     const sideways = orientation >= 5;
     const [width, height] = sideways ? [640, 960] : [960, 640];
     expect(jpegSize(out), `orientation ${orientation}`).toEqual({ width, height });

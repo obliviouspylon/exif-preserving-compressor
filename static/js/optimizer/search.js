@@ -40,6 +40,18 @@ export const TYPICAL = [
   [76, 77.2, 0.22], [79, 78.2, 0.21], [82, 80.4, 0.18], [85, 82.5, 0.14],
 ];
 
+// The same for MozJPEG, whose quality numbers mean something else
+// (docs/phase4/mozjpeg.md).
+export const TYPICAL_MOZJPEG = [
+  [40, 53.3, 0.63], [43, 55.1, 0.59], [46, 57.7, 0.56], [49, 59.8, 0.51],
+  [52, 61.4, 0.50], [55, 62.9, 0.49], [58, 64.2, 0.48], [61, 65.6, 0.47],
+  [64, 66.5, 0.46], [67, 68.8, 0.36], [70, 70.9, 0.31], [73, 73.1, 0.25],
+  [76, 75.2, 0.22], [79, 76.4, 0.21], [82, 78.5, 0.18], [85, 80.7, 0.14],
+  [88, 82.5, 0.13], [91, 85.2, 0.09],
+];
+
+export const CURVES = { browser: TYPICAL, mozjpeg: TYPICAL_MOZJPEG };
+
 // Points added to the minimum score when only one full check is left, so the
 // last one is likely to qualify. A miss costs more when the result in hand is
 // more than FAR qualities above the failed one, and most when there is none.
@@ -59,10 +71,6 @@ function interpolate(points, q) {
   const [a, b] = [points[i - 1], points[i]];
   return a[1] + ((b[1] - a[1]) * (q - a[0])) / (b[0] - a[0]);
 }
-
-const typicalScore = q => interpolate(TYPICAL.map(([x, score]) => [x, score]), q);
-// The colour shift is compared as a ratio, so its logarithm is used.
-const typicalShift = q => interpolate(TYPICAL.map(([x, , shift]) => [x, Math.log(shift)]), q);
 
 // The typical curve moved to pass through the measured points: between two
 // of them the distance changes evenly, outside them it stays the same.
@@ -122,7 +130,10 @@ export function trialRow(t, extra = {}) {
 //   gate          awaited before each encode and each score; a batch run
 //                 uses it to wait while paused or while the image on screen
 //                 needs the CPU (O05). Waiting does not count as run time.
-export async function runSearch(runner, policy, { startQuality = null, onProgress = () => {}, now = () => performance.now(), gate = null } = {}) {
+export async function runSearch(runner, policy, { startQuality = null, onProgress = () => {}, now = () => performance.now(), gate = null, curve = TYPICAL } = {}) {
+  const typicalScore = q => interpolate(curve.map(([x, score]) => [x, score]), q);
+  // The colour shift is compared as a ratio, so its logarithm is used.
+  const typicalShift = q => interpolate(curve.map(([x, , shift]) => [x, Math.log(shift)]), q);
   const mode = MODES[policy.mode];
   let t0 = now();
   // Time spent waiting at the gate is added back, so a paused run does not
@@ -296,8 +307,8 @@ export async function runSearch(runner, policy, { startQuality = null, onProgres
 // runs took within 10% of Chromium's, so the V08 Firefox rates (3 to 4
 // times slower) overstated the time. See docs/phase2/o06-release.md.
 export const RATES = {
-  chromium: { encode: 0.014, full: 0.44 },
-  firefox: { encode: 0.016, full: 0.46 },
+  chromium: { encode: 0.014, mozjpeg: 0.104, full: 0.44 },
+  firefox: { encode: 0.016, mozjpeg: 0.125, full: 0.46 },
 };
 
 export function engineFromUserAgent(ua = (globalThis.navigator && navigator.userAgent) || '') {
@@ -305,16 +316,20 @@ export function engineFromUserAgent(ua = (globalThis.navigator && navigator.user
 }
 
 // The budget gives the most trials; the fewest is one full check. Fast and
-// Balanced encode a quality only to check it, or to find it too large.
+// Balanced encode a quality to check it. The few they encode only to find
+// it too large are not counted.
 // Thorough encodes every quality and fully checks between one and all.
-export function estimateSeconds(policy, megapixels, engine = engineFromUserAgent()) {
+export function estimateSeconds(policy, megapixels, engine = engineFromUserAgent(), encoder = 'browser') {
   const r = RATES[engine] || RATES.chromium;
   const n = policy.maxQuality - policy.minQuality + 1;
   const mode = MODES[policy.mode];
   const encodes = Math.min(mode.maxEncodes, n);
   const fullHigh = Math.min(mode.maxFullChecks, encodes);
-  const fixed = megapixels * encodes * r.encode;
-  return { low: fixed + megapixels * r.full, high: fixed + megapixels * fullHigh * r.full, encodes, fullChecks: fullHigh };
+  const encode = encoder === 'mozjpeg' ? r.mozjpeg : r.encode;
+  const all = policy.mode === 'thorough';
+  const low = megapixels * ((all ? encodes : 1) * encode + r.full);
+  const high = megapixels * ((all ? encodes : fullHigh) * encode + fullHigh * r.full);
+  return { low, high, encodes, fullChecks: fullHigh };
 }
 
 export function formatEstimate({ low, high }) {

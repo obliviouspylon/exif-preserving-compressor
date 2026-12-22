@@ -201,6 +201,50 @@ async function compressPng(file, pngLevel, id) {
   return new Blob([out], { type: 'image/png' });
 }
 
+// MozJPEG loads on the first photo that uses it, from this folder.
+let mozjpegPromise = null;
+function loadMozjpeg() {
+  if (!mozjpegPromise) {
+    mozjpegPromise = import('./vendor/mozjpeg/mozjpeg_enc.js').then(m => m.default({ noInitialRun: true }));
+    mozjpegPromise.catch(() => { mozjpegPromise = null; });
+  }
+  return mozjpegPromise;
+}
+
+// Mozilla's own defaults, except that colour detail is always halved (4:2:0).
+// By default the encoder decides that by quality, which makes the size jump at
+// quality 80 and 90.
+const MOZJPEG_OPTIONS = {
+  baseline: false, arithmetic: false, progressive: true, optimize_coding: true, smoothing: 0,
+  color_space: 3, quant_table: 3, trellis_multipass: false, trellis_opt_zero: false,
+  trellis_opt_table: false, trellis_loops: 1, auto_subsample: false, chroma_subsample: 2,
+  separate_chroma_quality: false, chroma_quality: 75,
+};
+
+// The canvas as JPEG bytes (an ArrayBuffer). quality: 1 to 100.
+async function encodeJpeg(canvas, ctx, quality, encoder) {
+  if (encoder !== 'mozjpeg') {
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: quality / 100 });
+    return blob.arrayBuffer();
+  }
+  let mozjpeg;
+  try {
+    mozjpeg = await loadMozjpeg();
+  } catch (err) {
+    throw new Error(`MozJPEG could not load (${err.message})`);
+  }
+  try {
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const out = mozjpeg.encode(data, width, height, { ...MOZJPEG_OPTIONS, quality });
+    if (!out || !out.byteLength) throw new Error('no output');
+    return out.buffer;
+  } catch (err) {
+    // A failed run, such as one out of memory, leaves the module unusable.
+    mozjpegPromise = null;
+    throw new Error(`MozJPEG could not encode this photo (${err.message || err}). Switch MozJPEG off for it`);
+  }
+}
+
 // PL02: the metadata mapping for a PNG converted to JPEG or WebP.
 let convertToolsPromise = null;
 function loadConvertTools() {
@@ -224,7 +268,7 @@ async function conversionPlan({ file }) {
 // PL02: a PNG drawn on a canvas, flattened onto the background colour when
 // one is given, encoded as JPEG or WebP, then the PNG's metadata mapped in
 // and read back.
-async function compressConverted(file, quality, type, convert, id) {
+async function compressConverted(file, quality, type, convert, encoder, id) {
   const throwIfCancelled = () => {
     if (cancelledTaskIds.has(id)) {
       cancelledTaskIds.delete(id);
@@ -252,9 +296,13 @@ async function compressConverted(file, quality, type, convert, id) {
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
     ctx.drawImage(imgBitmap, 0, 0);
-    const blob = await canvas.convertToBlob({ type, quality: quality / 100 });
-    if (blob.type !== type) throw new Error(`This browser cannot encode ${type === 'image/webp' ? 'WebP' : 'JPEG'}`);
-    encoded = new Uint8Array(await blob.arrayBuffer());
+    if (type === 'image/jpeg') {
+      encoded = new Uint8Array(await encodeJpeg(canvas, ctx, quality, encoder));
+    } else {
+      const blob = await canvas.convertToBlob({ type, quality: quality / 100 });
+      if (blob.type !== type) throw new Error('This browser cannot encode WebP');
+      encoded = new Uint8Array(await blob.arrayBuffer());
+    }
   } finally {
     imgBitmap.close();
   }
@@ -350,14 +398,14 @@ async function keepExtraData(file, compressed) {
   return new Blob([tools.attachExtraData(main, extra, turned)], { type: 'image/jpeg' });
 }
 
-async function compressImage({ file, quality, originalSegments, type, sourceType, convert, pngLevel }, id) {
+async function compressImage({ file, quality, originalSegments, type, sourceType, convert, pngLevel, encoder }, id) {
   if (cancelledTaskIds.has(id)) {
     cancelledTaskIds.delete(id);
     throw new Error("Task cancelled");
   }
 
   if (sourceType === 'image/png' && CONVERT_TARGETS.includes(type)) {
-    return compressConverted(file, quality, type, convert, id);
+    return compressConverted(file, quality, type, convert, encoder, id);
   }
 
   if (!SUPPORTED_TYPES.includes(type)) {
@@ -385,15 +433,7 @@ async function compressImage({ file, quality, originalSegments, type, sourceType
     ctx.drawImage(imgBitmap, 0, 0);
     imgBitmap.close();
 
-    const blob = await canvas.convertToBlob({
-      type: 'image/jpeg',
-      quality: quality / 100
-    });
-    if (cancelledTaskIds.has(id)) {
-      cancelledTaskIds.delete(id);
-      throw new Error("Task cancelled");
-    }
-    const arrBuffer = await blob.arrayBuffer();
+    const arrBuffer = await encodeJpeg(canvas, ctx, quality, encoder);
     if (cancelledTaskIds.has(id)) {
       cancelledTaskIds.delete(id);
       throw new Error("Task cancelled");

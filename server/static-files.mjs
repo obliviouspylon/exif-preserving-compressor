@@ -7,7 +7,7 @@ export const STATIC_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '
 
 // The page's meta policy, plus what only a header can do (frame-ancestors).
 // Workers take their policy from their own response header, not from the
-// page, so 'wasm-unsafe-eval' must be here for oxipng in worker.js.
+// page, so 'wasm-unsafe-eval' must be here for oxipng and MozJPEG in worker.js.
 export const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",

@@ -377,7 +377,8 @@ for (const [name, compressTag, field, value, tag, expected] of [
     expect(await imageDifference(page, original, entry.data)).toBe(0);
     const csv = (await readDownload(page, '#download-report-btn')).toString('utf8').trim().split('\r\n');
     expect(csv[1]).toContain('accepted_metadata');
-    expect(csv[1].endsWith(field.startsWith('Lat') ? 'gps description' : 'date description')).toBe(true);
+    // The last column, the JPEG encoder, is empty: nothing was encoded.
+    expect(csv[1].endsWith(field.startsWith('Lat') ? ',gps description,' : ',date description,')).toBe(true);
   });
 }
 

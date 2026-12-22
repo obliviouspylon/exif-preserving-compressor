@@ -34,6 +34,7 @@ import {
 import { formatFailure } from './format-check.js';
 import { OXIPNG_VERSION, DEFAULT_LEVEL, THOROUGH_LEVEL } from '../png/lossless.js';
 import { outputType, backgroundRgb } from '../output-format.js';
+import { encoderFor, MOZJPEG_IDENTITY } from '../jpeg/encoder.js';
 import { applyPlan, checkPlan } from '../metadata/write.js';
 import { isEmptyPlan, planKey } from '../metadata/plan.js';
 import { replaceHeader } from '../jpeg/extra-data.js';
@@ -124,10 +125,12 @@ class AnalysisClient {
 // ---- runner ----
 // fileItem: the app's per-file object (fileObj, size, type, originalSegments,
 // pngInfo, dimensions, quality). policy: a validated optimizer policy.
-export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder = encoderIdentity() } = {}) {
+export async function createTrialRunner(fileItem, policy) {
   if (isTooLarge(fileItem)) throw new Error(TOO_LARGE_MESSAGE);
   const outType = outputType(fileItem);
   const lossless = outType === 'image/png';
+  const encoderChoice = encoderFor(fileItem);
+  const jpegEncoder = encoderChoice === 'mozjpeg' ? MOZJPEG_IDENTITY : encoderIdentity();
   const headerSkip = fileItem.type === 'image/png' ? pngSkipReason(fileItem.pngInfo) : null;
   if (headerSkip) throw new Error(headerSkip); // before reading any pixels
   const pngLevel = lossless ? (policy.mode === 'thorough' ? THOROUGH_LEVEL : DEFAULT_LEVEL) : null;
@@ -227,7 +230,7 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
     try {
       raw = await runWorkerTask('compress', {
         file: original, quality, originalSegments: fileItem.originalSegments, type: outType,
-        sourceType: fileItem.type, convert, pngLevel,
+        sourceType: fileItem.type, convert, pngLevel, encoder: encoderChoice,
       }, id => { encodeTaskId = id; });
     } catch (err) {
       // The compression worker reports its own message for a cancelled task.

@@ -13,6 +13,7 @@
 import { state } from './state.js';
 import { formatBytes, escapeHtml } from './format.js';
 import { validatePolicy } from './optimizer/policy.js';
+import { qualityCap } from './jpeg/encoder.js';
 import { createBatch, batchSummary, QUEUE_STATES } from './optimizer/batch.js';
 import { runOptimization, policyFor, thoroughWarning, allowAbove85, renderOptimizer } from './optimizer-ui.js';
 import { foregroundBusy } from './wizard.js';
@@ -49,7 +50,7 @@ function startBatch() {
   const files = state.files.filter(eligible);
   if (!files.length) return;
   for (const f of files) {
-    const errors = validatePolicy(policyFor(f), { allowAbove85: allowAbove85() });
+    const errors = validatePolicy(policyFor(f), { allowAbove85: allowAbove85(), limit: qualityCap(f) });
     if (errors.length) {
       els.status.textContent = `Fix the optimizer settings first (${f.name}): ${errors.join('. ')}.`;
       return;

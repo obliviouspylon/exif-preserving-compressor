@@ -14,8 +14,9 @@
 
 import { validatePolicy, policyRevision, CANCELLED } from './policy.js';
 import { createTrialRunner } from './trials.js';
-import { runSearch, OUTCOME_LABELS } from './search.js';
+import { runSearch, OUTCOME_LABELS, CURVES } from './search.js';
 import { outputType } from '../output-format.js';
+import { encoderFor, qualityCap } from '../jpeg/encoder.js';
 
 let nextRunId = 1;
 
@@ -40,7 +41,7 @@ export function optimizeImage(fileItem, policy, { startQuality = fileItem.qualit
   });
 
   const promise = (async () => {
-    const errors = validatePolicy(policy, { allowAbove85 });
+    const errors = validatePolicy(policy, { allowAbove85, limit: qualityCap(fileItem) });
     if (errors.length) return empty('error', errors);
     try {
       runner = await createTrialRunner(fileItem, policy);
@@ -58,7 +59,7 @@ export function optimizeImage(fileItem, policy, { startQuality = fileItem.qualit
       const searchPolicy = outputType(fileItem) === 'image/png'
         ? { ...policy, minQuality: policy.maxQuality, mode: 'thorough' }
         : policy;
-      const result = await runSearch(runner, searchPolicy, { startQuality, onProgress, gate: gated });
+      const result = await runSearch(runner, searchPolicy, { startQuality, onProgress, gate: gated, curve: CURVES[encoderFor(fileItem)] });
       if (result.best && !result.best.blob) {
         // The cache let go of the winner's file: encode it again and accept
         // it only if the bytes are the same.

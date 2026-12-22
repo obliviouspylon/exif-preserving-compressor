@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_POLICY, CANCELLED, savings, savingsFailure, qualifyTrial } from '../../static/js/optimizer/policy.js';
-import { runSearch, isBetter, TYPICAL, estimateSeconds, formatEstimate, engineFromUserAgent } from '../../static/js/optimizer/search.js';
+import { runSearch, isBetter, CURVES, estimateSeconds, formatEstimate, engineFromUserAgent } from '../../static/js/optimizer/search.js';
 
 const ORIGINAL = 1_000_000;
 
@@ -69,13 +69,15 @@ test('Balanced finds the threshold quality within its budget and labels it hones
   assert.ok(r.trials.every(t => !('blob' in t)));
 });
 
-test('the typical curve falls with quality and its colour shift rises', () => {
-  for (let i = 1; i < TYPICAL.length; i++) {
-    assert.ok(TYPICAL[i][0] > TYPICAL[i - 1][0]);
-    assert.ok(TYPICAL[i][1] > TYPICAL[i - 1][1]);
-    assert.ok(TYPICAL[i][2] < TYPICAL[i - 1][2]);
-  }
-});
+for (const [name, curve] of Object.entries(CURVES)) {
+  test(`the ${name} curve: the score rises with quality and the colour shift falls`, () => {
+    for (let i = 1; i < curve.length; i++) {
+      assert.ok(curve[i][0] > curve[i - 1][0]);
+      assert.ok(curve[i][1] > curve[i - 1][1]);
+      assert.ok(curve[i][2] < curve[i - 1][2]);
+    }
+  });
+}
 
 // The curve of the owner's S23 photo: full score and colour shift.
 const s23 = q => {
@@ -235,6 +237,8 @@ test('running-time estimate follows the mode budget and the browser', () => {
   // O06: Firefox 162 measured within 10% of Chromium.
   const ff = estimateSeconds(p, 24, 'firefox');
   assert.ok(ff.high >= chrome.high && ff.high < chrome.high * 1.25, JSON.stringify(ff));
+  const moz = estimateSeconds(p, 24, 'chromium', 'mozjpeg');
+  assert.ok(moz.high > chrome.high + 5 && moz.high < chrome.high + 10, JSON.stringify(moz));
   const thorough = estimateSeconds(policy({ mode: 'thorough' }), 24, 'chromium');
   assert.equal(thorough.encodes, 46);
   assert.ok(thorough.high > 6 * 60);

@@ -7,7 +7,9 @@
 //   server on 4174: server mode, with the header policy.
 // - http://127.0.0.1:4178/ is a photo server without IMMICH_URL.
 import { test, expect } from '@playwright/test';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas, waitForQueueReady } from '../helpers/browser.js';
+import { readFileSync } from 'node:fs';
+import { compressInWorker, fixturePath, skipCompressTestsWithoutWorkerCanvas, waitForQueueReady } from '../helpers/browser.js';
+import { jpegSize } from '../helpers/image-meta.js';
 
 const STATIC = 'http://127.0.0.1:4173/';
 const SERVER = 'http://127.0.0.1:4176/';
@@ -153,5 +155,11 @@ test.describe('server mode, compression', () => {
     await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
     await expect(page.locator('#png-info-group')).toBeVisible();
     expect(errors.join('\n')).not.toMatch(/PNG optimizer could not load|wasm|WebAssembly/i);
+  });
+
+  test('MozJPEG runs under the header policy @compress', async ({ page }) => {
+    await page.goto(SERVER);
+    const out = await compressInWorker(page, readFileSync(fixturePath('viewer', 'scene.jpg')), { encoder: 'mozjpeg' });
+    expect(jpegSize(out)).toEqual({ width: 960, height: 640 });
   });
 });

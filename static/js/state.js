@@ -1,9 +1,12 @@
 // Shared application state.
+import { savedEncoder } from './jpeg/encoder.js';
+
 export const state = {
   currentView: 'upload', // 'upload' | 'wizard' | 'summary'
   files: [],
   currentIndex: 0,
-  globalQuality: 82
+  globalQuality: 82,
+  jpegEncoder: savedEncoder() // 'browser' | 'mozjpeg', for new photos
   // Zoom and pan live in viewport.js, one state per current image.
 };
 

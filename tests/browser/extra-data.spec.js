@@ -39,11 +39,11 @@ test('an upright Ultra HDR photo keeps its gain map and trailer byte for byte in
 
 // The same picture is the photo and the gain map. The browser turns the
 // photo and the worker turns the gain map, so they must still match.
-test('the gain map turns with the photo for all eight orientations @compress', async ({ page }) => {
+for (const encoder of ['browser', 'mozjpeg']) test(`the gain map turns with the photo for all eight orientations, ${encoder} encoder @compress`, async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/');
   for (let orientation = 1; orientation <= 8; orientation++) {
-    const out = await compressInWorker(page, ultraHdr(scene, gain, { orientation, trailer }));
+    const out = await compressInWorker(page, ultraHdr(scene, gain, { orientation, trailer }), { encoder });
     expect(out.subarray(-trailer.length).equals(trailer)).toBe(true);
     const turned = gainOf(out);
     expect(exifOrientation(out), `orientation ${orientation}`).toBe(1);
