@@ -90,26 +90,28 @@ The owner gave a photo from a phone for testing. It is kept out of the repositor
 The photo has no GPS position.
 
 - Writing a date, location and description into the original changed only those tags and the two pointers above. Every other tag read back identical, the gain map and Samsung trailer included.
-- Compressing it, before any metadata change, kept every tag in the EXIF, XMP, colour profile and MPF blocks. It lost what is stored after the main image: the 82 KB gain map (`Google:GainMapImage`) and the Samsung trailer (`Samsung:TimeStamp`, `Samsung:MCCData`). This loss predates Phase 4. The gain map is now kept, see the next section. The Samsung trailer is still dropped.
+- Compressing it, before any metadata change, kept every tag in the EXIF, XMP, colour profile and MPF blocks. It lost what is stored after the main image: the 82 KB gain map (`Google:GainMapImage`) and the Samsung trailer (`Samsung:TimeStamp`, `Samsung:MCCData`). This loss predates Phase 4. Both are now kept, see the next section.
 
-## The HDR gain map
+## Data after the picture
 
-An Ultra HDR photo is a normal JPEG followed by a second, smaller JPEG, the gain map. It records how much brighter each area should be on an HDR screen. The owner chose on 2026-12-22 to keep it.
+A JPEG can hold more after its main image: an Ultra HDR gain map (a second, smaller JPEG that says how much brighter each area should be on an HDR screen), previews, a depth map, the video of a motion photo, or a phone maker's own trailer. The owner decided on 2026-12-22 that a compressed photo keeps all of it: only the file size and the compression may differ.
 
-`static/js/jpeg/gain-map.js` finds the gain map through the original's MPF index and checks that it is one, by its `hdrgm` XMP or its ISO 21496-1 segment. The worker then stores it directly after the new main image and corrects:
+`static/js/jpeg/extra-data.js` finds the end of the main image and copies everything after it, byte for byte and in the same order, without needing to know what it is. It corrects the MPF index in the header, which holds the main image's size and the position of each extra image.
 
-- the main image's size, and the gain map's position and size, in the MPF index;
-- the gain map's `Item:Length` in the main image's XMP, when its size changed;
-- the main image's `Item:Padding` in that XMP, which becomes 0.
+Compression turns a rotated photo upright. The images listed in the MPF index are then turned the same way and encoded again at JPEG quality 95, with their own segments copied. Their new sizes go into the index and into `Item:Length` in the main image's XMP. Everything else in the tail is still copied.
 
-An upright photo keeps its gain map byte for byte. Compression turns a rotated photo upright, so its gain map is turned the same way and encoded again at JPEG quality 95. Its own XMP and ISO segments, with the brightness settings, are copied.
+PNG works the same way: `static/js/png/lossless.js` keeps data after the `IEND` chunk.
 
-On the owner's photo the main image stays the same size as before, the file grows by the gain map's 82,487 bytes, and ExifTool no longer warns. The gain map counts towards every size the app shows and towards the optimizer's trials.
+Damaged extra data is copied as it is. It cannot damage the picture, which ends before it. If a rotated photo's extra image cannot be decoded, it is not turned.
+
+On the owner's photo, everything after the main image is identical to the original's, ExifTool reads the same `Samsung` and `Google:GainMapImage` tags, and it no longer warns.
 
 Limits:
 
-- Other images in the MPF index, such as previews and depth maps, are still dropped. When a gain map is kept, their entries are removed from the index. Without a gain map the index is copied unchanged, and M06 covers it.
-- A gain map is not kept when the file has no MPF index or the gain map is cut short. The photo is then compressed as before, with no message.
+- The extra data counts towards every size the app shows. A motion photo keeps its full video, so it shrinks by a smaller share.
+- On a rotated photo, an image that the MPF index does not list is copied without being turned.
+- Some cameras store the position of a preview in their maker notes. That position is not corrected. M06 covers it.
+- A PNG converted to JPEG or WebP does not keep data after its end.
 - Nobody has compared the original and the compressed photo on an HDR screen yet.
 
 ## Limits
@@ -134,9 +136,9 @@ Limits:
   - a bad value is refused;
   - a PNG offset without a date fails with its reason, and discarding brings the candidate back;
   - Immich's date, offset and location written into a photo opened from Immich, with no write sent to Immich;
-  - the phone photo compressed and given a date, location and description: every tag but those, the main image's size and the Samsung trailer reads back identical, and the gain map is byte for byte the same;
+  - the phone photo compressed and given a date, location and description: every tag but those and the main image's size reads back identical, and everything after the main image is byte for byte the same;
   - an axe scan with the form, an error and a result on screen.
-- `tests/unit/gain-map.test.js`: the gain map copied byte for byte, both byte orders, a changed size, an extra preview image, damaged and ordinary files.
-- `tests/browser/gain-map.spec.js`: an Ultra HDR photo through the compressor to the ZIP, and all eight EXIF orientations, with one picture as both the photo and the gain map so the two must match after turning.
+- `tests/unit/extra-data.test.js`: everything after the main image copied, both byte orders, changed sizes, data without an index, a gain map cut short, files with nothing extra. `tests/unit/png-lossless.test.js` covers data after a PNG.
+- `tests/browser/extra-data.spec.js`: an Ultra HDR photo with a trailer through the compressor to the ZIP, a gain map that cannot be decoded, and all eight EXIF orientations, with one picture as both the photo and the gain map so the two must match after turning.
 
 The JPEG tests skip in WebKit builds without a canvas in workers, like the other compress tests.

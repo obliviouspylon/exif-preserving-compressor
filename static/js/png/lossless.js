@@ -100,7 +100,7 @@ const isGrey = colorType => colorType === 0 || colorType === 4;
 
 // Rebuilds the output from the original's chunks, byte for byte, with the
 // pixel chunks of oxipng's output. Ancillary chunks keep their place before
-// or after the image data.
+// or after the image data, and data after the end of the PNG is kept.
 export function rebuildPng(original, encoded) {
   const orig = readChunks(original);
   const enc = readChunks(encoded);
@@ -115,6 +115,7 @@ export function rebuildPng(original, encoded) {
   for (const c of enc) if (c.type === 'IDAT') parts.push(take(encoded, c));
   for (const c of orig.slice(firstIdat)) if (!PIXEL_CHUNKS.has(c.type)) parts.push(take(original, c));
   parts.push(take(encoded, enc[enc.length - 1])); // IEND
+  parts.push(original.subarray(orig[orig.length - 1].end)); // anything after it, such as a phone's own data
 
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0;

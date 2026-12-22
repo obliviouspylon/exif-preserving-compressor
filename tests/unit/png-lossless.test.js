@@ -47,6 +47,14 @@ test('an opaque RGBA PNG loses its alpha channel and keeps gAMA and tEXt byte fo
   }
 });
 
+test('data after the end of the PNG is kept byte for byte', async () => {
+  const trailer = Buffer.from('SEFH some phone data SEFT', 'latin1');
+  const original = Buffer.concat([makePng(W, H, 2, 8, rowsOf(W, H, (x, y) => [x * 4, y * 4, 9])), trailer]);
+  const out = Buffer.from(await optimisePngLossless(new Uint8Array(original), { encode }));
+  assert.ok(out.subarray(-trailer.length).equals(trailer));
+  assert.equal(readChunks(out).at(-1).end, out.length - trailer.length);
+});
+
 test('chunks keep their place before and after the image data', async () => {
   const text = chunk('tEXt', Buffer.from('Comment\0after the pixels', 'latin1'));
   const time = chunk('tIME', Buffer.from([7, 234, 12, 21, 12, 0, 0]));

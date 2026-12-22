@@ -264,32 +264,32 @@ async function compressConverted(file, quality, type, convert, id) {
   return new Blob([out], { type });
 }
 
-// Ultra HDR: the gain map stored after the main image of many phone photos.
-let gainMapToolsPromise = null;
-function loadGainMapTools() {
-  if (!gainMapToolsPromise) {
-    gainMapToolsPromise = import('./js/jpeg/gain-map.js');
-    gainMapToolsPromise.catch(() => { gainMapToolsPromise = null; });
+// Whatever a JPEG holds after its main image: an HDR gain map, previews, a
+// motion photo's video, a phone maker's own data.
+let extraDataToolsPromise = null;
+function loadExtraDataTools() {
+  if (!extraDataToolsPromise) {
+    extraDataToolsPromise = import('./js/jpeg/extra-data.js');
+    extraDataToolsPromise.catch(() => { extraDataToolsPromise = null; });
   }
-  return gainMapToolsPromise;
+  return extraDataToolsPromise;
 }
 
-// The main image is encoded upright, so the gain map of a rotated photo has to
-// be turned the same way. That is the only case where it is encoded again. Its
-// own segments, which hold the brightness settings, are kept.
-const TURNED_GAIN_MAP_QUALITY = 0.95;
-async function uprightGainMap(tools, gainMap) {
-  if (gainMap.orientation === 1) return gainMap.bytes;
-  const bitmap = await createImageBitmap(new Blob([gainMap.bytes], { type: 'image/jpeg' }), { colorSpaceConversion: 'none' });
+// The main image is encoded upright, so the extra images of a rotated photo
+// have to be turned the same way. That is the only case where they are encoded
+// again. Their own segments, such as a gain map's settings, are kept.
+const TURNED_IMAGE_QUALITY = 0.95;
+async function turnUpright(tools, bytes, orientation) {
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }), { colorSpaceConversion: 'none' });
   try {
-    const { matrix, width, height } = tools.uprightTransform(gainMap.orientation, bitmap.width, bitmap.height);
+    const { matrix, width, height } = tools.uprightTransform(orientation, bitmap.width, bitmap.height);
     const canvas = new OffscreenCanvas(width, height);
     const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
     ctx.setTransform(...matrix);
     ctx.drawImage(bitmap, 0, 0);
-    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: TURNED_GAIN_MAP_QUALITY });
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: TURNED_IMAGE_QUALITY });
     // An Adobe APP14 segment describes the old encoding's colour transform.
-    const segments = extractJpegMetadata(gainMap.bytes.buffer).filter(seg => seg.marker !== 0xEE);
+    const segments = extractJpegMetadata(bytes.buffer).filter(seg => seg.marker !== 0xEE);
     const turned = injectJpegMetadata(await blob.arrayBuffer(), segments);
     return new Uint8Array(await turned.arrayBuffer());
   } finally {
@@ -297,14 +297,23 @@ async function uprightGainMap(tools, gainMap) {
   }
 }
 
-// Adds the original's gain map to the finished JPEG, when it has one.
-async function keepGainMap(file, compressed) {
-  const tools = await loadGainMapTools();
-  const gainMap = tools.readGainMap(new Uint8Array(await file.arrayBuffer()));
-  if (!gainMap) return compressed;
+// Adds the original's extra data to the finished JPEG, when it has any.
+async function keepExtraData(file, compressed) {
+  const tools = await loadExtraDataTools();
+  const extra = tools.readExtraData(new Uint8Array(await file.arrayBuffer()));
+  if (!extra) return compressed;
+  const turned = new Map();
+  if (extra.orientation !== 1) {
+    for (const image of extra.images) {
+      try {
+        turned.set(image, await turnUpright(tools, image.bytes, extra.orientation));
+      } catch (_) {
+        // A damaged extra image cannot be decoded here, so it is copied as it is.
+      }
+    }
+  }
   const main = new Uint8Array(await compressed.arrayBuffer());
-  const out = tools.attachGainMap(main, await uprightGainMap(tools, gainMap), gainMap.index);
-  return new Blob([out], { type: 'image/jpeg' });
+  return new Blob([tools.attachExtraData(main, extra, turned)], { type: 'image/jpeg' });
 }
 
 async function compressImage({ file, quality, originalSegments, type, sourceType, convert, pngLevel }, id) {
@@ -355,7 +364,7 @@ async function compressImage({ file, quality, originalSegments, type, sourceType
       cancelledTaskIds.delete(id);
       throw new Error("Task cancelled");
     }
-    finalBlob = await keepGainMap(file, injectJpegMetadata(arrBuffer, originalSegments));
+    finalBlob = await keepExtraData(file, injectJpegMetadata(arrBuffer, originalSegments));
     if (cancelledTaskIds.has(id)) {
       cancelledTaskIds.delete(id);
       throw new Error("Task cancelled");

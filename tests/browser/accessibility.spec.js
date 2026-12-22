@@ -77,6 +77,7 @@ test('Filmstrip thumbnails are buttons the keyboard can open @compress', async (
 });
 
 test('Keyboard focus is visible on every control in the wizard @compress', async ({ page }) => {
+  test.setTimeout(60_000); // Firefox needs over 30 s in a full run.
   await openWizard(page);
   await page.click('#wizard-file-name');
   const missing = [];

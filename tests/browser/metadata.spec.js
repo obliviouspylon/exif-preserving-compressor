@@ -288,16 +288,13 @@ test('server mode: a real phone photo keeps its camera and maker tags through co
   const after = await tagsOf(request, entry.data);
   expect(after['ExifIFD:DateTimeOriginal']).toBe('2026:12:21 19:00:00');
   expect([after['GPS:GPSLatitude'], after['GPS:GPSLongitudeRef']]).toEqual([43.6426, 'W']);
-  // Compression keeps the Ultra HDR gain map and drops the Samsung trailer.
-  // Everything else, apart from the date, location, the pixel data and where
-  // embedded data starts, is unchanged.
-  const expected = /^(ExifIFD:(DateTimeOriginal|SubSecTimeOriginal)|IFD0:ImageDescription|GPS:|Composite:|File:(FileSize|CurrentIPTCDigest|ExifByteOrder)|XMP-x:XMPToolkit|IFD1:ThumbnailOffset|MPImage\d+:MPImageStart|MPImage1:MPImageLength|Samsung:)/;
+  // Everything apart from the date, location, description, the size of the
+  // main image and where embedded data starts is unchanged, including the
+  // Ultra HDR gain map and the Samsung trailer.
+  const expected = /^(ExifIFD:(DateTimeOriginal|SubSecTimeOriginal)|IFD0:ImageDescription|GPS:|Composite:|File:(FileSize|CurrentIPTCDigest|ExifByteOrder)|XMP-x:XMPToolkit|IFD1:ThumbnailOffset|MPImage\d+:MPImageStart|MPImage1:MPImageLength)/;
   const differ = Object.keys({ ...before, ...after }).filter(k => !expected.test(k) && JSON.stringify(before[k]) !== JSON.stringify(after[k]));
   expect(differ).toEqual([]);
-  const gainOf = buf => {
-    const [, g] = mpfImages(buf);
-    return buf.subarray(g.start, g.start + g.size);
-  };
-  expect(gainOf(Buffer.from(entry.data)).equals(gainOf(readFileSync(PHONE)))).toBe(true);
-  for (const k of ['IFD0:Make', 'IFD0:Model', 'ExifIFD:ISO', 'ExifIFD:FNumber', 'ExifIFD:ExposureTime', 'ICC_Profile:ProfileDescription', 'Google:GainMapImage']) expect(after[k], k).toEqual(before[k]);
+  const tailOf = buf => buf.subarray(mpfImages(buf)[1].start);
+  expect(tailOf(Buffer.from(entry.data)).equals(tailOf(readFileSync(PHONE)))).toBe(true);
+  for (const k of ['IFD0:Make', 'IFD0:Model', 'ExifIFD:ISO', 'ExifIFD:FNumber', 'ExifIFD:ExposureTime', 'ICC_Profile:ProfileDescription', 'Google:GainMapImage', 'Samsung:TimeStamp', 'Samsung:MCCData']) expect(after[k], k).toEqual(before[k]);
 });
