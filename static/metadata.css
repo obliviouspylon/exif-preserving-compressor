@@ -1,0 +1,198 @@
+/* M02: the embedded metadata comparison, in the compressor's side panel and
+   in the Immich details drawer. Server mode with ExifTool only. */
+
+.metadata-panel-body,
+.gallery-metadata {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.metadata-table-scroll {
+  overflow-x: auto;
+}
+
+.metadata-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.metadata-table caption {
+  text-align: left;
+  color: var(--text-muted);
+  padding-bottom: 6px;
+}
+
+.metadata-table th,
+.metadata-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--card-border);
+  overflow-wrap: anywhere;
+}
+
+.metadata-table thead th {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.metadata-table tbody th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.metadata-missing {
+  color: var(--text-muted);
+}
+
+.metadata-note-row td {
+  padding-top: 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.metadata-table tr[data-file-conflict="true"] > th::after {
+  content: " *";
+  color: #fcd34d;
+}
+
+.metadata-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  white-space: nowrap;
+}
+
+.metadata-badge.is-match {
+  border-color: #10b981;
+  color: #6ee7b7;
+}
+
+.metadata-badge.is-conflict {
+  border-color: #f59e0b;
+  color: #fcd34d;
+}
+
+.metadata-badge.is-missing-file,
+.metadata-badge.is-missing-immich {
+  border-color: #818cf8;
+  color: #c7d2fe;
+}
+
+.metadata-badge.is-unknown,
+.metadata-badge.is-not-set {
+  color: var(--text-muted);
+}
+
+.metadata-warnings,
+.metadata-error {
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.metadata-warnings p,
+.metadata-warnings ul {
+  margin: 0;
+}
+
+.metadata-hash {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.metadata-raw summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.metadata-raw-scroll {
+  max-height: 320px;
+  overflow: auto;
+  margin-top: 6px;
+}
+
+.metadata-raw-scroll:focus-visible {
+  outline: 2px solid var(--primary-hover);
+  outline-offset: 2px;
+}
+
+.metadata-raw-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+}
+
+.metadata-raw-list dt {
+  color: var(--text-muted);
+}
+
+.metadata-raw-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.metadata-table th {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* In a narrow space, such as the Immich details drawer, each field becomes a
+   small block: its name, then each value with its column name. */
+.metadata-table-scroll {
+  container-type: inline-size;
+}
+
+@container (max-width: 560px) {
+  .metadata-table,
+  .metadata-table tbody,
+  .metadata-table tr,
+  .metadata-table th,
+  .metadata-table td {
+    display: block;
+  }
+
+  .metadata-table caption {
+    display: block;
+  }
+
+  .metadata-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .metadata-table tr {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--card-border);
+  }
+
+  .metadata-table tr.metadata-note-row {
+    border-bottom: none;
+    padding-top: 0;
+    margin-top: -6px;
+  }
+
+  .metadata-table th,
+  .metadata-table td {
+    border-bottom: none;
+    padding: 2px 0;
+  }
+
+  .metadata-table td[data-label]::before {
+    content: attr(data-label) ": ";
+    color: var(--text-muted);
+  }
+}

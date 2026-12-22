@@ -42,3 +42,19 @@ export function exifToolText(exiftool) {
   const text = `ExifTool ${exiftool.version}${exiftool.tested ? ' (tested)' : ''}`;
   return exiftool.outdated ? { text: exiftool.message, warn: true } : { text, warn: false };
 }
+
+// The status read at start-up, shared with modules that appear only in server
+// mode, such as the metadata panel (M02). connection-ui.js publishes it.
+let published = null;
+const listeners = new Set();
+export function publishServerInfo(info) {
+  published = info;
+  for (const fn of listeners) fn(info);
+}
+// Calls fn now if the status is known, and again whenever it is published.
+export function onServerInfo(fn) {
+  listeners.add(fn);
+  if (published) fn(published);
+  return () => listeners.delete(fn);
+}
+export const metadataAvailable = info => !!info && info.mode !== 'browser-only' && !!info.exiftool?.available;

@@ -11,6 +11,12 @@ import { handleUploadQueue } from '../upload.js';
 import { switchView } from '../views.js';
 import { state as appState } from '../state.js';
 import './measure-ui.js';
+import { metadataAvailable, onServerInfo } from './server-status.js';
+import { readEmbeddedMetadata } from '../metadata/read.js';
+import { renderMessage, renderMetadata } from '../metadata/panel.js';
+
+let serverInfo = null;
+onServerInfo(info => { serverInfo = info; });
 
 const $ = id => document.getElementById(id);
 const grid = $('gallery-grid');
@@ -617,6 +623,44 @@ function list(items, empty) {
   return ul;
 }
 
+// M02: download the original, read its metadata with ExifTool on the photo
+// server, and compare it with Immich's values. Read only.
+function metadataSection(item, asset, gen) {
+  const box = document.createElement('div');
+  box.className = 'gallery-metadata';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'immich-secondary-btn';
+  button.textContent = 'Inspect embedded metadata';
+  const result = document.createElement('div');
+  result.setAttribute('aria-live', 'polite');
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    renderMessage(result, 'Downloading and checking the original…');
+    try {
+      const signal = sessionController?.signal;
+      const r = await immich.original(item.id, { checksum: item.checksum, bytes: item.bytes, mime: item.mime }, { signal });
+      if (gen !== detailsGen) return;
+      if (!r.ok) {
+        renderMessage(result, `The original could not be downloaded: ${r.message || r.code}`, 'field-note metadata-error');
+        return;
+      }
+      renderMessage(result, 'Reading the metadata on the photo server…');
+      const read = await readEmbeddedMetadata(r.blob, { signal });
+      if (gen !== detailsGen) return;
+      renderMetadata(result, read, { asset, caption: 'The original file next to Immich\'s values' });
+      button.hidden = true;
+    } catch (err) {
+      if (gen !== detailsGen || err?.name === 'AbortError') return;
+      renderMessage(result, `The metadata could not be read: ${err.message}`, 'field-note metadata-error');
+    } finally {
+      button.disabled = false;
+    }
+  });
+  box.append(button, result);
+  return [heading('Embedded metadata'), box];
+}
+
 async function openDetails(item) {
   const gen = ++detailsGen;
   details.hidden = false;
@@ -680,6 +724,7 @@ async function openDetails(item) {
   parts.push(Array.isArray(a.tags) ? list(a.tags.map(t => t.value), 'No tags') : list([], 'Not included in the response'));
   parts.push(heading('Compression'));
   parts.push(list(item.protection.map(r => r.label), 'No known reason to keep it out of compression. Faces are not checked in this version.'));
+  if (metadataAvailable(serverInfo) && item.supported) parts.push(...metadataSection(item, a, gen));
   const readOnly = document.createElement('p');
   readOnly.className = 'field-note';
   readOnly.textContent = 'Nothing in this view changes Immich.';

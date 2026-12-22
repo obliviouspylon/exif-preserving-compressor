@@ -1,7 +1,7 @@
 // Source picker and Immich connection form (A02). Server text is only ever
 // set with textContent.
 import { immich } from './client.js';
-import { exifToolText, readServerStatus } from './server-status.js';
+import { exifToolText, publishServerInfo, readServerStatus } from './server-status.js';
 import { openGallery, closeGallery } from './gallery-ui.js';
 import { switchView } from '../views.js';
 import { state } from '../state.js';
@@ -97,6 +97,7 @@ try {
 renderMode({ mode: 'checking' });
 export const serverStatus = readServerStatus().then(info => {
   renderMode(info);
+  publishServerInfo(info);
   return info;
 });
 

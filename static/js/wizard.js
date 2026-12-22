@@ -21,6 +21,7 @@ import { analyzeCandidate, markStale, approvalState, onAnalysisChange, waitForFi
 import { ssimulacra2Display, ssimulacra2Band } from './ssimulacra2.js';
 import { render as renderDifference } from './difference-view.js';
 import { renderStatsPanel } from './stats-panel.js';
+import { renderMetadataPanel } from './metadata/wizard-panel.js';
 import { ensureDigest, decisionEvidence } from './report.js';
 import { renderOptimizer, cancelOptimizationFor } from './optimizer-ui.js';
 import { outputType, formatLabel } from './output-format.js';
@@ -148,6 +149,7 @@ export async function renderWizardItem() {
   // Update basic headers
   wizardStepIndex.textContent = `Image ${state.currentIndex + 1} of ${state.files.length}`;
   wizardFileName.textContent = fileItem.name;
+  renderMetadataPanel(fileItem);
 
   sizeOriginal.textContent = formatBytes(fileItem.size);
   sizeCompressed.innerHTML = `<span class="spinner"></span> Sizing...`;
