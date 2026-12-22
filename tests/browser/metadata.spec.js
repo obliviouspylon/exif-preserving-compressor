@@ -176,12 +176,13 @@ test('server mode: changes go into the compressed photo, are checked, and reach 
   await change(panel, 'Capture date and time', '2019-06-12T14:30:05');
   await change(panel, 'Latitude and longitude', '-33.9, 151.2');
   await change(panel, 'UTC offset', '+10:00');
+  await change(panel, 'Description', 'Harbour, café');
   await panel.getByRole('button', { name: 'Apply changes' }).click();
   const status = panel.locator('.metadata-write-status');
   await expect(status).toHaveClass(/is-ok/, { timeout: 30_000 });
-  await expect(status.locator('dd')).toHaveText(['2019-06-12 14:30:05', '+10:00', '-33.90000, 151.20000']);
+  await expect(status.locator('dd')).toHaveText(['2019-06-12 14:30:05', '+10:00', '-33.90000, 151.20000', 'Harbour, café']);
   await expect(status).toContainText('Image data unchanged');
-  await expect(page.locator('#metadata-panel-badge')).toHaveText('3 changes');
+  await expect(page.locator('#metadata-panel-badge')).toHaveText('4 changes');
 
   await scoreReady(page);
   await page.click('#accept-compressed-btn');
@@ -190,7 +191,7 @@ test('server mode: changes go into the compressed photo, are checked, and reach 
   await change(panel, 'UTC offset', '+11:00');
   await panel.getByRole('button', { name: 'Apply changes' }).click();
   await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
-  await expect(status.locator('dd')).toHaveText(['2019-06-12 14:30:05', '+11:00', '-33.90000, 151.20000'], { timeout: 30_000 });
+  await expect(status.locator('dd')).toHaveText(['2019-06-12 14:30:05', '+11:00', '-33.90000, 151.20000', 'Harbour, café'], { timeout: 30_000 });
   await scoreReady(page);
   await page.click('#accept-compressed-btn');
   await page.click('#complete-wizard-btn');
@@ -200,6 +201,7 @@ test('server mode: changes go into the compressed photo, are checked, and reach 
   expect(tags['ExifIFD:DateTimeOriginal']).toBe('2019:06:12 14:30:05');
   expect([tags['GPS:GPSLatitude'], tags['GPS:GPSLatitudeRef'], tags['GPS:GPSLongitude'], tags['GPS:GPSLongitudeRef']]).toEqual([33.9, 'S', 151.2, 'E']);
   expect(tags['ExifIFD:OffsetTimeOriginal']).toBe('+11:00');
+  expect(tags['IFD0:ImageDescription']).toBe('Harbour, café');
   expect(tags['IFD0:Make']).toBe('FixtureCam');
 });
 
@@ -250,14 +252,14 @@ test('server mode: Immich\'s values can be written into a photo opened from Immi
   const panel = page.locator('#metadata-panel');
   if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
   await expect(panel.getByLabel('UTC offset', { exact: true }).locator('option[value="immich"]')).toHaveText('Use Immich\'s value: +01:00 (Europe/Lisbon)');
-  // Only date, time and location can be changed.
-  await expect(panel.locator('.metadata-choice')).toHaveCount(3);
-  for (const field of ['Capture date and time', 'UTC offset', 'Latitude and longitude']) await change(panel, field, 'immich');
+  // Only date, time, location and description can be changed.
+  await expect(panel.locator('.metadata-choice')).toHaveCount(4);
+  for (const field of ['Capture date and time', 'UTC offset', 'Latitude and longitude', 'Description']) await change(panel, field, 'immich');
   await panel.getByRole('button', { name: 'Apply changes' }).click();
   const status = panel.locator('.metadata-write-status');
   await expect(status).toHaveClass(/is-ok/, { timeout: 30_000 });
-  await expect(status.locator('dt')).toHaveText(['Capture date and time', 'UTC offset', 'Latitude and longitude']);
-  await expect(status.locator('dd')).toHaveText(['2024-05-18 12:00:00', '+01:00', '38.70000, -9.14000']);
+  await expect(status.locator('dt')).toHaveText(['Capture date and time', 'UTC offset', 'Latitude and longitude', 'Description']);
+  await expect(status.locator('dd')).toHaveText(['2024-05-18 12:00:00', '+01:00', '38.70000, -9.14000', 'Harbour at dusk']);
   expect(await writes(request)).toEqual([]);
 });
 
@@ -273,6 +275,7 @@ test('server mode: a real phone photo keeps its camera and maker tags through co
   if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
   await change(panel, 'Capture date and time', '2026-12-21T19:00:00');
   await change(panel, 'Latitude and longitude', '43.6426, -79.3871');
+  await change(panel, 'Description', 'Écrit à la main');
   await panel.getByRole('button', { name: 'Apply changes' }).click();
   await expect(panel.locator('.metadata-write-status')).toHaveClass(/is-ok/, { timeout: 60_000 });
   await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 90_000 });
@@ -286,7 +289,7 @@ test('server mode: a real phone photo keeps its camera and maker tags through co
   // Compression drops what is stored after the main image: the Ultra HDR
   // gain map and the Samsung trailer. Everything else, apart from the date,
   // location, the pixel data and where embedded data starts, is unchanged.
-  const expected = /^(ExifIFD:(DateTimeOriginal|SubSecTimeOriginal)|GPS:|Composite:|File:(FileSize|CurrentIPTCDigest|ExifByteOrder)|XMP-x:XMPToolkit|IFD1:ThumbnailOffset|MPImage\d+:MPImageStart|Google:GainMapImage|Samsung:)/;
+  const expected = /^(ExifIFD:(DateTimeOriginal|SubSecTimeOriginal)|IFD0:ImageDescription|GPS:|Composite:|File:(FileSize|CurrentIPTCDigest|ExifByteOrder)|XMP-x:XMPToolkit|IFD1:ThumbnailOffset|MPImage\d+:MPImageStart|Google:GainMapImage|Samsung:)/;
   const differ = Object.keys({ ...before, ...after }).filter(k => !expected.test(k) && JSON.stringify(before[k]) !== JSON.stringify(after[k]));
   expect(differ).toEqual([]);
   for (const k of ['IFD0:Make', 'IFD0:Model', 'ExifIFD:ISO', 'ExifIFD:FNumber', 'ExifIFD:ExposureTime', 'ICC_Profile:ProfileDescription']) expect(after[k], k).toEqual(before[k]);

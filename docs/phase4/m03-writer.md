@@ -7,20 +7,20 @@ Date: 2026-12-22. Server mode with ExifTool only. ExifTool 13.70.
 - M03 before M02b, the gallery-wide scan.
 - Changes go into accepted compressed photos only. A photo kept as its original stays byte for byte. Writing into an uncompressed copy is metadata-only mode, ticket M04.
 - Tag policy: write the field's main tag, and update every other place the file already holds that field, so no copy disagrees. No other new copies, and never IPTC in a PNG.
-- Only capture date and time, UTC offset and location can be changed. Those are the values Immich lets the owner edit without writing them into the photo. Camera, lens, exposure and every other tag are kept exactly as they are, and the photo server refuses to write them.
+- Only capture date and time, UTC offset, location and description can be changed. Those are the values Immich lets the owner edit without writing them into the photo. Camera, lens, exposure and every other tag are kept exactly as they are, and the photo server refuses to write them.
 
 Nothing is written to Immich. That waits for the A04g gate and tickets A07 to A11.
 
 ## What the user sees
 
-Under the comparison in the compressor's "Embedded metadata" section, "Change the date or location in the compressed photo" offers one choice per field:
+Under the comparison in the compressor's "Embedded metadata" section is a form headed "Change the date, location or description in the compressed photo". It offers one choice per field:
 
 - keep the file's value (the default);
 - use Immich's value, for a photo opened from Immich while the library is connected;
 - enter a value;
 - remove it, when the file has one.
 
-The editable fields are capture date and time, UTC offset, and latitude and longitude. The comparison still shows the other fields, read only.
+The editable fields are capture date and time, UTC offset, latitude and longitude, and description. The comparison still shows the other fields, read only.
 
 "Apply changes" checks each typed value first. A bad value is marked, described and focused, and nothing is written. The section's heading shows the number of changes.
 
@@ -37,12 +37,25 @@ The Immich details drawer stays read only.
 | Capture date and time | `EXIF:DateTimeOriginal` | `XMP-exif:DateTimeOriginal`, with the offset | The other of those two, `XMP-photoshop:DateCreated`, `IPTC:DateCreated` and `TimeCreated` (JPEG only). `SubSecTimeOriginal` is removed, because it belongs to the old time |
 | UTC offset | `EXIF:OffsetTimeOriginal` | Inside `XMP-exif:DateTimeOriginal` | Every XMP or IPTC date takes the new offset and keeps its own time |
 | Latitude and longitude | EXIF GPS size and hemisphere | `XMP-exif` signed degrees | The other form. Zero is a position, written N and E |
+| Description | `EXIF:ImageDescription`, which Immich reads first | `XMP-dc:Description` | The other, and `IPTC:Caption-Abstract` (JPEG only) |
 
 Removing a field deletes every copy. Removing a position also removes its altitude. Other GPS tags, such as the GPS time stamp, stay.
 
 A PNG keeps its offset inside the XMP date, so an offset needs a capture date in a PNG. Without one, the plan fails with that reason.
 
-The engine's list (`ALLOWED_TAGS` in `server/metadata.mjs`) now holds only these 19 date, time and location tags. M03 added `IPTC:DateCreated` and `IPTC:TimeCreated` and removed the description, rating, keyword, orientation and pixel-size tags that M01b had listed. The writer no longer sets the IPTC character-set marker: the IPTC values are ASCII dates, and a new marker would change how other IPTC text in the file reads.
+The engine's list (`ALLOWED_TAGS` in `server/metadata.mjs`) now holds only these 23 tags:
+- the date, time and location tags;
+- the three description tags;
+- the IPTC character-set marker.
+
+M03 added `IPTC:DateCreated`, `IPTC:TimeCreated` and `IPTC:CodedCharacterSet`. It removed the rating, keyword, orientation and pixel-size tags that M01b had listed.
+
+IPTC text without a UTF-8 marker is read as Latin-1. An existing IPTC caption is updated in one of three ways:
+- plain ASCII is written as it is;
+- other text goes in as UTF-8 if the file is already marked UTF-8;
+- if the file is not marked, other text goes in as UTF-8 with a new marker, but only when the file's other IPTC text is plain ASCII, so that text reads the same afterwards. Otherwise the plan fails with that reason.
+
+IPTC dates never need the marker.
 
 ## The check
 
@@ -76,7 +89,7 @@ The owner gave a photo from a phone for testing. It is kept out of the repositor
 
 The photo has no GPS position.
 
-- Writing a date and location into the original changed only those tags and the two pointers above. Every other tag read back identical, the gain map and Samsung trailer included.
+- Writing a date, location and description into the original changed only those tags and the two pointers above. Every other tag read back identical, the gain map and Samsung trailer included.
 - Compressing it, before any metadata change, kept every tag in the EXIF, XMP, colour profile and MPF blocks. It lost what is stored after the main image: the 82 KB gain map (`Google:GainMapImage`) and the Samsung trailer (`Samsung:TimeStamp`, `Samsung:MCCData`). This loss predates Phase 4. The MPF index still points to the missing gain map, so ExifTool warns when it reads the compressed photo. Phase 4 section 4.1 lists that orphaned index for M06.
 
 ## Limits
@@ -87,12 +100,13 @@ The photo has no GPS position.
 ## Tests
 
 - `tests/unit/metadata-plan.test.js`:
-  - only date, time and location are editable;
+  - only date, time, location and description are editable;
   - typed values;
   - the tags for each field in JPEG and PNG;
   - copies, offsets and removals;
   - the read-back check, with its failures, moved pointers and earlier warnings;
-  - real ExifTool round trips: every field into a JPEG and two PNGs, a JPEG with copies everywhere that is updated, given a new offset, then emptied, and the phone photo with every other tag compared.
+  - the IPTC caption's character-set rule;
+  - real ExifTool round trips: every field, with an accented and Japanese description, into a JPEG and two PNGs, a JPEG with copies everywhere that is updated, given a new offset, then emptied, and the phone photo with every other tag compared.
 - `tests/browser/metadata.spec.js`, in Chromium, Firefox and WebKit:
   - changes written, checked, and found in the downloaded ZIP by ExifTool;
   - a new change after approval returns the photo to pending;
@@ -100,7 +114,7 @@ The photo has no GPS position.
   - a bad value is refused;
   - a PNG offset without a date fails with its reason, and discarding brings the candidate back;
   - Immich's date, offset and location written into a photo opened from Immich, with no write sent to Immich;
-  - the phone photo compressed and given a date and location: every tag but those, the gain map and the Samsung trailer reads back identical;
+  - the phone photo compressed and given a date, location and description: every tag but those, the gain map and the Samsung trailer reads back identical;
   - an axe scan with the form, an error and a result on screen.
 
   The JPEG tests skip in WebKit builds without a canvas in workers, like the other compress tests.

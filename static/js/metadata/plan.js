@@ -12,14 +12,16 @@
 // form from normalize.js (null to clear).
 import { GPS_TOLERANCE, normalizeEmbedded, parseDate, parseOffset, sameWall } from './normalize.js';
 
-// The fields the user may change: capture date and time, and location
-// (owner decision 2026-12-22). Immich keeps edits to these in its database,
-// not in the photo. Every other tag, camera, lens and exposure included, is
-// kept exactly as it is, and the photo server refuses to write it.
+// The fields the user may change: capture date and time, location and
+// description (owner decisions 2026-12-22). Immich keeps edits to these in
+// its database, not in the photo. Every other tag, camera, lens and
+// exposure included, is kept exactly as it is, and the photo server
+// refuses to write it.
 export const EDITABLE = [
   { id: 'date', label: 'Capture date and time' },
   { id: 'offset', label: 'UTC offset' },
   { id: 'gps', label: 'Latitude and longitude' },
+  { id: 'description', label: 'Description' },
 ];
 
 export const CHOICE_TEXT = { keep: 'Keep the file\'s value', immich: 'Use Immich\'s value', manual: 'Enter a value', clear: 'Remove it' };
@@ -42,6 +44,10 @@ const WRITE_NAME = {
   'GPS:GPSAltitudeRef': 'EXIF:GPSAltitudeRef',
   'XMP-exif:GPSLatitude': 'XMP-exif:GPSLatitude',
   'XMP-exif:GPSLongitude': 'XMP-exif:GPSLongitude',
+  'IFD0:ImageDescription': 'EXIF:ImageDescription',
+  'XMP-dc:Description': 'XMP-dc:Description',
+  'IPTC:Caption-Abstract': 'IPTC:Caption-Abstract',
+  'IPTC:CodedCharacterSet': 'IPTC:CodedCharacterSet',
 };
 const READ_NAME = Object.fromEntries(Object.entries(WRITE_NAME).map(([r, w]) => [w, r]));
 
@@ -90,6 +96,12 @@ export function parseManual(id, text) {
       const [lat, lon] = parts.map(n => (Object.is(n, -0) ? 0 : n));
       if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return { error: 'Latitude runs from -90 to 90 and longitude from -180 to 180.' };
       return { value: [lat, lon] };
+    }
+    case 'description': {
+      if (!t) return { error: 'Enter a description, or choose to remove it.' };
+      if (t.length > 2000) return { error: 'A description can be at most 2,000 characters.' };
+      if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(t)) return { error: 'The description holds a control character.' };
+      return { value: t.normalize('NFC') };
     }
     default:
       return { error: 'This field cannot be changed.' };
@@ -188,6 +200,32 @@ export function buildTags(plan, before, type) {
       } else {
         exif();
         if (has(tags, 'XMP-exif:GPSLatitude') || has(tags, 'XMP-exif:GPSLongitude')) xmp();
+      }
+    }
+  }
+
+  if (plan.description) {
+    const v = plan.description.value;
+    if (v === null) {
+      deleteIfPresent('IFD0:ImageDescription', 'XMP-dc:Description', 'IPTC:Caption-Abstract');
+    } else {
+      // Immich reads the EXIF description first, then XMP.
+      const main = png ? 'XMP-dc:Description' : 'IFD0:ImageDescription';
+      set(main, v);
+      for (const n of ['IFD0:ImageDescription', 'XMP-dc:Description']) if (n !== main) setIfPresent(n, v);
+      if (!png && has(tags, 'IPTC:Caption-Abstract')) {
+        // IPTC text without a UTF-8 marker is read as Latin-1. Plain ASCII
+        // is the same either way. Other text needs the marker, which may be
+        // added only when the file's other IPTC text is ASCII, so it reads
+        // the same afterwards.
+        const utf8 = /%G/.test(String(tags['IPTC:CodedCharacterSet'] ?? ''));
+        if (!utf8 && /[^\x00-\x7f]/.test(v)) {
+          const otherText = Object.entries(tags).filter(([k, x]) => k.startsWith('IPTC:') && k !== 'IPTC:Caption-Abstract' && /[^\x00-\x7f]/.test(Array.isArray(x) ? x.join('') : String(x)));
+          if (otherText.length) throw new PlanError('The file keeps other IPTC text in an older character set, so its IPTC caption cannot take these characters. Use plain ASCII, or remove the description and enter it again.');
+          set('IPTC:CodedCharacterSet', 'UTF8');
+        }
+        if (new TextEncoder().encode(v).length > 2000) throw new PlanError('The file also keeps an IPTC caption, which can be at most 2,000 bytes.');
+        set('IPTC:Caption-Abstract', v);
       }
     }
   }

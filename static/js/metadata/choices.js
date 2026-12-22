@@ -1,5 +1,5 @@
 // The per-field choices under the metadata comparison (M03), for capture
-// date and time and location only: keep the file's value, use Immich's,
+// date and time, location and description only: keep the file's value, use Immich's,
 // enter one, or remove it. Applying them sets the
 // photo's metadata plan; the compressor then writes it into the compressed
 // photo and checks the result.
@@ -21,12 +21,19 @@ function inputText(id, value) {
 }
 
 function manualInput(id, inputId) {
-  const input = el('input');
-  input.type = id === 'date' ? 'datetime-local' : 'text';
-  if (id === 'date') input.step = '1';
-  input.placeholder = { offset: '+01:00', gps: '43.6426, -79.3871' }[id] || '';
-  input.autocomplete = 'off';
-  input.spellcheck = false;
+  let input;
+  if (id === 'description') {
+    input = el('textarea');
+    input.rows = 2;
+    input.maxLength = 2000;
+  } else {
+    input = el('input');
+    input.type = id === 'date' ? 'datetime-local' : 'text';
+    if (id === 'date') input.step = '1';
+    input.placeholder = { offset: '+01:00', gps: '43.6426, -79.3871' }[id] || '';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+  }
   input.id = inputId;
   input.className = 'metadata-manual';
   return input;
@@ -39,7 +46,7 @@ export function renderChoices(rows, plan, { hasImmich, onApply }) {
   const form = el('form', 'metadata-choices');
   form.noValidate = true;
   const fieldset = el('fieldset');
-  fieldset.append(el('legend', null, 'Change the date or location in the compressed photo'));
+  fieldset.append(el('legend', null, 'Change the date, location or description in the compressed photo'));
   fieldset.append(el('p', 'field-note', 'Changes are written into the compressed photo with ExifTool, then read back and checked. Camera, lens, exposure and every other tag stay exactly as they are. If you keep the original instead, it stays as it is.'));
 
   const controls = [];

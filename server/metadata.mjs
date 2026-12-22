@@ -46,14 +46,17 @@ const OFFSET = /^[+-]\d{2}:\d{2}$/;
 const XMP_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?([+-]\d{2}:\d{2}|Z)?$/;
 
 const isNumber = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+// Text: no control characters other than tab and newline.
+const text = (v, limit) => typeof v === 'string' && v.length > 0 && v.length <= limit && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(v);
 const oneOf = (...values) => v => values.includes(v);
 
 // Tag name, as ExifTool writes it, and the check for its value. `numeric`
 // writes the number itself (ExifTool's `#=`), not its printed form.
 //
-// Only capture date and time and location (owner decision 2026-12-22): the
-// fields Immich lets the user edit without writing them into the photo.
-// Camera, lens, exposure and every other tag cannot be written.
+// Only capture date and time, location and description (owner decisions
+// 2026-12-22): the fields Immich lets the user edit without writing them
+// into the photo. Camera, lens, exposure and every other tag cannot be
+// written.
 export const ALLOWED_TAGS = {
   'EXIF:DateTimeOriginal': { check: v => EXIF_DATE.test(v) },
   'EXIF:CreateDate': { check: v => EXIF_DATE.test(v) },
@@ -77,6 +80,12 @@ export const ALLOWED_TAGS = {
   // XMP GPS takes signed decimal degrees.
   'XMP-exif:GPSLatitude': { check: v => isNumber(v, -90, 90), numeric: true },
   'XMP-exif:GPSLongitude': { check: v => isNumber(v, -180, 180), numeric: true },
+  'EXIF:ImageDescription': { check: v => text(v, 4000) },
+  'XMP-dc:Description': { check: v => text(v, 4000) },
+  // IPTC text is read as Latin-1 unless the file marks it UTF-8. The page
+  // adds the marker only when the file's other IPTC text is plain ASCII.
+  'IPTC:Caption-Abstract': { check: v => text(v, 2000) && Buffer.byteLength(v) <= 2000, iptc: true },
+  'IPTC:CodedCharacterSet': { check: v => v === 'UTF8', iptc: true },
 };
 
 // Values go to ExifTool as ASCII with HTML character references, decoded by
@@ -102,10 +111,12 @@ export function writeArgs(tags) {
   const names = Object.keys(tags);
   if (!names.length) throw new MetadataError(400, 'bad-tags', 'No tags to write.');
   const args = [];
+  let iptc = false;
   for (const name of names) {
     const rule = Object.hasOwn(ALLOWED_TAGS, name) ? ALLOWED_TAGS[name] : null;
     if (!rule) throw new MetadataError(400, 'tag-not-allowed', `${name} is not a tag this app writes.`);
     const value = tags[name];
+    iptc ||= !!rule.iptc;
     if (value === null) {
       args.push(`-${name}=`);
       continue;
@@ -113,8 +124,9 @@ export function writeArgs(tags) {
     if (!rule.check(value)) throw new MetadataError(400, 'bad-value', `The value for ${name} is not valid.`);
     args.push(`-${name}${rule.numeric ? '#=' : '='}${escapeValue(value)}`);
   }
-  // No IPTC character-set marker: the only IPTC values are ASCII dates, and
-  // a new marker would change how the file's other IPTC text is read.
+  // IPTC text goes in as UTF-8. A file without the UTF-8 marker gets only
+  // ASCII, which is the same in Latin-1, or the marker itself.
+  if (iptc) args.push('-charset', 'iptc=UTF8');
   return args;
 }
 

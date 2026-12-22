@@ -1,6 +1,6 @@
 // M03: the metadata plan (static/js/metadata/plan.js): typed values, the
 // tags each choice writes, and the read-back check. Only capture date and
-// time and location can change. The round trips at the end use the ExifTool
+// time, location and description can change. The round trips at the end use the ExifTool
 // in .cache/tools and skip without it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,14 +15,18 @@ const JPEG = 'image/jpeg';
 const PNG = 'image/png';
 const read = (tags, hash = 'h') => ({ tags, imageDataSha256: hash, warnings: [] });
 
-test('only capture date and time and location can change', () => {
-  assert.deepEqual(EDITABLE.map(f => f.id), ['date', 'offset', 'gps']);
-  for (const id of ['camera', 'lens', 'exposure', 'description', 'rating', 'keywords', 'orientation']) {
+test('only capture date and time, location and description can change', () => {
+  assert.deepEqual(EDITABLE.map(f => f.id), ['date', 'offset', 'gps', 'description']);
+  for (const id of ['camera', 'lens', 'exposure', 'rating', 'keywords', 'orientation']) {
     assert.ok(parseManual(id, 'x').error, id);
   }
 });
 
-test('typed values: dates, offsets and positions', () => {
+test('typed values: dates, offsets, positions and descriptions', () => {
+  assert.deepEqual(parseManual('description', '  Cafe\u0301 at dusk\nline two '), { value: 'Café at dusk\nline two' });
+  assert.ok(parseManual('description', ' ').error);
+  assert.ok(parseManual('description', 'a\u0007b').error);
+  assert.ok(parseManual('description', 'x'.repeat(2001)).error);
   assert.deepEqual(parseManual('date', '2019-06-12T14:30'), { value: '2019-06-12T14:30:00' });
   assert.deepEqual(parseManual('date', '2019-06-12 14:30:05'), { value: '2019-06-12T14:30:05' });
   assert.ok(parseManual('date', '2019-06-12T14:30:00-04:00').error, 'the offset has its own field');
@@ -37,19 +41,21 @@ test('typed values: dates, offsets and positions', () => {
 });
 
 test('JPEG: the main EXIF tags for a file without them', () => {
-  const plan = { date: { value: '2019-06-12T14:30:00' }, offset: { value: '-04:00' }, gps: { value: [0, -79.3871] } };
+  const plan = { date: { value: '2019-06-12T14:30:00' }, offset: { value: '-04:00' }, gps: { value: [0, -79.3871] }, description: { value: 'Harbour' } };
   assert.deepEqual(buildTags(plan, read({}), JPEG), {
     'EXIF:DateTimeOriginal': '2019:06:12 14:30:00',
     'EXIF:OffsetTimeOriginal': '-04:00',
     'EXIF:GPSLatitude': 0, 'EXIF:GPSLatitudeRef': 'N', 'EXIF:GPSLongitude': 79.3871, 'EXIF:GPSLongitudeRef': 'W',
+    'EXIF:ImageDescription': 'Harbour',
   });
 });
 
 test('PNG: XMP is the main place, with the offset in the date, and never IPTC', () => {
-  const plan = { date: { value: '2019-06-12T14:30:00' }, offset: { value: '+05:30' }, gps: { value: [-33.9, 151.2] } };
-  assert.deepEqual(buildTags(plan, read({ 'IPTC:DateCreated': '2018:01:01' }), PNG), {
+  const plan = { date: { value: '2019-06-12T14:30:00' }, offset: { value: '+05:30' }, gps: { value: [-33.9, 151.2] }, description: { value: 'Harbour' } };
+  assert.deepEqual(buildTags(plan, read({ 'IPTC:DateCreated': '2018:01:01', 'IPTC:Caption-Abstract': 'old' }), PNG), {
     'XMP-exif:DateTimeOriginal': '2019-06-12T14:30:00+05:30',
     'XMP-exif:GPSLatitude': -33.9, 'XMP-exif:GPSLongitude': 151.2,
+    'XMP-dc:Description': 'Harbour',
   });
   assert.throws(() => buildTags({ offset: { value: '+01:00' } }, read({}), PNG), PlanError);
   // An EXIF date in the PNG gives the XMP date its wall time.
@@ -89,14 +95,28 @@ test('JPEG: an offset alone moves every copy that carries one, each keeping its 
   });
 });
 
+test('description: every copy updated, and an IPTC caption gets the UTF-8 marker only when that is safe', () => {
+  const copies = { 'IFD0:ImageDescription': 'old', 'XMP-dc:Description': 'old', 'IPTC:Caption-Abstract': 'old', 'IPTC:Keywords': 'harbour' };
+  assert.deepEqual(buildTags({ description: { value: 'Plain text' } }, read(copies), JPEG),
+    { 'EXIF:ImageDescription': 'Plain text', 'XMP-dc:Description': 'Plain text', 'IPTC:Caption-Abstract': 'Plain text' });
+  // Other IPTC text is ASCII, so the marker reads it the same.
+  assert.deepEqual(buildTags({ description: { value: 'Café' } }, read(copies), JPEG),
+    { 'EXIF:ImageDescription': 'Café', 'XMP-dc:Description': 'Café', 'IPTC:CodedCharacterSet': 'UTF8', 'IPTC:Caption-Abstract': 'Café' });
+  // Already marked UTF-8: nothing to add.
+  assert.equal(buildTags({ description: { value: 'Café' } }, read({ ...copies, 'IPTC:CodedCharacterSet': '\u001b%G' }), JPEG)['IPTC:CodedCharacterSet'], undefined);
+  // Other IPTC text in Latin-1 would read differently under the marker.
+  assert.throws(() => buildTags({ description: { value: 'Café' } }, read({ ...copies, 'IPTC:Keywords': 'Zürich' }), JPEG), /older character set/);
+  assert.throws(() => buildTags({ description: { value: 'é'.repeat(1001) } }, read({ ...copies, 'IPTC:CodedCharacterSet': '\u001b%G' }), JPEG), /2,000 bytes/);
+});
+
 test('removing deletes every copy, a position with its altitude, and nothing the file lacks', () => {
-  const plan = { date: { value: null }, gps: { value: null } };
-  const tags = buildTags(plan, read(FULL), JPEG);
+  const plan = { date: { value: null }, gps: { value: null }, description: { value: null } };
+  const tags = buildTags(plan, read({ ...FULL, 'IFD0:ImageDescription': 'old', 'XMP-dc:Description': 'old', 'IPTC:Caption-Abstract': 'old' }), JPEG);
   assert.ok(Object.values(tags).every(v => v === null));
   assert.deepEqual(Object.keys(tags).sort(), [
     'EXIF:DateTimeOriginal', 'EXIF:GPSAltitude', 'EXIF:GPSAltitudeRef', 'EXIF:GPSLatitude', 'EXIF:GPSLatitudeRef', 'EXIF:GPSLongitude', 'EXIF:GPSLongitudeRef',
-    'EXIF:SubSecTimeOriginal', 'IPTC:DateCreated', 'IPTC:TimeCreated',
-    'XMP-exif:DateTimeOriginal', 'XMP-exif:GPSLatitude', 'XMP-exif:GPSLongitude', 'XMP-photoshop:DateCreated',
+    'EXIF:ImageDescription', 'EXIF:SubSecTimeOriginal', 'IPTC:Caption-Abstract', 'IPTC:DateCreated', 'IPTC:TimeCreated',
+    'XMP-dc:Description', 'XMP-exif:DateTimeOriginal', 'XMP-exif:GPSLatitude', 'XMP-exif:GPSLongitude', 'XMP-photoshop:DateCreated',
   ]);
   assert.deepEqual(buildTags(plan, read({}), JPEG), {});
 });
@@ -149,13 +169,13 @@ async function roundTrip(bytes, type, plan) {
   return { ...checkWrite(plan, tags, before, after), before, after };
 }
 
-const EVERYTHING = { date: { value: '2019-06-12T14:30:00' }, offset: { value: '-04:00' }, gps: { value: [0, -79.3871] } };
+const EVERYTHING = { date: { value: '2019-06-12T14:30:00' }, offset: { value: '-04:00' }, gps: { value: [0, -79.3871] }, description: { value: 'Café, 東京\nline two' } };
 
 test('round trip: date, offset and position into a JPEG and two PNGs, checked by ExifTool', needsReal, async () => {
   for (const [bytes, type] of [[fixture('phase0', 'jpeg_srgb_icc.jpg'), JPEG], [fixture('phase0', 'png_icc.png'), PNG], [fixture('phase0', 'png_rgba_gama.png'), PNG]]) {
     const r = await roundTrip(bytes, type, EVERYTHING);
     assert.equal(r.ok, true, r.problems.join('\n'));
-    assert.equal(r.fields.length, 3);
+    assert.equal(r.fields.length, 4);
   }
 });
 
@@ -164,13 +184,18 @@ test('round trip: a JPEG with copies everywhere is updated, given a new offset, 
     'EXIF:DateTimeOriginal': '2018:01:01 10:01:00', 'EXIF:SubSecTimeOriginal': '25', 'XMP-exif:DateTimeOriginal': '2018-01-01T10:00:00+02:00',
     'IPTC:DateCreated': '2018:01:01', 'IPTC:TimeCreated': '10:00:00+02:00', 'EXIF:GPSLatitude': 1, 'EXIF:GPSLatitudeRef': 'N',
     'EXIF:GPSLongitude': 2, 'EXIF:GPSLongitudeRef': 'E', 'EXIF:GPSAltitude': 5, 'EXIF:GPSAltitudeRef': 0, 'XMP-exif:GPSLatitude': 1, 'XMP-exif:GPSLongitude': 2,
+    'XMP-dc:Description': 'old', 'IPTC:Caption-Abstract': 'old',
   })).bytes;
+  assert.equal((await engine.read(seeded)).tags['IPTC:CodedCharacterSet'], undefined, 'an ASCII caption needs no marker');
   const updated = await roundTrip(seeded, JPEG, EVERYTHING);
   assert.equal(updated.ok, true, updated.problems.join('\n'));
   assert.ok(updated.changed.includes('IPTC:TimeCreated'));
+  // The accented caption needed the UTF-8 marker, and reads back as written.
+  assert.ok(updated.changed.includes('IPTC:CodedCharacterSet'));
+  assert.equal(updated.after.tags['IPTC:Caption-Abstract'], 'Café, 東京\nline two');
   const offsetOnly = await roundTrip(seeded, JPEG, { offset: { value: '+05:30' } });
   assert.equal(offsetOnly.ok, true, offsetOnly.problems.join('\n'));
-  const removed = await roundTrip(seeded, JPEG, { date: { value: null }, gps: { value: null } });
+  const removed = await roundTrip(seeded, JPEG, { date: { value: null }, gps: { value: null }, description: { value: null } });
   assert.equal(removed.ok, true, removed.problems.join('\n'));
   assert.ok(removed.changed.includes('GPS:GPSAltitude'));
 });
@@ -183,11 +208,11 @@ const needsPhone = { skip: !hasReal ? 'ExifTool is not in .cache/tools' : !exist
 
 test('round trip: a real phone photo keeps every camera, maker, colour and HDR tag', needsPhone, async () => {
   const bytes = readFileSync(phonePhoto);
-  const r = await roundTrip(bytes, JPEG, { date: { value: '2026-12-21T19:00:00' }, offset: { value: '-05:00' }, gps: { value: [43.6426, -79.3871] } });
+  const r = await roundTrip(bytes, JPEG, { date: { value: '2026-12-21T19:00:00' }, offset: { value: '-05:00' }, gps: { value: [43.6426, -79.3871] }, description: { value: 'Écrit à la main' } });
   assert.equal(r.ok, true, r.problems.join('\n'));
   // Every tag outside date, time and location reads back identical,
   // including the gain map, the MPF index and the Samsung trailer.
-  const dateOrPlace = /^(ExifIFD:(DateTimeOriginal|OffsetTimeOriginal|SubSecTimeOriginal)|GPS:|Composite:|XMP-x:XMPToolkit|File:ExifByteOrder|IFD1:ThumbnailOffset|MPImage\d+:MPImageStart)/;
+  const dateOrPlace = /^(ExifIFD:(DateTimeOriginal|OffsetTimeOriginal|SubSecTimeOriginal)|IFD0:ImageDescription|GPS:|Composite:|XMP-x:XMPToolkit|File:ExifByteOrder|IFD1:ThumbnailOffset|MPImage\d+:MPImageStart)/;
   const kept = Object.keys(r.before.tags).filter(k => !dateOrPlace.test(k));
   assert.ok(kept.length > 90, `${kept.length} tags compared`);
   for (const k of kept) assert.deepEqual(r.after.tags[k], r.before.tags[k], k);

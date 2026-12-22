@@ -36,16 +36,17 @@ test('values reach ExifTool as printable ASCII, decoded by -E', () => {
   assert.equal(escapeValue(43.6426), '43.6426');
 });
 
-test('write arguments: only date, time and location tags, checked values, null deletes', () => {
+test('write arguments: only date, time, location and description tags, checked values, null deletes', () => {
   assert.deepEqual(writeArgs({ 'EXIF:DateTimeOriginal': '2019:06:12 14:30:00', 'EXIF:GPSLatitude': 0, 'EXIF:GPSLatitudeRef': 'S', 'XMP-exif:GPSLongitude': null }), [
     '-EXIF:DateTimeOriginal=2019:06:12 14:30:00', '-EXIF:GPSLatitude#=0', '-EXIF:GPSLatitudeRef=S', '-XMP-exif:GPSLongitude=',
   ]);
-  // IPTC dates are ASCII, so no character-set marker is added.
+  // IPTC dates are ASCII and need no character set; IPTC text goes in as UTF-8.
   assert.deepEqual(writeArgs({ 'IPTC:DateCreated': '2019:06:12', 'IPTC:TimeCreated': '14:30:00-04:00' }), ['-IPTC:DateCreated=2019:06:12', '-IPTC:TimeCreated=14:30:00-04:00']);
+  assert.deepEqual(writeArgs({ 'IPTC:Caption-Abstract': 'é', 'IPTC:CodedCharacterSet': 'UTF8' }), ['-IPTC:Caption-Abstract=&#xe9;', '-IPTC:CodedCharacterSet=UTF8', '-charset', 'iptc=UTF8']);
 
   const refused = (tags, kind) => assert.throws(() => writeArgs(tags), e => e instanceof MetadataError && e.kind === kind && e.status === 400);
   // Camera, lens, exposure and descriptive tags are not writable at all.
-  for (const tag of ['EXIF:Make', 'EXIF:Model', 'EXIF:LensModel', 'EXIF:ISO', 'EXIF:Orientation', 'XMP-dc:Description', 'XMP-xmp:Rating', 'XMP-dc:Subject', 'IPTC:Keywords']) {
+  for (const tag of ['EXIF:Make', 'EXIF:Model', 'EXIF:LensModel', 'EXIF:ISO', 'EXIF:Orientation', 'XMP-xmp:Rating', 'XMP-dc:Subject', 'IPTC:Keywords']) {
     refused({ [tag]: 'x' }, 'tag-not-allowed');
   }
   refused({ 'all': null }, 'tag-not-allowed');
@@ -62,6 +63,12 @@ test('write arguments: only date, time and location tags, checked values, null d
   refused({ 'IPTC:TimeCreated': '14:30' }, 'bad-value');
   refused({ 'XMP-exif:DateTimeOriginal': '2019-06-12T14:30:00\n-o' }, 'bad-value');
   refused({ 'EXIF:GPSAltitudeRef': 2 }, 'bad-value');
+  refused({ 'XMP-dc:Description': 'a\u0000b' }, 'bad-value');
+  refused({ 'XMP-dc:Description': 'x'.repeat(4001) }, 'bad-value');
+  refused({ 'IPTC:Caption-Abstract': 'é'.repeat(1001) }, 'bad-value');
+  refused({ 'IPTC:CodedCharacterSet': 'Latin' }, 'bad-value');
+  // Every argument is printable ASCII, whatever the values hold.
+  for (const a of writeArgs({ 'XMP-dc:Description': 'Zürich\n東京' })) assert.match(a, /^[\x20-\x7e]+$/);
   assert.ok(Object.keys(ALLOWED_TAGS).every(n => /^[A-Za-z0-9-]+:[A-Za-z0-9-]+$/.test(n)));
 });
 
@@ -147,6 +154,7 @@ for (const [name, bytes] of [['JPEG', JPEG], ['PNG with an ICC profile', PNG]]) 
       'XMP-exif:DateTimeOriginal': '2019-06-12T14:30:00-04:00',
       'XMP-exif:GPSLatitude': 0,
       'XMP-exif:GPSLongitude': -79.3871,
+      'XMP-dc:Description': 'Zürich, line one\nline two & <more>',
     });
     assert.equal(written.type, before.type);
     const after = await real.read(written.bytes);
@@ -161,10 +169,11 @@ for (const [name, bytes] of [['JPEG', JPEG], ['PNG with an ICC profile', PNG]]) 
     assert.equal(t['GPS:GPSLongitudeRef'], 'W');
     assert.equal(t['XMP-exif:DateTimeOriginal'], '2019:06:12 14:30:00-04:00');
     assert.equal(t['XMP-exif:GPSLongitude'], -79.3871);
+    assert.equal(t['XMP-dc:Description'], 'Zürich, line one\nline two & <more>');
     // NoMandatory: no ColorSpace, ComponentsConfiguration or other added tag.
     assert.deepEqual(changedTags(before, after).sort(), [
       'ExifIFD:DateTimeOriginal', 'ExifIFD:OffsetTimeOriginal', 'GPS:GPSLatitude', 'GPS:GPSLatitudeRef',
-      'GPS:GPSLongitude', 'GPS:GPSLongitudeRef', 'XMP-exif:DateTimeOriginal', 'XMP-exif:GPSLatitude', 'XMP-exif:GPSLongitude',
+      'GPS:GPSLongitude', 'GPS:GPSLongitudeRef', 'XMP-dc:Description', 'XMP-exif:DateTimeOriginal', 'XMP-exif:GPSLatitude', 'XMP-exif:GPSLongitude',
     ].sort());
     for (const k of Object.keys(before.tags).filter(k => k.startsWith('ICC'))) assert.deepEqual(t[k], before.tags[k], k);
   });
