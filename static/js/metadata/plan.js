@@ -12,15 +12,14 @@
 // form from normalize.js (null to clear).
 import { GPS_TOLERANCE, normalizeEmbedded, parseDate, parseOffset, sameWall } from './normalize.js';
 
-// The fields the user may change. The others (camera, exposure, colour,
-// orientation, size) are kept as they are; M06 fixes stale size tags.
+// The fields the user may change: capture date and time, and location
+// (owner decision 2026-12-22). Immich keeps edits to these in its database,
+// not in the photo. Every other tag, camera, lens and exposure included, is
+// kept exactly as it is, and the photo server refuses to write it.
 export const EDITABLE = [
   { id: 'date', label: 'Capture date and time' },
   { id: 'offset', label: 'UTC offset' },
   { id: 'gps', label: 'Latitude and longitude' },
-  { id: 'description', label: 'Description' },
-  { id: 'rating', label: 'Rating' },
-  { id: 'keywords', label: 'Keywords' },
 ];
 
 export const CHOICE_TEXT = { keep: 'Keep the file\'s value', immich: 'Use Immich\'s value', manual: 'Enter a value', clear: 'Remove it' };
@@ -43,14 +42,6 @@ const WRITE_NAME = {
   'GPS:GPSAltitudeRef': 'EXIF:GPSAltitudeRef',
   'XMP-exif:GPSLatitude': 'XMP-exif:GPSLatitude',
   'XMP-exif:GPSLongitude': 'XMP-exif:GPSLongitude',
-  'IFD0:ImageDescription': 'EXIF:ImageDescription',
-  'XMP-dc:Description': 'XMP-dc:Description',
-  'IPTC:Caption-Abstract': 'IPTC:Caption-Abstract',
-  'XMP-xmp:Rating': 'XMP-xmp:Rating',
-  'IFD0:Rating': 'EXIF:Rating',
-  'IFD0:RatingPercent': 'EXIF:RatingPercent',
-  'XMP-dc:Subject': 'XMP-dc:Subject',
-  'IPTC:Keywords': 'IPTC:Keywords',
 };
 const READ_NAME = Object.fromEntries(Object.entries(WRITE_NAME).map(([r, w]) => [w, r]));
 
@@ -59,12 +50,13 @@ const READ_NAME = Object.fromEntries(Object.entries(WRITE_NAME).map(([r, w]) => 
 // ExifTool works out from others and which are not in the file.
 const STRUCTURAL = new Set([
   'XMP-x:XMPToolkit', 'File:ExifByteOrder', 'File:CurrentIPTCDigest', 'Photoshop:IPTCDigest',
-  'IPTC:CodedCharacterSet', 'IPTC:EnvelopeRecordVersion', 'IPTC:ApplicationRecordVersion',
+  'IPTC:EnvelopeRecordVersion', 'IPTC:ApplicationRecordVersion',
 ]);
-const isDerived = key => key.startsWith('Composite:') || STRUCTURAL.has(key);
-
-// Windows shows a percentage next to the stars.
-const RATING_PERCENT = { 0: 0, 1: 1, 2: 25, 3: 50, 4: 75, 5: 99 };
+// Where embedded data starts in the file. Adding a GPS block moves the
+// thumbnail and an HDR gain map along, so ExifTool updates these pointers.
+// The data itself is compared through its length tags, which must not change.
+const POSITION = /^(IFD1:ThumbnailOffset|MPImage\d+:MPImageStart)$/;
+const isDerived = key => key.startsWith('Composite:') || STRUCTURAL.has(key) || POSITION.test(key);
 
 const has = (tags, readName) => tags[readName] !== undefined && tags[readName] !== null && tags[readName] !== '';
 const exifDate = wall => `${wall.slice(0, 10).replace(/-/g, ':')} ${wall.slice(11, 19)}`;
@@ -75,8 +67,7 @@ export class PlanError extends Error {}
 // --- Manual values -------------------------------------------------------------
 
 // Turns what the user typed into the field's value. Returns { value } or
-// { error }. An empty description or keyword list is "remove it", which has
-// its own choice, so it is refused here.
+// { error }.
 export function parseManual(id, text) {
   const t = String(text ?? '').trim();
   switch (id) {
@@ -99,21 +90,6 @@ export function parseManual(id, text) {
       const [lat, lon] = parts.map(n => (Object.is(n, -0) ? 0 : n));
       if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return { error: 'Latitude runs from -90 to 90 and longitude from -180 to 180.' };
       return { value: [lat, lon] };
-    }
-    case 'description':
-      if (!t) return { error: 'Enter a description, or choose to remove it.' };
-      if (t.length > 2000) return { error: 'A description can be at most 2,000 characters.' };
-      return { value: t.normalize('NFC') };
-    case 'rating': {
-      const n = Number(t);
-      if (!Number.isInteger(n) || n < -1 || n > 5) return { error: 'Choose a rating.' };
-      return { value: n };
-    }
-    case 'keywords': {
-      const list = [...new Set(t.split(',').map(k => k.normalize('NFC').trim()).filter(Boolean))].sort();
-      if (!list.length) return { error: 'Enter keywords separated by commas, or choose to remove them.' };
-      if (list.length > 200) return { error: 'At most 200 keywords.' };
-      return { value: list };
     }
     default:
       return { error: 'This field cannot be changed.' };
@@ -216,40 +192,6 @@ export function buildTags(plan, before, type) {
     }
   }
 
-  if (plan.description) {
-    const v = plan.description.value;
-    const main = png ? 'XMP-dc:Description' : 'IFD0:ImageDescription';
-    if (v === null) deleteIfPresent('IFD0:ImageDescription', 'XMP-dc:Description', 'IPTC:Caption-Abstract');
-    else {
-      set(main, v);
-      for (const n of ['IFD0:ImageDescription', 'XMP-dc:Description']) if (n !== main) setIfPresent(n, v);
-      if (!png && has(tags, 'IPTC:Caption-Abstract')) set('IPTC:Caption-Abstract', v);
-    }
-  }
-
-  if (plan.rating) {
-    const r = plan.rating.value;
-    if (r === null) deleteIfPresent('XMP-xmp:Rating', 'IFD0:Rating', 'IFD0:RatingPercent');
-    else {
-      set('XMP-xmp:Rating', r);
-      // The Windows tags have no "rejected"; it removes them.
-      setIfPresent('IFD0:Rating', r < 0 ? null : r);
-      setIfPresent('IFD0:RatingPercent', r < 0 ? null : RATING_PERCENT[r]);
-    }
-  }
-
-  if (plan.keywords) {
-    const k = plan.keywords.value;
-    if (k === null) deleteIfPresent('XMP-dc:Subject', 'IPTC:Keywords');
-    else {
-      set('XMP-dc:Subject', k);
-      if (!png && has(tags, 'IPTC:Keywords')) {
-        if (k.some(x => new TextEncoder().encode(x).length > 64)) throw new PlanError('The file also keeps IPTC keywords, which can be at most 64 bytes each.');
-        set('IPTC:Keywords', k);
-      }
-    }
-  }
-
   // Removing a value the file does not hold leaves this empty: nothing to write.
   return out;
 }
@@ -260,7 +202,6 @@ const sameValue = (id, a, b) => {
   if (a === null || b === null) return a === b;
   if (id === 'date') return sameWall(a, b) && a.length === b.length;
   if (id === 'gps') return Math.abs(a[0] - b[0]) <= GPS_TOLERANCE && Math.abs(a[1] - b[1]) <= GPS_TOLERANCE;
-  if (id === 'keywords') return a.length === b.length && a.every((x, i) => x === b[i]);
   return a === b;
 };
 
@@ -294,7 +235,10 @@ export function checkWrite(plan, tags, before, after) {
     changed.push(key);
     if (!written.has(key) && !isDerived(key)) problems.push(`${key} changed, but it was not meant to.`);
   }
-  if (after.warnings?.length) problems.push(...after.warnings.map(w => `ExifTool: ${w}`));
+  // Only new warnings count: a compressed photo may already carry one, such
+  // as an index pointing to an HDR gain map that compression dropped.
+  const known = new Set(before.warnings || []);
+  problems.push(...(after.warnings || []).filter(w => !known.has(w)).map(w => `ExifTool: ${w}`));
   return { ok: problems.length === 0, problems, fields, changed: changed.sort() };
 }
 

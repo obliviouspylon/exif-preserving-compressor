@@ -88,18 +88,18 @@ test('server mode: the page can read and write metadata through the photo server
     const original = await (await fetch('samples/mesh-gradient-2000x1225.jpg')).blob();
     const form = new FormData();
     form.append('file', original, 'photo.jpg');
-    form.append('tags', JSON.stringify({ 'XMP-dc:Description': 'Écrit dans le navigateur', 'XMP-xmp:Rating': 5 }));
+    form.append('tags', JSON.stringify({ 'EXIF:DateTimeOriginal': '2019:06:12 14:30:00', 'EXIF:OffsetTimeOriginal': '+02:00' }));
     const written = await fetch('api/metadata/write', { method: 'POST', body: form });
     const read = async blob => (await fetch('api/metadata/read', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: blob })).json();
     const before = await read(original);
     const after = await read(await written.blob());
-    return { status: written.status, type: written.headers.get('content-type'), before: before.imageDataSha256, after: after.imageDataSha256, description: after.tags['XMP-dc:Description'], rating: after.tags['XMP-xmp:Rating'] };
+    return { status: written.status, type: written.headers.get('content-type'), before: before.imageDataSha256, after: after.imageDataSha256, date: after.tags['ExifIFD:DateTimeOriginal'], offset: after.tags['ExifIFD:OffsetTimeOriginal'] };
   });
   expect(r.status).toBe(200);
   expect(r.type).toBe('image/jpeg');
   expect(r.after).toBe(r.before);
-  expect(r.description).toBe('Écrit dans le navigateur');
-  expect(r.rating).toBe(5);
+  expect(r.date).toBe('2019:06:12 14:30:00');
+  expect(r.offset).toBe('+02:00');
 });
 
 // A page on another origin cannot even send this from the app's own pages

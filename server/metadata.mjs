@@ -44,16 +44,16 @@ const EXIF_DATE = /^\d{4}:\d{2}:\d{2} \d{2}:\d{2}:\d{2}$/;
 const OFFSET = /^[+-]\d{2}:\d{2}$/;
 // XMP dates: 2019-06-12T14:30:00, with optional fractions and offset.
 const XMP_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?([+-]\d{2}:\d{2}|Z)?$/;
-const TEXT_LIMIT = 4000;
-const LIST_LIMIT = 200;
 
 const isNumber = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
-const text = v => typeof v === 'string' && v.length <= TEXT_LIMIT && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(v);
 const oneOf = (...values) => v => values.includes(v);
-const list = v => Array.isArray(v) && v.length <= LIST_LIMIT && v.every(x => text(x) && x.length > 0);
 
 // Tag name, as ExifTool writes it, and the check for its value. `numeric`
 // writes the number itself (ExifTool's `#=`), not its printed form.
+//
+// Only capture date and time and location (owner decision 2026-12-22): the
+// fields Immich lets the user edit without writing them into the photo.
+// Camera, lens, exposure and every other tag cannot be written.
 export const ALLOWED_TAGS = {
   'EXIF:DateTimeOriginal': { check: v => EXIF_DATE.test(v) },
   'EXIF:CreateDate': { check: v => EXIF_DATE.test(v) },
@@ -65,8 +65,8 @@ export const ALLOWED_TAGS = {
   'XMP-photoshop:DateCreated': { check: v => XMP_DATE.test(v) },
   'XMP-xmp:CreateDate': { check: v => XMP_DATE.test(v) },
   // IPTC keeps the date and the time, with its offset, apart.
-  'IPTC:DateCreated': { check: v => /^\d{4}:\d{2}:\d{2}$/.test(v), iptc: true },
-  'IPTC:TimeCreated': { check: v => /^\d{2}:\d{2}:\d{2}([+-]\d{2}:\d{2})?$/.test(v), iptc: true },
+  'IPTC:DateCreated': { check: v => /^\d{4}:\d{2}:\d{2}$/.test(v) },
+  'IPTC:TimeCreated': { check: v => /^\d{2}:\d{2}:\d{2}([+-]\d{2}:\d{2})?$/.test(v) },
   // EXIF GPS stores the size and the hemisphere apart. Zero is a position.
   'EXIF:GPSLatitude': { check: v => isNumber(v, 0, 90), numeric: true },
   'EXIF:GPSLatitudeRef': { check: oneOf('N', 'S') },
@@ -77,19 +77,6 @@ export const ALLOWED_TAGS = {
   // XMP GPS takes signed decimal degrees.
   'XMP-exif:GPSLatitude': { check: v => isNumber(v, -90, 90), numeric: true },
   'XMP-exif:GPSLongitude': { check: v => isNumber(v, -180, 180), numeric: true },
-  'EXIF:ImageDescription': { check: text },
-  'XMP-dc:Description': { check: text },
-  'IPTC:Caption-Abstract': { check: v => text(v) && v.length <= 2000, iptc: true },
-  // -1 is rejected, 0 unrated, 1 to 5 stars.
-  'XMP-xmp:Rating': { check: v => Number.isInteger(v) && v >= -1 && v <= 5, numeric: true },
-  // The Windows copies of the rating, in IFD0: stars 0 to 5 and a percentage.
-  'EXIF:Rating': { check: v => Number.isInteger(v) && v >= 0 && v <= 5, numeric: true },
-  'EXIF:RatingPercent': { check: v => Number.isInteger(v) && v >= 0 && v <= 100, numeric: true },
-  'XMP-dc:Subject': { check: list, list: true },
-  'IPTC:Keywords': { check: v => list(v) && v.every(x => x.length <= 64), list: true, iptc: true },
-  'EXIF:Orientation': { check: v => Number.isInteger(v) && v >= 1 && v <= 8, numeric: true },
-  'EXIF:PixelXDimension': { check: v => Number.isInteger(v) && v > 0 && v <= 1_000_000, numeric: true },
-  'EXIF:PixelYDimension': { check: v => Number.isInteger(v) && v > 0 && v <= 1_000_000, numeric: true },
 };
 
 // Values go to ExifTool as ASCII with HTML character references, decoded by
@@ -115,28 +102,19 @@ export function writeArgs(tags) {
   const names = Object.keys(tags);
   if (!names.length) throw new MetadataError(400, 'bad-tags', 'No tags to write.');
   const args = [];
-  let iptc = false;
   for (const name of names) {
     const rule = Object.hasOwn(ALLOWED_TAGS, name) ? ALLOWED_TAGS[name] : null;
     if (!rule) throw new MetadataError(400, 'tag-not-allowed', `${name} is not a tag this app writes.`);
     const value = tags[name];
-    iptc ||= !!rule.iptc;
     if (value === null) {
       args.push(`-${name}=`);
       continue;
     }
     if (!rule.check(value)) throw new MetadataError(400, 'bad-value', `The value for ${name} is not valid.`);
-    const op = rule.numeric ? '#=' : '=';
-    if (rule.list) {
-      // An empty assignment first, so the list replaces the old one.
-      args.push(`-${name}=`);
-      for (const item of value) args.push(`-${name}${op}${escapeValue(item)}`);
-    } else {
-      args.push(`-${name}${op}${escapeValue(value)}`);
-    }
+    args.push(`-${name}${rule.numeric ? '#=' : '='}${escapeValue(value)}`);
   }
-  // IPTC text is Latin-1 unless the file says UTF-8.
-  if (iptc) args.push('-charset', 'iptc=UTF8', '-IPTC:CodedCharacterSet=UTF8');
+  // No IPTC character-set marker: the only IPTC values are ASCII dates, and
+  // a new marker would change how the file's other IPTC text is read.
   return args;
 }
 

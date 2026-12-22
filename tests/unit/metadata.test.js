@@ -36,15 +36,18 @@ test('values reach ExifTool as printable ASCII, decoded by -E', () => {
   assert.equal(escapeValue(43.6426), '43.6426');
 });
 
-test('write arguments: only listed tags, checked values, null deletes, lists replace', () => {
-  assert.deepEqual(writeArgs({ 'EXIF:DateTimeOriginal': '2019:06:12 14:30:00', 'EXIF:GPSLatitude': 0, 'EXIF:GPSLatitudeRef': 'S', 'XMP-dc:Description': null }), [
-    '-EXIF:DateTimeOriginal=2019:06:12 14:30:00', '-EXIF:GPSLatitude#=0', '-EXIF:GPSLatitudeRef=S', '-XMP-dc:Description=',
+test('write arguments: only date, time and location tags, checked values, null deletes', () => {
+  assert.deepEqual(writeArgs({ 'EXIF:DateTimeOriginal': '2019:06:12 14:30:00', 'EXIF:GPSLatitude': 0, 'EXIF:GPSLatitudeRef': 'S', 'XMP-exif:GPSLongitude': null }), [
+    '-EXIF:DateTimeOriginal=2019:06:12 14:30:00', '-EXIF:GPSLatitude#=0', '-EXIF:GPSLatitudeRef=S', '-XMP-exif:GPSLongitude=',
   ]);
-  assert.deepEqual(writeArgs({ 'XMP-dc:Subject': ['a', 'b'] }), ['-XMP-dc:Subject=', '-XMP-dc:Subject=a', '-XMP-dc:Subject=b']);
-  assert.deepEqual(writeArgs({ 'IPTC:Caption-Abstract': 'é' }), ['-IPTC:Caption-Abstract=&#xe9;', '-charset', 'iptc=UTF8', '-IPTC:CodedCharacterSet=UTF8']);
+  // IPTC dates are ASCII, so no character-set marker is added.
+  assert.deepEqual(writeArgs({ 'IPTC:DateCreated': '2019:06:12', 'IPTC:TimeCreated': '14:30:00-04:00' }), ['-IPTC:DateCreated=2019:06:12', '-IPTC:TimeCreated=14:30:00-04:00']);
 
   const refused = (tags, kind) => assert.throws(() => writeArgs(tags), e => e instanceof MetadataError && e.kind === kind && e.status === 400);
-  refused({ 'EXIF:Make': 'x' }, 'tag-not-allowed');
+  // Camera, lens, exposure and descriptive tags are not writable at all.
+  for (const tag of ['EXIF:Make', 'EXIF:Model', 'EXIF:LensModel', 'EXIF:ISO', 'EXIF:Orientation', 'XMP-dc:Description', 'XMP-xmp:Rating', 'XMP-dc:Subject', 'IPTC:Keywords']) {
+    refused({ [tag]: 'x' }, 'tag-not-allowed');
+  }
   refused({ 'all': null }, 'tag-not-allowed');
   refused({ '-o': 'x' }, 'tag-not-allowed');
   refused({ toString: 'x' }, 'tag-not-allowed');
@@ -56,14 +59,9 @@ test('write arguments: only listed tags, checked values, null deletes, lists rep
   refused({ 'XMP-exif:GPSLongitude': 181 }, 'bad-value');
   refused({ 'EXIF:DateTimeOriginal': '2019-06-12 14:30:00' }, 'bad-value');
   refused({ 'EXIF:OffsetTimeOriginal': '-4:00' }, 'bad-value');
-  refused({ 'XMP-xmp:Rating': 6 }, 'bad-value');
-  refused({ 'XMP-dc:Description': 'a\u0000b' }, 'bad-value');
-  refused({ 'XMP-dc:Description': 'x'.repeat(4001) }, 'bad-value');
-  refused({ 'XMP-dc:Subject': ['ok', ''] }, 'bad-value');
-  refused({ 'EXIF:Orientation': 9 }, 'bad-value');
-  // Every argument is printable ASCII, whatever the values hold.
-  const args = writeArgs({ 'XMP-dc:Description': 'Zürich\n東京', 'XMP-dc:Subject': ['été'] });
-  for (const a of args) assert.match(a, /^[\x20-\x7e]+$/);
+  refused({ 'IPTC:TimeCreated': '14:30' }, 'bad-value');
+  refused({ 'XMP-exif:DateTimeOriginal': '2019-06-12T14:30:00\n-o' }, 'bad-value');
+  refused({ 'EXIF:GPSAltitudeRef': 2 }, 'bad-value');
   assert.ok(Object.keys(ALLOWED_TAGS).every(n => /^[A-Za-z0-9-]+:[A-Za-z0-9-]+$/.test(n)));
 });
 
@@ -98,7 +96,7 @@ test('engine: requests beyond the running limit wait, and a full queue answers b
 
 test('engine: any ExifTool message fails a write, and each failure has its kind', async () => {
   const engineWith = result => createMetadataEngine({ command: 'x', args: [] }, { run: async () => result });
-  const tags = { 'XMP-xmp:Rating': 3 };
+  const tags = { 'EXIF:OffsetTimeOriginal': '+03:00' };
   const fails = async (result, kind, pattern) => {
     await assert.rejects(engineWith(result).write(JPEG, tags), e => e.kind === kind && pattern.test(e.message));
   };
@@ -146,9 +144,9 @@ for (const [name, bytes] of [['JPEG', JPEG], ['PNG with an ICC profile', PNG]]) 
       'EXIF:GPSLatitudeRef': 'N',
       'EXIF:GPSLongitude': 79.3871,
       'EXIF:GPSLongitudeRef': 'W',
-      'XMP-dc:Description': 'Zürich, line one\nline two & <more>',
-      'XMP-xmp:Rating': 4,
-      'XMP-dc:Subject': ['été', 'harbour'],
+      'XMP-exif:DateTimeOriginal': '2019-06-12T14:30:00-04:00',
+      'XMP-exif:GPSLatitude': 0,
+      'XMP-exif:GPSLongitude': -79.3871,
     });
     assert.equal(written.type, before.type);
     const after = await real.read(written.bytes);
@@ -161,30 +159,30 @@ for (const [name, bytes] of [['JPEG', JPEG], ['PNG with an ICC profile', PNG]]) 
     assert.equal(t['GPS:GPSLatitudeRef'], 'N');
     assert.equal(t['GPS:GPSLongitude'], 79.3871);
     assert.equal(t['GPS:GPSLongitudeRef'], 'W');
-    assert.equal(t['XMP-dc:Description'], 'Zürich, line one\nline two & <more>');
-    assert.equal(t['XMP-xmp:Rating'], 4);
-    assert.deepEqual(t['XMP-dc:Subject'], ['été', 'harbour']);
+    assert.equal(t['XMP-exif:DateTimeOriginal'], '2019:06:12 14:30:00-04:00');
+    assert.equal(t['XMP-exif:GPSLongitude'], -79.3871);
     // NoMandatory: no ColorSpace, ComponentsConfiguration or other added tag.
     assert.deepEqual(changedTags(before, after).sort(), [
       'ExifIFD:DateTimeOriginal', 'ExifIFD:OffsetTimeOriginal', 'GPS:GPSLatitude', 'GPS:GPSLatitudeRef',
-      'GPS:GPSLongitude', 'GPS:GPSLongitudeRef', 'XMP-dc:Description', 'XMP-dc:Subject', 'XMP-xmp:Rating',
+      'GPS:GPSLongitude', 'GPS:GPSLongitudeRef', 'XMP-exif:DateTimeOriginal', 'XMP-exif:GPSLatitude', 'XMP-exif:GPSLongitude',
     ].sort());
     for (const k of Object.keys(before.tags).filter(k => k.startsWith('ICC'))) assert.deepEqual(t[k], before.tags[k], k);
   });
 }
 
-test('real: deleting a tag and writing IPTC text as UTF-8', needsReal, async () => {
-  const first = await real.write(JPEG, { 'XMP-dc:Description': 'temporary', 'IPTC:Caption-Abstract': 'Café', 'IPTC:Keywords': ['ß', 'b'] });
-  const second = await real.write(first.bytes, { 'XMP-dc:Description': null });
+test('real: deleting a tag leaves the others, and IPTC dates are written as given', needsReal, async () => {
+  const first = await real.write(JPEG, { 'EXIF:OffsetTimeOriginal': '+01:00', 'IPTC:DateCreated': '2019:06:12', 'IPTC:TimeCreated': '14:30:00+01:00' });
+  const second = await real.write(first.bytes, { 'EXIF:OffsetTimeOriginal': null });
   const t = (await real.read(second.bytes)).tags;
-  assert.equal(t['XMP-dc:Description'], undefined);
-  assert.equal(t['IPTC:Caption-Abstract'], 'Café');
-  assert.deepEqual(t['IPTC:Keywords'], ['ß', 'b']);
+  assert.equal(t['ExifIFD:OffsetTimeOriginal'], undefined);
+  assert.equal(t['IPTC:DateCreated'], '2019:06:12');
+  assert.equal(t['IPTC:TimeCreated'], '14:30:00+01:00');
+  assert.equal(t['IPTC:CodedCharacterSet'], undefined, 'no character-set marker');
 });
 
 test('real: a damaged file is reported, its write fails, and the next call still works', needsReal, async () => {
   const cut = JPEG.subarray(0, 400);
-  await assert.rejects(real.write(cut, { 'XMP-xmp:Rating': 1 }), e => e.kind === 'exiftool-failed' && e.status === 422);
+  await assert.rejects(real.write(cut, { 'EXIF:OffsetTimeOriginal': '+01:00' }), e => e.kind === 'exiftool-failed' && e.status === 422);
   const read = await real.read(cut).then(r => r.warnings.join(' '), e => e.message);
   assert.ok(read.length > 0, 'the damage is named');
   assert.match((await real.read(JPEG)).imageDataSha256, /^[0-9a-f]{64}$/);
@@ -205,7 +203,7 @@ async function withServer(options, fn) {
 const fakeEngine = {
   read: async bytes => ({ type: sniffType(bytes), tags: { 'File:FileType': 'JPEG' }, imageDataSha256: 'h', warnings: [] }),
   write: async (bytes, tags) => {
-    if (tags['XMP-xmp:Rating'] === 9) throw new MetadataError(400, 'bad-value', 'The value for XMP-xmp:Rating is not valid.');
+    if (tags['EXIF:GPSLatitude'] === 99) throw new MetadataError(400, 'bad-value', 'The value for EXIF:GPSLatitude is not valid.');
     return { type: 'image/jpeg', bytes: Buffer.concat([bytes, Buffer.from(JSON.stringify(tags))]) };
   },
 };
@@ -224,14 +222,14 @@ test('routes: read takes the file, write takes a form, and both answer without a
     assert.equal(read.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await read.json(), { type: 'image/jpeg', tags: { 'File:FileType': 'JPEG' }, imageDataSha256: 'h', warnings: [] });
 
-    const write = await fetch(`${origin}/api/metadata/write`, { method: 'POST', body: writeForm(JPEG, { 'XMP-xmp:Rating': 2 }) });
+    const write = await fetch(`${origin}/api/metadata/write`, { method: 'POST', body: writeForm(JPEG, { 'EXIF:GPSLatitude': 2 }) });
     assert.equal(write.status, 200);
     assert.equal(write.headers.get('content-type'), 'image/jpeg');
     const out = Buffer.from(await write.arrayBuffer());
     assert.ok(out.subarray(0, JPEG.length).equals(JPEG));
-    assert.equal(out.subarray(JPEG.length).toString(), '{"XMP-xmp:Rating":2}');
+    assert.equal(out.subarray(JPEG.length).toString(), '{"EXIF:GPSLatitude":2}');
 
-    const bad = await fetch(`${origin}/api/metadata/write`, { method: 'POST', body: writeForm(JPEG, { 'XMP-xmp:Rating': 9 }) });
+    const bad = await fetch(`${origin}/api/metadata/write`, { method: 'POST', body: writeForm(JPEG, { 'EXIF:GPSLatitude': 99 }) });
     assert.equal(bad.status, 400);
     assert.equal((await bad.json()).kind, 'bad-value');
   });
@@ -276,9 +274,9 @@ test('routes: without ExifTool both routes say why', async () => {
 
 test('routes: a real write through the server, read back through the server', needsReal, async () => {
   await withServer({ metadataEngine: real, exiftool: { available: true } }, async origin => {
-    const written = await fetch(`${origin}/api/metadata/write`, { method: 'POST', body: writeForm(JPEG, { 'XMP-dc:Description': 'via the server' }) });
+    const written = await fetch(`${origin}/api/metadata/write`, { method: 'POST', body: writeForm(JPEG, { 'EXIF:OffsetTimeOriginal': '+09:00' }) });
     assert.equal(written.status, 200);
     const read = await fetch(`${origin}/api/metadata/read`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: await written.arrayBuffer() });
-    assert.equal((await read.json()).tags['XMP-dc:Description'], 'via the server');
+    assert.equal((await read.json()).tags['ExifIFD:OffsetTimeOriginal'], '+09:00');
   });
 });

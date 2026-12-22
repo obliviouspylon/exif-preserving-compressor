@@ -1,5 +1,6 @@
-// The per-field choices under the metadata comparison (M03): keep the file's
-// value, use Immich's, enter one, or remove it. Applying them sets the
+// The per-field choices under the metadata comparison (M03), for capture
+// date and time and location only: keep the file's value, use Immich's,
+// enter one, or remove it. Applying them sets the
 // photo's metadata plan; the compressor then writes it into the compressed
 // photo and checks the result.
 import { CHOICE_TEXT, EDITABLE, parseManual } from './plan.js';
@@ -15,34 +16,17 @@ function el(tag, className, text) {
 function inputText(id, value) {
   if (value === null || value === undefined) return '';
   if (id === 'gps') return `${value[0]}, ${value[1]}`;
-  if (id === 'keywords') return value.join(', ');
   if (id === 'date') return value.slice(0, 19);
   return String(value);
 }
 
-const RATINGS = [['5', '5 of 5'], ['4', '4 of 5'], ['3', '3 of 5'], ['2', '2 of 5'], ['1', '1 of 5'], ['0', 'Unrated'], ['-1', 'Rejected']];
-
 function manualInput(id, inputId) {
-  let input;
-  if (id === 'rating') {
-    input = el('select');
-    for (const [v, t] of RATINGS) {
-      const o = el('option', null, t);
-      o.value = v;
-      input.append(o);
-    }
-  } else if (id === 'description') {
-    input = el('textarea');
-    input.rows = 2;
-    input.maxLength = 2000;
-  } else {
-    input = el('input');
-    input.type = id === 'date' ? 'datetime-local' : 'text';
-    if (id === 'date') input.step = '1';
-    input.placeholder = { offset: '+01:00', gps: '43.6426, -79.3871', keywords: 'harbour, Lisbon' }[id] || '';
-    input.autocomplete = 'off';
-    input.spellcheck = id === 'keywords';
-  }
+  const input = el('input');
+  input.type = id === 'date' ? 'datetime-local' : 'text';
+  if (id === 'date') input.step = '1';
+  input.placeholder = { offset: '+01:00', gps: '43.6426, -79.3871' }[id] || '';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
   input.id = inputId;
   input.className = 'metadata-manual';
   return input;
@@ -55,8 +39,8 @@ export function renderChoices(rows, plan, { hasImmich, onApply }) {
   const form = el('form', 'metadata-choices');
   form.noValidate = true;
   const fieldset = el('fieldset');
-  fieldset.append(el('legend', null, 'Change fields in the compressed photo'));
-  fieldset.append(el('p', 'field-note', 'Changes are written into the compressed photo with ExifTool, then read back and checked. If you keep the original instead, it stays as it is.'));
+  fieldset.append(el('legend', null, 'Change the date or location in the compressed photo'));
+  fieldset.append(el('p', 'field-note', 'Changes are written into the compressed photo with ExifTool, then read back and checked. Camera, lens, exposure and every other tag stay exactly as they are. If you keep the original instead, it stays as it is.'));
 
   const controls = [];
   for (const { id, label } of EDITABLE) {
@@ -87,8 +71,7 @@ export function renderChoices(rows, plan, { hasImmich, onApply }) {
     const manualLabel = el('label', 'visually-hidden', `${label}, new value`);
     manualLabel.htmlFor = inputId;
     const input = manualInput(id, inputId);
-    input.value = inputText(id, planned?.choice === 'manual' ? planned.value : fileValue ?? (id === 'rating' ? 0 : null));
-    if (id === 'rating' && !input.value) input.value = '0';
+    input.value = inputText(id, planned?.choice === 'manual' ? planned.value : fileValue);
     const error = el('p', 'metadata-choice-error');
     error.id = `metadata-error-${id}`;
     error.hidden = true;

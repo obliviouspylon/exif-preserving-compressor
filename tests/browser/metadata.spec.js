@@ -5,7 +5,8 @@
 // when it was downloaded (playwright.config.js), and the tests skip without
 // it. Read only: the mock Immich server records any write.
 import { test, expect } from '../helpers/tagged-user-agent.js';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { fixturePath, skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
 import { readZip } from '../helpers/zip.js';
 
@@ -133,7 +134,7 @@ test('server mode: axe finds no WCAG A or AA problems in the metadata views', as
   await page.locator('#metadata-panel .metadata-raw summary').click();
   await expect(page.locator('#metadata-panel .metadata-table')).toBeVisible();
   const panel = page.locator('#metadata-panel');
-  await panel.getByLabel('Rating', { exact: true }).selectOption('manual');
+  await change(panel, 'Capture date and time', '2019-06-12T14:30:00');
   await panel.getByRole('button', { name: 'Apply changes' }).click();
   await expect(panel.locator('.metadata-write-status.is-ok')).toBeVisible({ timeout: 30_000 });
   await panel.getByLabel('Latitude and longitude', { exact: true }).selectOption('manual');
@@ -174,11 +175,11 @@ test('server mode: changes go into the compressed photo, are checked, and reach 
   if (!(await panel.getAttribute('open') !== null)) await panel.locator('summary').click();
   await change(panel, 'Capture date and time', '2019-06-12T14:30:05');
   await change(panel, 'Latitude and longitude', '-33.9, 151.2');
-  await change(panel, 'Rating', '4');
+  await change(panel, 'UTC offset', '+10:00');
   await panel.getByRole('button', { name: 'Apply changes' }).click();
   const status = panel.locator('.metadata-write-status');
   await expect(status).toHaveClass(/is-ok/, { timeout: 30_000 });
-  await expect(status.locator('dd')).toHaveText(['2019-06-12 14:30:05', '-33.90000, 151.20000', '4 of 5']);
+  await expect(status.locator('dd')).toHaveText(['2019-06-12 14:30:05', '+10:00', '-33.90000, 151.20000']);
   await expect(status).toContainText('Image data unchanged');
   await expect(page.locator('#metadata-panel-badge')).toHaveText('3 changes');
 
@@ -186,10 +187,10 @@ test('server mode: changes go into the compressed photo, are checked, and reach 
   await page.click('#accept-compressed-btn');
   await expect(page.locator('#accept-compressed-btn')).toHaveClass(/selected/);
   // Changing the plan changes the bytes, so the approval goes.
-  await change(panel, 'Rating', '5');
+  await change(panel, 'UTC offset', '+11:00');
   await panel.getByRole('button', { name: 'Apply changes' }).click();
   await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
-  await expect(status.locator('dd')).toHaveText(['2019-06-12 14:30:05', '-33.90000, 151.20000', '5 of 5'], { timeout: 30_000 });
+  await expect(status.locator('dd')).toHaveText(['2019-06-12 14:30:05', '+11:00', '-33.90000, 151.20000'], { timeout: 30_000 });
   await scoreReady(page);
   await page.click('#accept-compressed-btn');
   await page.click('#complete-wizard-btn');
@@ -198,7 +199,7 @@ test('server mode: changes go into the compressed photo, are checked, and reach 
   const tags = await tagsOf(request, entry.data);
   expect(tags['ExifIFD:DateTimeOriginal']).toBe('2019:06:12 14:30:05');
   expect([tags['GPS:GPSLatitude'], tags['GPS:GPSLatitudeRef'], tags['GPS:GPSLongitude'], tags['GPS:GPSLongitudeRef']]).toEqual([33.9, 'S', 151.2, 'E']);
-  expect(tags['XMP-xmp:Rating']).toBe(5);
+  expect(tags['ExifIFD:OffsetTimeOriginal']).toBe('+11:00');
   expect(tags['IFD0:Make']).toBe('FixtureCam');
 });
 
@@ -216,7 +217,7 @@ test('server mode: a kept original stays byte for byte, and bad values are refus
   await expect(page.locator('#metadata-panel-badge')).toBeHidden();
 
   await input.fill('10, 10');
-  await change(panel, 'Description', 'Only in the compressed photo');
+  await change(panel, 'UTC offset', '-03:00');
   await panel.getByRole('button', { name: 'Apply changes' }).click();
   await expect(panel.locator('.metadata-write-status')).toHaveClass(/is-ok/, { timeout: 30_000 });
   await page.click('#accept-original-btn');
@@ -248,13 +249,45 @@ test('server mode: Immich\'s values can be written into a photo opened from Immi
   await expect(page.locator('#wizard-file-name')).toHaveText('scene.jpg');
   const panel = page.locator('#metadata-panel');
   if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
-  await expect(panel.getByLabel('Description', { exact: true }).locator('option[value="immich"]')).toHaveText('Use Immich\'s value: Harbour at dusk');
-  await change(panel, 'Description', 'immich');
-  await change(panel, 'Capture date and time', 'immich');
+  await expect(panel.getByLabel('UTC offset', { exact: true }).locator('option[value="immich"]')).toHaveText('Use Immich\'s value: +01:00 (Europe/Lisbon)');
+  // Only date, time and location can be changed.
+  await expect(panel.locator('.metadata-choice')).toHaveCount(3);
+  for (const field of ['Capture date and time', 'UTC offset', 'Latitude and longitude']) await change(panel, field, 'immich');
   await panel.getByRole('button', { name: 'Apply changes' }).click();
   const status = panel.locator('.metadata-write-status');
   await expect(status).toHaveClass(/is-ok/, { timeout: 30_000 });
-  await expect(status.locator('dt')).toHaveText(['Capture date and time', 'Description']);
-  await expect(status.locator('dd').nth(1)).toHaveText('Harbour at dusk');
+  await expect(status.locator('dt')).toHaveText(['Capture date and time', 'UTC offset', 'Latitude and longitude']);
+  await expect(status.locator('dd')).toHaveText(['2024-05-18 12:00:00', '+01:00', '38.70000, -9.14000']);
   expect(await writes(request)).toEqual([]);
+});
+
+// The owner's own phone photo, kept out of the repository. Put a copy at
+// .cache/local-fixtures/phone.jpg to run this.
+const PHONE = fileURLToPath(new URL('../../.cache/local-fixtures/phone.jpg', import.meta.url));
+
+test('server mode: a real phone photo keeps its camera and maker tags through compression and a date and location write @compress', async ({ page, request }) => {
+  test.skip(!existsSync(PHONE), 'No local phone photo in .cache/local-fixtures');
+  test.setTimeout(120_000);
+  await openInCompressor(page, SERVER, PHONE);
+  const panel = page.locator('#metadata-panel');
+  if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
+  await change(panel, 'Capture date and time', '2026-12-21T19:00:00');
+  await change(panel, 'Latitude and longitude', '43.6426, -79.3871');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(panel.locator('.metadata-write-status')).toHaveClass(/is-ok/, { timeout: 60_000 });
+  await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 90_000 });
+  await page.click('#accept-compressed-btn');
+  await page.click('#complete-wizard-btn');
+  const [entry] = readZip(await readDownload(page, '#download-zip-btn'));
+  const before = await tagsOf(request, readFileSync(PHONE));
+  const after = await tagsOf(request, entry.data);
+  expect(after['ExifIFD:DateTimeOriginal']).toBe('2026:12:21 19:00:00');
+  expect([after['GPS:GPSLatitude'], after['GPS:GPSLongitudeRef']]).toEqual([43.6426, 'W']);
+  // Compression drops what is stored after the main image: the Ultra HDR
+  // gain map and the Samsung trailer. Everything else, apart from the date,
+  // location, the pixel data and where embedded data starts, is unchanged.
+  const expected = /^(ExifIFD:(DateTimeOriginal|SubSecTimeOriginal)|GPS:|Composite:|File:(FileSize|CurrentIPTCDigest|ExifByteOrder)|XMP-x:XMPToolkit|IFD1:ThumbnailOffset|MPImage\d+:MPImageStart|Google:GainMapImage|Samsung:)/;
+  const differ = Object.keys({ ...before, ...after }).filter(k => !expected.test(k) && JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+  expect(differ).toEqual([]);
+  for (const k of ['IFD0:Make', 'IFD0:Model', 'ExifIFD:ISO', 'ExifIFD:FNumber', 'ExifIFD:ExposureTime', 'ICC_Profile:ProfileDescription']) expect(after[k], k).toEqual(before[k]);
 });
