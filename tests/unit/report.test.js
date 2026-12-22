@@ -53,6 +53,23 @@ test('evidence records the candidate and the score it had', () => {
   assert.equal(e.ssimRaw, 0.99);
 });
 
+test('an original with metadata changes reports its own bytes, its fields and no score', () => {
+  const f = file({ decision: 'accepted_metadata', candidate: blob(new Array(600).fill(1), 3), analysis: analysis('1:3') });
+  const only = blob(new Array(1040).fill(2));
+  only.sha256 = 'meta';
+  only.metadata = { fields: [{ id: 'date' }, { id: 'gps' }] };
+  f.metadataOnly = { blob: only };
+  const row = reportRow(f);
+  assert.equal(row.finalBytes, 1040);
+  assert.equal(row.savedBytes, -40);
+  assert.equal(row.candidateSha256, 'meta');
+  assert.equal(row.scoreStatus, 'same-pixels');
+  assert.equal(row.ssimulacra2, null);
+  assert.equal(row.metadataChanged, 'date gps');
+  const summary = reportSummary([row]);
+  assert.deepEqual([summary.acceptedCompressed, summary.acceptedMetadata], [0, 1]);
+});
+
 test('an analysis of an older candidate is not used as evidence', () => {
   const c = blob([1, 2, 3], 4);
   const f = file({ decision: 'accepted_compressed', candidate: c, analysis: analysis('1:3') });
@@ -163,7 +180,7 @@ test('Immich source columns, and ZIP names for repeated file names (A04)', () =>
   assert.equal(r2.immichProtection, 'edited stack');
   assert.equal(reportRow(local).zipName, null);
   const csv = toCsv([r2]).split('\r\n')[1];
-  assert.match(csv, /,f1_1\.jpg,immich,a0000000-0000-4000-8000-000000000001,abc=,true,edited stack$/);
+  assert.match(csv, /,f1_1\.jpg,immich,a0000000-0000-4000-8000-000000000001,abc=,true,edited stack,$/);
 });
 
 test('PL02: an accepted conversion has the new extension and output format; a kept original does not', () => {

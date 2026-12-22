@@ -110,6 +110,8 @@ export function renderStatus(fileItem) {
     plan: fileItem.metadataPlan,
     blob,
     error: fileItem.metadataError,
+    only: fileItem.metadataOnly,
+    originalSize: fileItem.size,
     pending: !fileItem.metadataError && (!blob || !blob.metadata),
   });
 }

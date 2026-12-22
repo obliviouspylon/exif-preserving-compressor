@@ -1572,6 +1572,25 @@
       color: white;
     }
 
+    .decision-btn[hidden] {
+      display: none;
+    }
+
+    .decision-btn.accept-metadata {
+      border-color: rgba(37, 99, 235, 0.2);
+    }
+
+    .decision-btn.accept-metadata:hover {
+      background: rgba(37, 99, 235, 0.08);
+      border-color: rgba(37, 99, 235, 0.5);
+    }
+
+    .decision-btn.accept-metadata.selected {
+      background: var(--blue-grad);
+      border-color: transparent;
+      color: white;
+    }
+
     .decision-btn.recommended {
       border: 2px solid var(--success);
       box-shadow: 0 0 14px rgba(16, 185, 129, 0.25);
@@ -2906,6 +2925,12 @@
                     <span class="decision-btn-title">Accept Compressed</span>
                     <span id="accept-compressed-badge" class="decision-btn-desc">-- MB</span>
                   </button>
+
+                  <button id="accept-metadata-btn" class="decision-btn accept-metadata" hidden
+                    title="The original picture, not compressed, with your metadata changes">
+                    <span class="decision-btn-title">Original + Changes</span>
+                    <span id="accept-metadata-badge" class="decision-btn-desc" aria-live="polite">-- MB</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -2947,6 +2972,10 @@
               <div class="stats-row">
                 <span>Photos Accepted Original</span>
                 <span id="stats-cnt-orig" class="stats-val">0</span>
+              </div>
+              <div class="stats-row" id="stats-meta-row" hidden>
+                <span>Originals with metadata changes</span>
+                <span id="stats-cnt-meta" class="stats-val">0</span>
               </div>
               <div class="stats-row">
                 <span>Photos Accepted Compressed</span>

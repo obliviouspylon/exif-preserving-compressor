@@ -7,7 +7,7 @@
 import { test, expect } from '../helpers/tagged-user-agent.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
+import { fixturePath, imageDifference, skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
 import { readZip } from '../helpers/zip.js';
 import { mpfImages } from '../helpers/ultra-hdr.js';
 
@@ -229,6 +229,51 @@ test('server mode: a kept original stays byte for byte, and bad values are refus
   const [entry] = readZip(await readDownload(page, '#download-zip-btn'));
   expect(entry.data.equals(readFileSync(path))).toBe(true);
 });
+
+// M04: the original picture with only the metadata changed.
+for (const [name, compressTag, field, value, tag, expected] of [
+  ['jpeg_srgb_icc.jpg', ' @compress', 'Latitude and longitude', '10, 20', 'GPS:GPSLatitude', 10],
+  ['png_icc.png', '', 'Capture date and time', '2024-01-02T03:04:05', 'XMP-exif:DateTimeOriginal', '2024:01:02 03:04:05'],
+]) {
+  test(`server mode: metadata-only keeps the picture of ${name} and writes the change${compressTag}`, async ({ page, request }) => {
+    test.setTimeout(60_000);
+    const path = fixturePath('phase0', name);
+    const original = readFileSync(path);
+    await openInCompressor(page, SERVER, path);
+    const button = page.getByRole('button', { name: 'Original + Changes' });
+    await expect(button).toBeHidden();
+    const panel = page.locator('#metadata-panel');
+    if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
+    await change(panel, field, value);
+    await panel.getByRole('button', { name: 'Apply changes' }).click();
+    await expect(button).toBeEnabled({ timeout: 30_000 });
+    await expect(button).toContainText(/larger|smaller|same size/);
+    await expect(panel.locator('.metadata-only-status')).toContainText('picture data unchanged');
+    await button.click();
+    await expect(button).toHaveClass(/selected/);
+
+    // Another change makes other bytes, so the choice goes back to pending.
+    await change(panel, 'Description', 'Second version');
+    await panel.getByRole('button', { name: 'Apply changes' }).click();
+    await expect(button).not.toHaveClass(/selected/);
+    await expect(button).toBeEnabled({ timeout: 30_000 });
+    await button.click();
+    await page.click('#complete-wizard-btn');
+    await expect(page.locator('#stats-cnt-meta')).toHaveText('1');
+    await expect(page.locator('.tbl-badge')).toHaveText('Original + Changes');
+
+    const [entry] = readZip(await readDownload(page, '#download-zip-btn'));
+    const read = async data => (await request.post(`${SERVER}api/metadata/read`, { data, headers: { 'Content-Type': 'application/octet-stream' } })).json();
+    const [before, after] = [await read(original), await read(entry.data)];
+    expect(after.imageDataSha256).toBe(before.imageDataSha256);
+    expect(after.tags[tag]).toBe(expected);
+    expect(after.tags['XMP-dc:Description'] ?? after.tags['IFD0:ImageDescription']).toBe('Second version');
+    expect(await imageDifference(page, original, entry.data)).toBe(0);
+    const csv = (await readDownload(page, '#download-report-btn')).toString('utf8').trim().split('\r\n');
+    expect(csv[1]).toContain('accepted_metadata');
+    expect(csv[1].endsWith(field.startsWith('Lat') ? 'gps description' : 'date description')).toBe(true);
+  });
+}
 
 test('server mode: a plan this format cannot hold fails with the reason, and discarding it brings the candidate back', async ({ page }) => {
   await openInCompressor(page, SERVER, fixturePath('phase0', 'png_icc.png'));

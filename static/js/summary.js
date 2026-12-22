@@ -11,6 +11,7 @@ import { runWorkerTask, cancelWorkerTask } from './worker-client.js';
 import { showStatus, hideStatus } from './status.js';
 import { switchView } from './views.js';
 import { getOrCompressItem } from './wizard.js';
+import { metadataOnly } from './metadata/original-only.js';
 import { renderQueue } from './upload.js';
 import { reportRows, reportSummary, toCsv, zipNames } from './report.js';
 import { outputType, formatLabel, outputName } from './output-format.js';
@@ -18,12 +19,15 @@ import { outputType, formatLabel, outputName } from './output-format.js';
 const statsScored = document.getElementById('stats-scored');
 const statsMeanScore = document.getElementById('stats-mean-score');
 const statsFromOptimizer = document.getElementById('stats-from-optimizer');
+const statsMetaRow = document.getElementById('stats-meta-row');
+const statsCntMeta = document.getElementById('stats-cnt-meta');
 const downloadReportBtn = document.getElementById('download-report-btn');
 
 // Similarity cell: the score the decision was based on.
 function similarityCell(row) {
   // The original's bytes are kept, so no candidate score applies to it.
   if (row.decision === 'accepted_original') return '<span title="Original kept">N/A</span>';
+  if (row.decision === 'accepted_metadata') return '<span title="Original picture, only metadata changed">N/A</span>';
   if (row.ssimulacra2Display === null) {
     const why = row.scoreStatus === 'unavailable' || row.scoreStatus === 'error' ? row.warnings : 'Not scored at decision time';
     return `<span title="${escapeHtml(why || '')}">No score</span>`;
@@ -40,17 +44,21 @@ export function renderSummary() {
   let totalFinalSize = 0;
   let cntOrig = 0;
   let cntComp = 0;
+  let cntMeta = 0;
 
   const rows = reportRows(state.files);
 
   state.files.forEach((fileItem, idx) => {
     const sizeOrig = fileItem.size;
-    const sizeRes = fileItem.decision === 'accepted_compressed' ? fileItem.compressedSize : fileItem.size;
+    const withChanges = fileItem.decision === 'accepted_metadata';
+    const sizeRes = fileItem.decision === 'accepted_compressed' ? fileItem.compressedSize
+      : withChanges ? rows[idx].finalBytes : fileItem.size;
 
     totalOriginalSize += sizeOrig;
     totalFinalSize += sizeRes;
 
     if (fileItem.decision === 'accepted_original') cntOrig++;
+    else if (withChanges) cntMeta++;
     else cntComp++;
 
     const savings = sizeOrig - sizeRes;
@@ -60,7 +68,7 @@ export function renderSummary() {
     const converted = fileItem.decision === 'accepted_compressed' && fileItem.convert;
     const badge = fileItem.decision === 'accepted_original'
       ? 'Original'
-      : converted ? `Converted to ${formatLabel(outputType(fileItem))}` : 'Compressed';
+      : withChanges ? 'Original + Changes' : converted ? `Converted to ${formatLabel(outputType(fileItem))}` : 'Compressed';
     const newName = converted
       ? `<div class="tbl-converted">Saved as ${escapeHtml(outputName(fileItem))}</div>`
       : '';
@@ -77,7 +85,7 @@ export function renderSummary() {
       </td>
       <td>${similarityCell(rows[idx])}</td>
       <td>
-        <span class="tbl-badge ${fileItem.decision === 'accepted_original' ? 'original' : 'compressed'}">
+        <span class="tbl-badge ${fileItem.decision === 'accepted_compressed' ? 'compressed' : 'original'}">
           ${badge}
         </span>
       </td>
@@ -100,6 +108,8 @@ export function renderSummary() {
 
   statsCntOrig.textContent = cntOrig;
   statsCntComp.textContent = cntComp;
+  statsMetaRow.hidden = cntMeta === 0;
+  statsCntMeta.textContent = cntMeta;
 
   const summary = reportSummary(rows);
   statsScored.textContent = `${summary.scoredFull} of ${summary.files}`;
@@ -147,6 +157,8 @@ downloadZipBtn.addEventListener('click', async () => {
         } else {
           blob = await getOrCompressItem(fileItem);
         }
+      } else if (fileItem.decision === 'accepted_metadata') {
+        blob = await metadataOnly(fileItem).promise;
       } else {
         blob = fileItem.fileObj;
       }

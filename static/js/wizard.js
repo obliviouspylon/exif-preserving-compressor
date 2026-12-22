@@ -6,7 +6,7 @@ import {
   wizardStepIndex, wizardFileName, sizeOriginal, sizeCompressed,
   qualitySlider, qualityValBadge, qualityGroup, pngInfoGroup, allowAbove85,
   acceptOriginalBtn, acceptCompressedBtn, acceptOriginalBadge, acceptCompressedBadge,
-  acceptAllOptimalBtn, completeWizardBtn, nextBtn, prevBtn
+  acceptMetadataBtn, acceptMetadataBadge, acceptAllOptimalBtn, completeWizardBtn, nextBtn, prevBtn
 } from './dom.js';
 import { formatBytes } from './format.js';
 import { runWorkerTask, cancelWorkerTask } from './worker-client.js';
@@ -24,6 +24,7 @@ import { renderStatsPanel } from './stats-panel.js';
 import { renderMetadataPanel, renderStatus as renderMetadataStatus, onPlanChange } from './metadata/wizard-panel.js';
 import { applyPlan } from './metadata/write.js';
 import { isEmptyPlan } from './metadata/plan.js';
+import { metadataOnly } from './metadata/original-only.js';
 import { ensureDigest, decisionEvidence } from './report.js';
 import { renderOptimizer, cancelOptimizationFor } from './optimizer-ui.js';
 import { outputType, formatLabel } from './output-format.js';
@@ -153,11 +154,12 @@ export async function renderWizardItem() {
         cancelWorkerTask(fileItem.activeWorkerTaskId);
         fileItem.activeWorkerTaskId = null;
       }
-      if (fileItem.decision === 'pending' || fileItem.decision === 'accepted_original') {
+      if (fileItem.decision !== 'accepted_compressed') {
         fileItem.compressedBlob = null;
         fileItem.compressedSize = 0;
         fileItem.compressionPromise = null;
       }
+      if (fileItem.decision !== 'accepted_metadata') fileItem.metadataOnly = null;
     }
   });
 
@@ -201,6 +203,7 @@ export async function renderWizardItem() {
   }
 
   renderOptimizer(fileItem);
+  renderMetadataOnly(fileItem);
 
   // Render Left Panel (Original)
   // A different file starts fitted; the same file keeps its zoom and pan.
@@ -291,6 +294,42 @@ function showCompressionError(fileItem, err) {
   updateDecisionButtonsActiveState(fileItem);
 }
 
+// M04: the third choice, the original picture with the metadata changes. It
+// is offered only when there are changes, and only after they were written
+// and checked, so its size is the real one.
+function renderMetadataOnly(fileItem) {
+  const entry = metadataOnly(fileItem);
+  acceptMetadataBtn.hidden = !entry;
+  if (!entry) return;
+  const show = () => {
+    if (state.files[state.currentIndex] !== fileItem || fileItem.metadataOnly !== entry) return;
+    acceptMetadataBtn.disabled = !entry.blob;
+    if (entry.blob) {
+      const more = entry.blob.size - fileItem.size;
+      const change = more === 0 ? 'same size' : `${formatBytes(Math.abs(more))} ${more > 0 ? 'larger' : 'smaller'}`;
+      acceptMetadataBadge.textContent = `${formatBytes(entry.blob.size)} · ${change}`;
+    } else {
+      acceptMetadataBadge.textContent = entry.error ? 'Not written' : 'Writing…';
+    }
+    updateDecisionButtonsActiveState(fileItem);
+    renderMetadataStatus(fileItem);
+  };
+  show();
+  if (!entry.blob) entry.promise.then(show, show);
+}
+
+// The choice that gives the smallest file and keeps the metadata changes.
+function smallestChoice(fileItem) {
+  if ((fileItem.compressedSize || fileItem.size) < fileItem.size) return 'accepted_compressed';
+  return isEmptyPlan(fileItem.metadataPlan) ? 'accepted_original' : 'accepted_metadata';
+}
+
+const DECISION_BUTTONS = {
+  accepted_original: acceptOriginalBtn,
+  accepted_compressed: acceptCompressedBtn,
+  accepted_metadata: acceptMetadataBtn,
+};
+
 function updateSizeWarning(fileItem, compressedSize) {
   const sizeWarningGroup = document.getElementById('size-warning-group');
   const sizeWarningExplanation = document.getElementById('size-warning-explanation');
@@ -314,25 +353,12 @@ function updateSizeWarning(fileItem, compressedSize) {
 }
 
 function updateDecisionButtonsActiveState(fileItem) {
-  acceptOriginalBtn.classList.remove('selected', 'recommended');
-  acceptCompressedBtn.classList.remove('selected', 'recommended');
-
+  for (const button of Object.values(DECISION_BUTTONS)) button.classList.remove('selected', 'recommended');
   if (fileItem.decision !== 'pending') {
-    if (fileItem.decision === 'accepted_original') {
-      acceptOriginalBtn.classList.add('selected');
-    } else if (fileItem.decision === 'accepted_compressed') {
-      acceptCompressedBtn.classList.add('selected');
-    }
+    DECISION_BUTTONS[fileItem.decision]?.classList.add('selected');
   } else {
     // Highlight only the border/outline for the recommended (smaller) one
-    const originalSize = fileItem.size;
-    const compressedSize = fileItem.compressedSize || fileItem.size;
-
-    if (compressedSize < originalSize) {
-      acceptCompressedBtn.classList.add('recommended');
-    } else {
-      acceptOriginalBtn.classList.add('recommended');
-    }
+    DECISION_BUTTONS[smallestChoice(fileItem)].classList.add('recommended');
   }
 }
 
@@ -342,6 +368,8 @@ function makeDecision(choice) {
   const fileItem = state.files[state.currentIndex];
   // Approving the candidate waits for its full-resolution score.
   if (choice === 'accepted_compressed' && !approvalState(fileItem).allowed) return;
+  // The original with changes has to be written and checked first.
+  if (choice === 'accepted_metadata' && !metadataOnly(fileItem)?.blob) return;
   if (fileItem.decision !== choice) {
     ui.isToastDismissed = false;
   }
@@ -358,8 +386,8 @@ function makeDecision(choice) {
   }
   updateDecisionButtonsActiveState(fileItem);
 
-  // Clean up compressed blob immediately if original is accepted
-  if (choice === 'accepted_original') {
+  // Clean up compressed blob immediately if the original's picture is kept
+  if (choice !== 'accepted_compressed') {
     if (fileItem.activeWorkerTaskId !== undefined && fileItem.activeWorkerTaskId !== null) {
       cancelWorkerTask(fileItem.activeWorkerTaskId);
       fileItem.activeWorkerTaskId = null;
@@ -430,6 +458,7 @@ function updateSliderColorAndTrack() {
 
 acceptOriginalBtn.addEventListener('click', () => makeDecision('accepted_original'));
 acceptCompressedBtn.addEventListener('click', () => makeDecision('accepted_compressed'));
+acceptMetadataBtn.addEventListener('click', () => makeDecision('accepted_metadata'));
 
 let compressionTimeout = null;
 
@@ -437,11 +466,14 @@ let compressionTimeout = null;
 // A new quality produces new bytes, so the decision returns to pending.
 // Accepting the original stays valid, because the original does not change.
 function invalidateCandidateApproval(fileItem) {
-  if (fileItem.decision !== 'accepted_compressed') return;
+  if (fileItem.decision === 'accepted_compressed') returnToPending(fileItem);
+}
+
+function returnToPending(fileItem) {
   fileItem.decision = 'pending';
   fileItem.evidence = null;
   fileItem.userSelected = false;
-  updateDecisionButtonsActiveState(fileItem);
+  if (state.files[state.currentIndex] === fileItem) updateDecisionButtonsActiveState(fileItem);
   renderFilmstrip();
 }
 
@@ -654,7 +686,7 @@ async function acceptAllRemainingOptimal() {
       try {
         compressedBlob = await getOrCompressItem(fileItem);
       } catch (err) {
-        // An image above the canvas limit keeps its original.
+        // An image above the canvas limit keeps its original picture.
         if (err.message !== TOO_LARGE_MESSAGE) throw err;
       }
       if (compressedBlob && compressedBlob.size < fileItem.size) {
@@ -665,7 +697,13 @@ async function acceptAllRemainingOptimal() {
         if (fileItem.decision !== 'pending' || fileItem.compressedBlob !== compressedBlob) continue;
         fileItem.decision = 'accepted_compressed';
       } else {
-        fileItem.decision = 'accepted_original';
+        // The metadata changes are kept even when compression saves nothing.
+        const withChanges = metadataOnly(fileItem);
+        if (withChanges) {
+          await withChanges.promise;
+          if (fileItem.decision !== 'pending' || fileItem.metadataOnly !== withChanges) continue;
+        }
+        fileItem.decision = withChanges ? 'accepted_metadata' : 'accepted_original';
         fileItem.compressedBlob = null;
         fileItem.compressionPromise = null;
         if (fileItem.compressedUrl) {
@@ -726,12 +764,9 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     const fileItem = state.files[state.currentIndex];
     if (fileItem) {
-      const originalSize = fileItem.size;
-      const compressedSize = fileItem.compressedSize || fileItem.size;
-      const choice = compressedSize < originalSize ? 'accepted_compressed' : 'accepted_original';
       // While the candidate is being scored, Enter does nothing rather
       // than fall back to the original.
-      makeDecision(choice);
+      makeDecision(smallestChoice(fileItem));
     }
   } else if (e.key === ' ') {
     e.preventDefault(); // prevent scroll
@@ -840,6 +875,8 @@ onAnalysisChange(fileItem => {
 onPlanChange((fileItem, plan) => {
   fileItem.metadataPlan = plan;
   fileItem.metadataError = null;
+  fileItem.metadataOnly = null;
+  if (fileItem.decision === 'accepted_metadata') returnToPending(fileItem);
   resetCandidate(fileItem);
   if (state.files[state.currentIndex] === fileItem) renderWizardItem();
 });

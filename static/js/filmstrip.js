@@ -84,7 +84,8 @@ function renderFilmstripItems() {
       item.removeAttribute('aria-current');
     }
     const decisionText = fileItem.decision === 'accepted_original' ? ', original accepted'
-      : fileItem.decision === 'accepted_compressed' ? ', compressed accepted' : '';
+      : fileItem.decision === 'accepted_compressed' ? ', compressed accepted'
+        : fileItem.decision === 'accepted_metadata' ? ', original with metadata changes accepted' : '';
     // Phase 2 O05: the optimizer state of a pending image.
     const optState = fileItem.decision === 'pending' ? queueState(fileItem) : null;
     const optText = optState && optState !== 'not-optimized' ? `, optimizer: ${QUEUE_STATES[optState]}` : '';
@@ -97,6 +98,11 @@ function renderFilmstripItems() {
       badge.className = 'filmstrip-item-badge org';
       badge.textContent = 'O';
       badge.title = 'Accepted Original';
+      badge.style.display = 'flex';
+    } else if (fileItem.decision === 'accepted_metadata') {
+      badge.className = 'filmstrip-item-badge org';
+      badge.textContent = 'M';
+      badge.title = 'Accepted Original with metadata changes';
       badge.style.display = 'flex';
     } else if (fileItem.decision === 'accepted_compressed') {
       badge.className = 'filmstrip-item-badge cmp';

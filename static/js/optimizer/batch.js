@@ -30,7 +30,7 @@ export const QUEUE_STATES = {
 // The queue state of one image, from its decision and its optimizer result.
 export function queueState(fileItem) {
   if (fileItem.decision === 'accepted_compressed') return 'accepted';
-  if (fileItem.decision === 'accepted_original') return 'kept-original';
+  if (fileItem.decision === 'accepted_original' || fileItem.decision === 'accepted_metadata') return 'kept-original';
   if (fileItem.batchQueued) return 'queued';
   const opt = fileItem.optimizer;
   if (!opt) return 'not-optimized';

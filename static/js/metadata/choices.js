@@ -46,8 +46,8 @@ export function renderChoices(rows, plan, { hasImmich, onApply }) {
   const form = el('form', 'metadata-choices');
   form.noValidate = true;
   const fieldset = el('fieldset');
-  fieldset.append(el('legend', null, 'Change the date, location or description in the compressed photo'));
-  fieldset.append(el('p', 'field-note', 'Changes are written into the compressed photo with ExifTool, then read back and checked. Camera, lens, exposure and every other tag stay exactly as they are. If you keep the original instead, it stays as it is.'));
+  fieldset.append(el('legend', null, 'Change the date, location or description'));
+  fieldset.append(el('p', 'field-note', 'Changes are written with ExifTool, then read back and checked. Camera, lens, exposure and every other tag stay exactly as they are. "Accept Compressed" and "Original + Changes" include them. "Accept Original" keeps the file as it is.'));
 
   const controls = [];
   for (const { id, label } of EDITABLE) {
@@ -142,10 +142,22 @@ export function renderChoices(rows, plan, { hasImmich, onApply }) {
 
 // What happened to the plan in the compressed photo. blob: the candidate,
 // with `metadata` after a checked write. error: a MetadataWriteError.
-export function renderWriteStatus(container, { plan, blob, error, pending }) {
+// only: the original with the changes (original-only.js), or null.
+export function renderWriteStatus(container, { plan, blob, error, pending, only, originalSize }) {
   container.replaceChildren();
   container.hidden = !plan;
   if (!plan) return;
+  renderCompressedStatus(container, { blob, error, pending });
+  if (only?.blob) {
+    const more = only.blob.size - originalSize;
+    const size = more === 0 ? 'the same size' : `${Math.abs(more).toLocaleString()} bytes ${more > 0 ? 'larger' : 'smaller'}`;
+    container.append(el('p', 'metadata-only-status', `The original with only these changes is ready too: ${size}, picture data unchanged.`));
+  } else if (only?.error && !error) {
+    container.append(el('p', 'metadata-only-status', `The changes could not be written into the original: ${only.error.message}`));
+  }
+}
+
+function renderCompressedStatus(container, { blob, error, pending }) {
   if (error) {
     container.className = 'metadata-write-status is-failed';
     container.append(el('p', null, `The changes could not be written: ${error.message}`));

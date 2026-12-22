@@ -130,7 +130,7 @@ export async function handleUploadQueue(fileList, { quiet = false } = {}) {
         generation: 0, // counts candidates; each new compressed Blob gets the next number
         analysis: null, // see analysis.js
         quality: state.globalQuality,
-        decision: 'pending' // 'pending' | 'accepted_original' | 'accepted_compressed'
+        decision: 'pending' // 'pending' | 'accepted_original' | 'accepted_compressed' | 'accepted_metadata'
       });
     } catch (err) {
       console.error("Error reading file metadata via worker: ", err);

@@ -31,6 +31,8 @@ export const pngInfoGroup = document.getElementById('png-info-group');
 export const allowAbove85 = document.getElementById('allow-above-85');
 
 export const acceptOriginalBtn = document.getElementById('accept-original-btn');
+export const acceptMetadataBtn = document.getElementById('accept-metadata-btn');
+export const acceptMetadataBadge = document.getElementById('accept-metadata-badge');
 export const acceptCompressedBtn = document.getElementById('accept-compressed-btn');
 export const acceptOriginalBadge = document.getElementById('accept-original-badge');
 export const acceptCompressedBadge = document.getElementById('accept-compressed-badge');

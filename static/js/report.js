@@ -33,12 +33,16 @@ export function currentAnalysis(fileItem) {
 }
 
 export function decisionEvidence(fileItem) {
-  const blob = fileItem.compressedBlob;
-  const a = currentAnalysis(fileItem);
+  // M04: the original with metadata changes. Its picture data is identical,
+  // so no similarity score applies.
+  const only = fileItem.decision === 'accepted_metadata';
+  const blob = only ? fileItem.metadataOnly?.blob : fileItem.compressedBlob;
+  const a = only ? null : currentAnalysis(fileItem);
   const sc = a ? (a.full || a.preview) : null;
   const identical = !!(a && a.stats && a.stats.identical);
   let scoreStatus = 'none';
-  if (fileItem.analysis && !a) scoreStatus = 'stale';
+  if (only) scoreStatus = 'same-pixels';
+  else if (fileItem.analysis && !a) scoreStatus = 'stale';
   else if (a) scoreStatus = a.status;
   return {
     decision: fileItem.decision,
@@ -62,6 +66,8 @@ export function decisionEvidence(fileItem) {
     // The optimizer puts this on the Blob it loads, so it describes these
     // exact bytes and no other candidate.
     optimizer: blob && blob.optimizer ? { ...blob.optimizer } : null,
+    // The metadata fields written into these bytes and read back (M03, M04).
+    metadataFields: blob && blob.metadata ? blob.metadata.fields.map(f => f.id) : [],
   };
 }
 
@@ -95,6 +101,8 @@ export const REPORT_COLUMNS = [
   // Phase 3 A04: where the original came from. An Immich library often
   // holds several files with one name, so zipName says which entry is which.
   'zipName', 'source', 'immichAssetId', 'immichChecksum', 'originalSha1Verified', 'immichProtection',
+  // Phase 4 M04: the metadata fields changed in the file kept.
+  'metadataChanged',
 ];
 
 // The names the ZIP uses: a repeated name gets _1, _2 and so on before the
@@ -122,7 +130,9 @@ export function reportRows(files) {
 export function reportRow(fileItem, zipName = null) {
   const e = fileItem.evidence || decisionEvidence(fileItem);
   const accepted = fileItem.decision === 'accepted_compressed';
-  const finalBytes = accepted ? (e.candidateBytes ?? fileItem.compressedSize) : fileItem.size;
+  const only = fileItem.decision === 'accepted_metadata';
+  const finalBytes = accepted ? (e.candidateBytes ?? fileItem.compressedSize)
+    : only ? (e.candidateBytes ?? fileItem.size) : fileItem.size;
   const savedBytes = fileItem.size - finalBytes;
   return {
     name: fileItem.name,
@@ -152,6 +162,7 @@ export function reportRow(fileItem, zipName = null) {
     warnings: [e.scoreReason, ...e.warnings].filter(Boolean).join('; '),
     ...optimizerColumns(fileItem, e),
     ...sourceColumns(fileItem, zipName),
+    metadataChanged: accepted || only ? (e.metadataFields || []).join(' ') : '',
   };
 }
 
@@ -186,6 +197,7 @@ export function reportSummary(rows) {
     scoredFull: full.length,
     unscored: rows.length - full.length,
     acceptedCompressed: accepted.length,
+    acceptedMetadata: rows.filter(r => r.decision === 'accepted_metadata').length,
     acceptedWithoutFullScore: accepted.length - acceptedFull.length,
     optimized: rows.filter(r => r.optimizerStatus && r.optimizerStatus !== 'optimizing').length,
     optimizerRecommended: rows.filter(r => r.optimizerStatus === 'recommended').length,
