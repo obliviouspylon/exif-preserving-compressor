@@ -3,16 +3,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_POLICY, CANCELLED, savings, savingsFailure, qualifyTrial } from '../../static/js/optimizer/policy.js';
-import { runSearch, isBetter, PREVIEW_MARGIN, estimateSeconds, formatEstimate, engineFromUserAgent } from '../../static/js/optimizer/search.js';
+import { runSearch, isBetter, TYPICAL, estimateSeconds, formatEstimate, engineFromUserAgent } from '../../static/js/optimizer/search.js';
 
 const ORIGINAL = 1_000_000;
 
-// A smooth photo: size grows with quality, score too. full = preview - 0.5.
-const smooth = q => ({ bytes: 200_000 + q * 8_000, preview: 30 + q * 0.7, full: 29.5 + q * 0.7, shift: 0.1 });
+// A smooth photo: size grows with quality, score too.
+const smooth = q => ({ bytes: 200_000 + q * 8_000, full: 29.5 + q * 0.7, shift: 0.1 });
 
-// spec(q) -> { bytes, preview, full, shift, scoreError }
+// spec(q) -> { bytes, full, shift, scoreError }
 function fakeRunner(spec, policy) {
-  const log = { encode: [], preview: [], full: [] };
+  const log = { encode: [], full: [] };
   let cancelAt = null;
   const runner = {
     log,
@@ -25,13 +25,8 @@ function fakeRunner(spec, policy) {
       return {
         quality: q, type: 'image/jpeg', originalBytes: ORIGINAL, finalBytes: s.bytes,
         ...savings(ORIGINAL, s.bytes), formatOk: true, candidateIdentity: `id${q}`,
-        rejected: !!saveFail, reasons: saveFail ? [saveFail] : [], preview: null, full: null, qualified: false,
+        rejected: !!saveFail, reasons: saveFail ? [saveFail] : [], full: null, qualified: false,
       };
-    },
-    async preview(t) {
-      log.preview.push(t.quality);
-      t.preview = { scope: 'preview', ssimulacra2: spec(t.quality).preview };
-      return t;
     },
     async full(t) {
       if (t.full || t.rejected) return t;
@@ -64,38 +59,80 @@ const run = (spec, over = {}, opts = {}) => {
 test('Balanced finds the threshold quality within its budget and labels it honestly', async () => {
   const { r, log } = await run(smooth);
   assert.equal(r.status, 'recommended');
-  assert.equal(r.best.quality, 73);
+  // The last check aims a little above the minimum, so 74 is allowed too.
+  assert.ok([73, 74].includes(r.best.quality), `quality ${r.best.quality}`);
   assert.equal(r.complete, false);
   assert.match(r.reasons[0], /Best verified among tested candidates/);
-  assert.ok(log.encode.length <= 8, `encodes ${log.encode.length}`);
+  assert.equal(log.encode[0], 82, 'the current quality comes first');
+  assert.deepEqual(log.encode, log.full, 'every encode that saves enough is checked');
   assert.ok(log.full.length <= 3);
-  assert.deepEqual(log.encode.slice(0, 2), [82, 85]);
   assert.ok(r.trials.every(t => !('blob' in t)));
 });
 
-test('exact previews: Balanced lands on the true minimum', async () => {
-  // Preview equals full: 29.9 + 0.7q >= 80 first at 72.
-  const spec = q => ({ ...smooth(q), preview: 29.9 + q * 0.7, full: 29.9 + q * 0.7 });
-  const { r, log } = await run(spec);
-  assert.equal(PREVIEW_MARGIN, 1);
-  assert.equal(log.full[0], 82, 'the current quality calibrates first');
-  assert.equal(r.best.quality, 72);
+test('the typical curve falls with quality and its colour shift rises', () => {
+  for (let i = 1; i < TYPICAL.length; i++) {
+    assert.ok(TYPICAL[i][0] > TYPICAL[i - 1][0]);
+    assert.ok(TYPICAL[i][1] > TYPICAL[i - 1][1]);
+    assert.ok(TYPICAL[i][2] < TYPICAL[i - 1][2]);
+  }
 });
 
-test('preview passes, full fails: no preview-only acceptance, it steps up', async () => {
-  // Preview is optimistic by 5 points.
-  const spec = q => ({ ...smooth(q), preview: 35 + q * 0.7, full: 29.5 + q * 0.7 });
-  const { r, log } = await run(spec);
-  // 29.5 + 0.7q >= 80 first at 73. Calibration at 82 measures the 5.5
-  // point optimism; the search then checks 74 and the near miss 73.
-  assert.deepEqual(log.full, [82, 74, 73]);
+// The curve of the owner's S23 photo: full score and colour shift.
+const s23 = q => {
+  const pts = [[40, 56.3, 0.65], [49, 61.8, 0.6], [58, 66.3, 0.55], [67, 70.2, 0.39], [76, 75.6, 0.2], [85, 81.5, 0.11]];
+  const i = Math.max(1, pts.findIndex(x => x[0] >= q));
+  const [a, b] = [pts[i - 1], pts[i]];
+  const f = (q - a[0]) / (b[0] - a[0]);
+  return { bytes: 200_000 + q * 8_000, full: a[1] + f * (b[1] - a[1]), shift: a[2] + f * (b[2] - a[2]) };
+};
+
+test('a low minimum score reaches a low quality instead of staying at the current one', async () => {
+  // Preview scores used to send this search to quality 46, then stop at 82.
+  const { r } = await run(s23, { minScore: 70 });
   assert.equal(r.status, 'recommended');
-  assert.equal(r.best.quality, 73);
-  for (const t of r.trials) if (t.full !== null && t.full < 80) assert.equal(t.qualified, false);
+  assert.ok(r.best.quality >= 67 && r.best.quality <= 69, `quality ${r.best.quality}`);
+});
+
+test('a photo far from the typical curve still gets only a verified result', async () => {
+  // 12 points above the curve at 82 and falling twice as fast.
+  const spec = q => ({ ...smooth(q), full: 92 - (82 - q) * 1.4 });
+  const { r, log } = await run(spec);
+  assert.equal(r.status, 'recommended');
+  assert.ok(r.best.full.ssimulacra2 >= 80);
+  assert.ok(r.best.quality < 82);
+  assert.ok(log.full.length <= 3);
+});
+
+test('the colour shift limit steers the search too', async () => {
+  // The score allows quality 41, the colour shift only 60 and above.
+  const spec = q => ({ ...smooth(q), full: 95, shift: q >= 60 ? 0.3 : 0.6 });
+  const { r } = await run(spec);
+  assert.equal(r.status, 'recommended');
+  assert.ok(r.best.quality >= 60 && r.best.quality < 82, `quality ${r.best.quality}`);
+});
+
+test('qualities too large to save enough are skipped without a full check', async () => {
+  // Only quality 70 and below saves 25%. Quality 70 scores 80.
+  const spec = q => ({ bytes: 750_000 + (q - 70) * 20_000, full: 80 + (q - 70) * 0.7, shift: 0.1 });
+  const { r, log } = await run(spec, { minSavedPct: 25 });
+  assert.equal(r.status, 'recommended');
+  assert.equal(r.best.quality, 70);
+  assert.ok(log.full.every(q => q <= 70), log.full.join(' '));
+});
+
+test('a format fault stops the search', async () => {
+  const p = policy({});
+  const runner = fakeRunner(smooth, p);
+  const encode = runner.encode;
+  runner.encode = async q => ({ ...(await encode(q)), formatOk: false, rejected: true, reasons: ['Metadata is missing'] });
+  const r = await runSearch(runner, p, { startQuality: 82, now: () => 0 });
+  assert.equal(r.status, 'no-qualifying-result');
+  assert.equal(runner.log.encode.length, 1);
+  assert.match(r.reasons.join(' '), /Metadata is missing/);
 });
 
 test('a score just below the minimum fails at full precision', async () => {
-  const spec = q => ({ ...smooth(q), preview: 70, full: q === 85 ? 79.99999 : 70 });
+  const spec = q => ({ ...smooth(q), full: q === 85 ? 79.99999 : 70 });
   const { r } = await run(spec, { mode: 'thorough' });
   assert.equal(r.status, 'no-qualifying-result');
   // Displayed as 80.00, still below the minimum.
@@ -107,7 +144,6 @@ test('no saving: every quality is larger than the original, the original is kept
   assert.equal(r.status, 'no-qualifying-result');
   assert.equal(r.best, null);
   assert.equal(log.full.length, 0);
-  assert.equal(log.preview.length, 0);
   assert.match(r.reasons.join(' '), /Not smaller/);
 });
 
@@ -124,8 +160,8 @@ test('Fast stays within 5 encodes and 2 full checks', async () => {
   if (r.status === 'recommended') assert.ok(r.best.full.ssimulacra2 >= 80);
 });
 
-test('when calibration fails and no preview passes, the highest quality is still checked', async () => {
-  const { r, log } = await run(q => ({ ...smooth(q), preview: 90, full: q === 85 ? 81 : 79 }));
+test('when nothing is expected to pass, the highest quality is still checked', async () => {
+  const { r, log } = await run(q => ({ ...smooth(q), full: q === 85 ? 81 : 70 }));
   assert.deepEqual(log.full, [82, 85]);
   assert.equal(r.best.quality, 85);
 });
@@ -143,7 +179,7 @@ test('Thorough on a nonmonotonic encoder finds the true minimum and reports comp
   // Quality 60 is an outlier: smaller than its neighbours and qualifying.
   // A binary search on a smooth curve would not land on it.
   const spec = q => {
-    if (q === 60) return { bytes: 500_000, preview: 70, full: 85, shift: 0.1 };
+    if (q === 60) return { bytes: 500_000, full: 85, shift: 0.1 };
     return smooth(q);
   };
   const { r, log } = await run(spec, { mode: 'thorough' });
@@ -151,7 +187,6 @@ test('Thorough on a nonmonotonic encoder finds the true minimum and reports comp
   assert.equal(r.complete, true);
   assert.match(r.reasons[0], /Smallest qualifying result across the tested quality range/);
   assert.equal(log.encode.length, 46);
-  assert.equal(log.preview.length, 0, 'Thorough does not prune on preview');
   // Every quality above 60 that is larger than the best is size-pruned.
   assert.ok(r.trials.filter(t => t.quality > 60).every(t => t.pruned));
 });
@@ -171,7 +206,7 @@ test('Thorough with no qualifying quality is complete and says so', async () => 
 });
 
 test('cancel returns no recommendation', async () => {
-  const { r } = await run(smooth, {}, { cancelOnEncode: 85 });
+  const { r } = await run(smooth, {}, { cancelOnEncode: 82 });
   assert.equal(r.status, 'cancelled');
   assert.equal(r.best, null);
 });
@@ -186,7 +221,7 @@ test('ties: smaller bytes, then higher score, then higher quality, then identity
 });
 
 test('tied final sizes pick the higher score in Thorough', async () => {
-  const spec = q => (q >= 74 && q <= 75 ? { bytes: 400_000, preview: 90, full: q === 74 ? 85 : 86, shift: 0.1 } : { ...smooth(q), full: 50 });
+  const spec = q => (q >= 74 && q <= 75 ? { bytes: 400_000, full: q === 74 ? 85 : 86, shift: 0.1 } : { ...smooth(q), full: 50 });
   const { r } = await run(spec, { mode: 'thorough' });
   assert.equal(r.best.quality, 75);
 });

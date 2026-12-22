@@ -2,6 +2,8 @@
 
 Date: 2026-12-19. Code: `static/js/optimizer/search.js` and `controller.js`.
 
+Update 2026-12-22: Fast and Balanced no longer use preview scores. The search is described in `docs/phase4/search-by-curve.md`. The sections on preview calibration and the preview rates below are history.
+
 ## Preview calibration
 
 Spec 2.3 steers the Balanced binary search on the preview score plus a fixed margin. On the app's sample photo (2000 × 1225), the 1024 px preview overestimates the full-resolution SSIMULACRA 2 score by about 7 points. Downsampling averages out JPEG blocking.

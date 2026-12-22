@@ -287,7 +287,7 @@ els.table.addEventListener('click', e => {
 });
 
 // ---- rendering ----
-const STAGE = { encode: 'encoding', preview: 'preview score', full: 'full-resolution check' };
+const STAGE = { encode: 'encoding', full: 'full-resolution check' };
 
 function fmtScore(v) {
   return typeof v === 'number' ? v.toFixed(2) : '–';
@@ -358,7 +358,6 @@ function renderTable(fileItem) {
       <td>${t.quality}${mark}</td>
       <td>${formatBytes(t.finalBytes)}</td>
       <td>${t.savedPct.toFixed(1)}%</td>
-      <td>${fmtScore(t.preview)}</td>
       <td>${fmtScore(t.full)}</td>
       <td>${typeof t.colourShift === 'number' ? t.colourShift.toFixed(2) : '–'}</td>
       <td>${t.status}${reason ? `: ${reason}` : ''}</td>

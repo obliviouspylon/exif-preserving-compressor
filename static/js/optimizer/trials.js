@@ -8,7 +8,6 @@
 //            bytes are exactly what a manual encode at that quality gives.
 //            Then the format and metadata check and the savings floors, which
 //            reject a candidate before any scoring (spec 2.3 step 2).
-//   preview  SSIMULACRA 2 on a 1024 px downsample, to steer the search only.
 //   full     SSIMULACRA 2 and pixel statistics on the full arrays. Only a full
 //            trial can qualify (policy.qualifyTrial), and only it measures the
 //            colour shift.
@@ -30,7 +29,7 @@ import { runWorkerTask, cancelWorkerTask } from '../worker-client.js';
 import { ensureDigest } from '../report.js';
 import { isTooLarge, canvasAreaLimit, TOO_LARGE_MESSAGE } from '../canvas-limit.js';
 import {
-  CANCELLED, encoderIdentity, PREVIEW_EDGE, pngSkipReason, savings, savingsFailure, qualifyTrial,
+  CANCELLED, encoderIdentity, pngSkipReason, savings, savingsFailure, qualifyTrial,
 } from './policy.js';
 import { formatFailure } from './format-check.js';
 import { OXIPNG_VERSION, DEFAULT_LEVEL, THOROUGH_LEVEL } from '../png/lossless.js';
@@ -155,7 +154,7 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
   const analysis = new AnalysisClient();
   let cancelled = false;
   let encodeTaskId = null;
-  const stats = { encodes: 0, previews: 0, fullChecks: 0 };
+  const stats = { encodes: 0, fullChecks: 0 };
 
   const check = () => {
     if (cancelled) throw new Error(CANCELLED);
@@ -255,14 +254,14 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
       // rejected, reasons and qualified.
       fixedReasons: formatFail ? [formatFail] : [],
       rejected: false, reasons: [],
-      preview: null, full: null, qualified: false,
+      full: null, qualified: false,
       timings: { encode: encodeMs },
     };
     remember(trial);
     return judge(trial);
   }
 
-  function analyze(trial, scope) {
+  function analyze(trial) {
     return analysis.request({
       // A flattened conversion is scored against the original flattened
       // onto the same colour.
@@ -273,9 +272,8 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
       candidate: trial.blob,
       area,
       areaLimit: canvasAreaLimit(),
-      scope,
-      previewEdge: PREVIEW_EDGE,
-      stats: scope === 'full',
+      scope: 'full',
+      stats: true,
     });
   }
 
@@ -289,8 +287,7 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
     trial.rejected = true;
   }
 
-  // The search tests up to 8 qualities and can come back to one whose file
-  // the cache has dropped. Encoding it again gives the same bytes.
+  // The cache may have dropped the file of a trial that is still to be checked. Encoding it again gives the same bytes.
   async function restoreFile(trial) {
     if (trial.blob) return;
     const again = await encode(trial.quality);
@@ -303,33 +300,11 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
     remember(trial);
   }
 
-  async function preview(trial) {
-    check();
-    if (trial.rejected || trial.preview) return trial;
-    await restoreFile(trial);
-    const res = await analyze(trial, 'preview');
-    check();
-    stats.previews++;
-    if (res.status !== 'ready') {
-      applyFailure(trial, res);
-      return trial;
-    }
-    trial.preview = {
-      scope: res.score.scope,
-      ssimulacra2: res.score.ssimulacra2.score,
-      ssim: res.score.ssim.ssimRaw,
-      measuredWidth: res.score.measuredWidth,
-      measuredHeight: res.score.measuredHeight,
-    };
-    trial.timings.preview = res.timings;
-    return trial;
-  }
-
   async function full(trial) {
     check();
     if (trial.rejected || trial.full) return trial;
     await restoreFile(trial);
-    const res = await analyze(trial, 'full');
+    const res = await analyze(trial);
     check();
     stats.fullChecks++;
     if (res.status !== 'ready') {
@@ -362,7 +337,7 @@ export async function createTrialRunner(fileItem, policy, { encoder: jpegEncoder
 
   return {
     encoder, originalIdentity, stats,
-    encode, preview, full, finish, cancel,
+    encode, full, finish, cancel,
     dispose: () => analysis.dispose(),
   };
 }

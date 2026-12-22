@@ -3,23 +3,25 @@
 // ---------------------------------
 // Chooses which JPEG qualities to test and picks the recommendation. Pure
 // logic over a runner with the trials.js interface:
-//   encode(q) -> trial    preview(trial) -> trial    full(trial) -> trial
+//   encode(q) -> trial    full(trial) -> trial
 // so the unit tests drive it with a synthetic encoder and metric.
 //
-// Fast and Balanced (spec 2.3, default search, with calibration):
-//   1. Test the user's current quality and the policy's highest quality.
-//   2. Fully check the current quality. Its preview minus its full score is
-//      this image's preview offset; the 1024 px preview is optimistic.
-//   3. Binary search for the lowest quality whose preview reaches the
-//      minimum plus the offset plus PREVIEW_MARGIN. A quality rejected for
-//      too little saving caps the search: higher qualities are larger.
-//   4. Fully check the lowest passing quality, or else the highest one just
-//      inside the margin. Each full check can raise the offset, which moves
-//      the search. Repeat while the budgets last.
+// Fast and Balanced (docs/phase4/search-by-curve.md):
+//   1. Encode and fully check the user's current quality.
+//   2. Photos lose score with falling quality along nearly the same curve,
+//      TYPICAL. Shift it to pass through this image's own full checks and
+//      read off the lowest quality that should meet the score and the colour
+//      shift limit.
+//   3. Encode and fully check that quality. Each check moves the curve, and
+//      narrows the range between the highest quality that failed and the
+//      lowest that qualified. Repeat while the budgets last.
+//   A quality rejected for too little saving caps the search: higher
+//   qualities are larger. The curve only picks what to test next. A wrong
+//   curve costs file size, never a candidate that misses the policy.
 //   The result is "best verified among tested candidates", never a proven
 //   optimum: score and size are only nearly monotonic in quality.
 // Thorough: every legal quality, lowest first. Each one that saves enough is
-//   fully checked, with no preview pruning. Once a qualifying result exists,
+//   fully checked, without pruning on a score. Once a qualifying result exists,
 //   a later trial strictly larger than it is size-pruned: it cannot be the
 //   smallest. The search is complete only if every quality was covered with
 //   no failure.
@@ -27,12 +29,53 @@
 // Budgets count distinct qualities tested and fully checked in this run, so
 // a result does not depend on what an earlier run left in the cache.
 
-import { MODES, CANCELLED, savingsFailure } from './policy.js';
+import { MODES, CANCELLED, savingsFailure, savingsLimit } from './policy.js';
 
-// SSIMULACRA 2 points added to the minimum plus the measured offset when
-// steering on the preview score. The offset varies by about 0.5 points
-// across qualities on the sample photo; the margin covers that.
-export const PREVIEW_MARGIN = 1;
+// [quality, SSIMULACRA 2, colour shift]: averages over nine pictures at 15
+// sizes, measured 2026-12-22 in Chromium (docs/phase4/search-by-curve.md).
+export const TYPICAL = [
+  [40, 56.9, 0.62], [43, 58.7, 0.60], [46, 61.4, 0.58], [49, 63.5, 0.54],
+  [52, 64.5, 0.51], [55, 65.8, 0.50], [58, 67.5, 0.49], [61, 68.7, 0.46],
+  [64, 69.5, 0.45], [67, 71.3, 0.36], [70, 73.0, 0.32], [73, 74.8, 0.28],
+  [76, 77.2, 0.22], [79, 78.2, 0.21], [82, 80.4, 0.18], [85, 82.5, 0.14],
+];
+
+// Points added to the minimum score when only one full check is left, so the
+// last one is likely to qualify. A miss costs more when the result in hand is
+// more than FAR qualities above the failed one, and most when there is none.
+const LAST_MARGIN = 0.5;
+const LAST_MARGIN_FAR = 1;
+const LAST_MARGIN_NONE = 1.5;
+const FAR = 5;
+
+// File size grows by about this share per quality step.
+const SIZE_STEP = 0.035;
+
+// Between two points of a table, and along its end lines outside it.
+function interpolate(points, q) {
+  let i = points.findIndex(p => p[0] >= q);
+  if (i === -1) i = points.length - 1;
+  if (i === 0) i = 1;
+  const [a, b] = [points[i - 1], points[i]];
+  return a[1] + ((b[1] - a[1]) * (q - a[0])) / (b[0] - a[0]);
+}
+
+const typicalScore = q => interpolate(TYPICAL.map(([x, score]) => [x, score]), q);
+// The colour shift is compared as a ratio, so its logarithm is used.
+const typicalShift = q => interpolate(TYPICAL.map(([x, , shift]) => [x, Math.log(shift)]), q);
+
+// The typical curve moved to pass through the measured points: between two
+// of them the distance changes evenly, outside them it stays the same.
+function fitted(typical, measured) {
+  const gaps = measured.map(([q, v]) => [q, v - typical(q)]).sort((a, b) => a[0] - b[0]);
+  return q => {
+    if (!gaps.length) return typical(q);
+    if (q <= gaps[0][0]) return typical(q) + gaps[0][1];
+    const last = gaps[gaps.length - 1];
+    if (q >= last[0]) return typical(q) + last[1];
+    return typical(q) + interpolate(gaps, q);
+  };
+}
 
 export const OUTCOME_LABELS = {
   complete: 'Smallest qualifying result across the tested quality range',
@@ -60,7 +103,6 @@ export function trialRow(t, extra = {}) {
     quality: t.quality,
     finalBytes: t.finalBytes,
     savedPct: t.savedPct,
-    preview: t.preview ? t.preview.ssimulacra2 : null,
     full: t.full ? t.full.ssimulacra2 : null,
     colourShift: t.full ? t.full.colourShift : null,
     meanRgbError: t.full ? t.full.meanRgbError : null,
@@ -124,12 +166,6 @@ export async function runSearch(runner, policy, { startQuality = null, onProgres
     trials.set(q, t);
     return t;
   }
-  async function preview(t) {
-    if (t.rejected || t.preview) return t;
-    await wait();
-    progress('preview', t.quality);
-    return runner.preview(t);
-  }
   async function full(t) {
     if (t.rejected && !t.full) return t;
     if (!t.full) {
@@ -170,68 +206,55 @@ export async function runSearch(runner, policy, { startQuality = null, onProgres
   }
 
   async function balancedSearch() {
-    // How far this image's preview score runs above its full score. The
-    // preview downsample averages out JPEG blocking, so it is optimistic:
-    // by about 7 points on the sample photo at qualities 63 to 82.
-    let offset = 0;
-    const target = () => policy.minScore + offset + PREVIEW_MARGIN;
-    const scored = () => [...trials.values()].filter(t => !t.rejected && t.preview);
-    // Failed on its full score, or (unchecked) previewed below the target.
-    const fails = t => (t.full ? !t.qualified : t.preview.ssimulacra2 < target());
-    // Too large to save enough: higher qualities are larger still.
-    const ceiling = () => Math.min(hi + 1, ...[...trials.values()]
-      .filter(t => t.formatOk && savingsFailure(t.originalBytes, t.finalBytes, policy))
-      .map(t => t.quality));
-    const calibrate = t => {
-      if (t.full && typeof t.full.ssimulacra2 === 'number') {
-        offset = Math.max(offset, t.preview.ssimulacra2 - t.full.ssimulacra2);
-      }
-    };
-    const probe = async q => preview(await encode(q));
-
-    // 1. The user's current quality and the highest quality.
-    const first = [];
-    if (Number.isInteger(startQuality) && startQuality >= lo && startQuality <= hi) first.push(startQuality);
-    if (!first.includes(hi)) first.push(hi);
-    for (const q of first) {
-      if (!canEncode(q)) return;
-      await probe(q);
-    }
-
-    // 2. Calibrate on the first of them that saves enough. It is also the
-    // fallback recommendation if it qualifies.
-    const calib = first.map(q => trials.get(q)).find(t => !t.rejected && t.preview);
-    if (calib) {
-      if (!canFull(calib)) return;
-      await full(calib);
-      calibrate(calib);
-    }
-
-    // 3. Binary search on the calibrated preview target, then fully check
-    // the best prospect, recalibrate, and repeat while the budget lasts.
-    for (;;) {
-      const cap = Math.min(ceiling(), best ? best.quality : hi + 1);
-      const top = Math.min(cap, ...scored().filter(t => !fails(t)).map(t => t.quality));
-      const low = Math.max(lo - 1, ...scored().filter(t => t.quality < top && fails(t)).map(t => t.quality));
-      if (low + 1 < top && canEncode(Math.floor((low + top) / 2))) {
-        await probe(Math.floor((low + top) / 2));
+    const checked = () => [...trials.values()].filter(t => t.full && typeof t.full.ssimulacra2 === 'number');
+    let next = Number.isInteger(startQuality) && startQuality >= lo && startQuality <= hi ? startQuality : hi;
+    let cap = hi + 1;   // every quality from here up is too large
+    let jump = 1;       // grows with each rejection in a row for its size
+    while (next !== null && canEncode(next)) {
+      const t = await encode(next);
+      // The same metadata or format fault would hit every quality.
+      if (!t.formatOk) return;
+      if (savingsFailure(t.originalBytes, t.finalBytes, policy)) {
+        cap = Math.min(cap, t.quality);
+        const over = Math.log(t.finalBytes / Math.max(1, savingsLimit(t.originalBytes, policy)));
+        const step = Math.max(1, Math.ceil(over / SIZE_STEP)) * jump;
+        jump *= 2;
+        next = pick(checked(), cap, Math.max(lo, cap - step));
         continue;
       }
-      // Next full check: the lowest unchecked quality that previews at the
-      // target, else the highest one inside the margin below the target.
-      const open = scored().filter(t => !t.full && t.quality < cap);
-      const passes = open.filter(t => !fails(t)).sort((x, y) => x.quality - y.quality);
-      const nearMiss = open.filter(t => fails(t) && t.preview.ssimulacra2 >= policy.minScore + offset)
-        .sort((x, y) => y.quality - x.quality);
-      // With nothing qualified yet, the highest tested quality is the last
-      // chance: check it before reporting "none".
-      const highest = scored().sort((x, y) => y.quality - x.quality)[0];
-      const lastChance = !best && highest && !highest.full && highest.quality < cap ? highest : null;
-      const next = passes[0] || nearMiss[0] || lastChance;
-      if (!next || !canFull(next)) return;
-      await full(next);
-      calibrate(next);
+      jump = 1;
+      if (!canFull(t)) return;
+      await full(t);
+      next = pick(checked(), cap, hi);
+      // No check left: encoding another quality could not lead to a result.
+      if (next !== null && fullyChecked.size >= mode.maxFullChecks) {
+        stopReason = stopReason || 'full-check budget';
+        return;
+      }
     }
+  }
+
+  // The next quality to test, or null when no untested one can be better.
+  // upTo: the highest quality expected to save enough.
+  function pick(checked, cap, upTo) {
+    const top = Math.min(cap, best ? best.quality : hi + 1);
+    const low = Math.max(lo - 1, ...checked.filter(t => !t.qualified && t.quality < top).map(t => t.quality));
+    const open = [];
+    for (let q = low + 1; q < top && q <= upTo; q++) if (!trials.has(q)) open.push(q);
+    if (!open.length) return null;
+    const score = fitted(typicalScore, checked.map(t => [t.quality, t.full.ssimulacra2]));
+    const shift = fitted(typicalShift, checked.filter(t => t.full.colourShift > 0)
+      .map(t => [t.quality, Math.log(t.full.colourShift)]));
+    const passes = (q, margin) => score(q) >= policy.minScore + margin && Math.exp(shift(q)) <= policy.maxColourShift;
+    const isLast = fullyChecked.size === mode.maxFullChecks - 1;
+    let margin = 0;
+    if (isLast) margin = !best ? LAST_MARGIN_NONE : best.quality - low > FAR ? LAST_MARGIN_FAR : LAST_MARGIN;
+    const found = open.find(q => passes(q, margin));
+    if (found !== undefined) return found;
+    // Nothing should pass. With a result in hand, try its lower neighbour
+    // only if it is close; without one, the highest quality is the last chance.
+    const highest = open[open.length - 1];
+    return !best || passes(highest, 0) ? highest : null;
   }
 
   function finish(status, reasons = []) {
@@ -273,24 +296,24 @@ export async function runSearch(runner, policy, { startQuality = null, onProgres
 // runs took within 10% of Chromium's, so the V08 Firefox rates (3 to 4
 // times slower) overstated the time. See docs/phase2/o06-release.md.
 export const RATES = {
-  chromium: { encode: 0.014, preview: 0.055, full: 0.44 },
-  firefox: { encode: 0.016, preview: 0.06, full: 0.46 },
+  chromium: { encode: 0.014, full: 0.44 },
+  firefox: { encode: 0.016, full: 0.46 },
 };
 
 export function engineFromUserAgent(ua = (globalThis.navigator && navigator.userAgent) || '') {
   return /Firefox\//.test(ua) ? 'firefox' : 'chromium';
 }
 
-// The budget gives the most trials; the fewest is one full check. Thorough
-// encodes every quality and fully checks between one and all of them.
+// The budget gives the most trials; the fewest is one full check. Fast and
+// Balanced encode a quality only to check it, or to find it too large.
+// Thorough encodes every quality and fully checks between one and all.
 export function estimateSeconds(policy, megapixels, engine = engineFromUserAgent()) {
   const r = RATES[engine] || RATES.chromium;
   const n = policy.maxQuality - policy.minQuality + 1;
   const mode = MODES[policy.mode];
   const encodes = Math.min(mode.maxEncodes, n);
-  const previews = policy.mode === 'thorough' ? 0 : encodes;
   const fullHigh = Math.min(mode.maxFullChecks, encodes);
-  const fixed = megapixels * (encodes * r.encode + previews * r.preview);
+  const fixed = megapixels * encodes * r.encode;
   return { low: fixed + megapixels * r.full, high: fixed + megapixels * fullHigh * r.full, encodes, fullChecks: fullHigh };
 }
 

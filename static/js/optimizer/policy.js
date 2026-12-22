@@ -27,8 +27,8 @@ export const PRESETS = {
 
 // Spec 2.3 budgets. Thorough covers every legal quality.
 export const MODES = {
-  // Fast has 2 full checks, not the spec's 1: the first one calibrates the
-  // preview score (search.js), the second checks the search's pick.
+  // Fast has 2 full checks, not the spec's 1: the first one places
+  // this image on the typical curve (search.js), the second checks the pick.
   fast: { label: 'Fast', maxEncodes: 5, maxFullChecks: 2 },
   balanced: { label: 'Balanced', maxEncodes: 8, maxFullChecks: 3 },
   thorough: { label: 'Thorough', maxEncodes: Infinity, maxFullChecks: Infinity },
@@ -36,7 +36,6 @@ export const MODES = {
 
 export const QUALITY_LIMIT = 85;      // the app's default encoder cap
 export const QUALITY_LIMIT_HIGH = 100; // with "Allow quality > 85"
-export const PREVIEW_EDGE = 1024;      // spec 2.3: preview scores while searching
 
 export const DEFAULT_POLICY = Object.freeze({
   preset: 'balanced',
@@ -129,6 +128,11 @@ export function pngSkipReason(pngInfo) {
 export function savings(originalBytes, finalBytes) {
   const savedBytes = originalBytes - finalBytes;
   return { savedBytes, savedPct: originalBytes > 0 ? (100 * savedBytes) / originalBytes : 0 };
+}
+
+// The largest file that saves enough.
+export function savingsLimit(originalBytes, policy) {
+  return Math.min(originalBytes - 1, originalBytes - policy.minSavedBytes, originalBytes * (1 - policy.minSavedPct / 100));
 }
 
 export function savingsFailure(originalBytes, finalBytes, policy) {

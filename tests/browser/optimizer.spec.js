@@ -49,8 +49,8 @@ test('a JPEG trial is encoded, checked and scored on full-resolution pixels @com
   const r = await withRunner(page, scene, 'image/jpeg', async ({ makeRunner, trials, policyMod }) => {
     const policy = { ...policyMod.DEFAULT_POLICY, minSavedPct: 0 };
     const runner = await makeRunner(policy);
-    const hi = await runner.full(await runner.preview(await runner.encode(85)));
-    const lo = await runner.full(await runner.preview(await runner.encode(20)));
+    const hi = await runner.full(await runner.encode(85));
+    const lo = await runner.full(await runner.encode(20));
     const encodesBefore = runner.stats.encodes;
     const again = await runner.encode(85);
     const out = {
@@ -63,7 +63,6 @@ test('a JPEG trial is encoded, checked and scored on full-resolution pixels @com
   });
   expect(r.hi.formatOk).toBe(true);
   expect(r.hi.full.scope).toBe('full');
-  expect(r.hi.preview.ssimulacra2).toEqual(expect.any(Number));
   expect(r.hi.full.ssimulacra2).toBeGreaterThan(r.lo.full.ssimulacra2);
   expect(r.hi.full.meanRgbError).toBeLessThan(r.lo.full.meanRgbError);
   expect(r.hi.full.colourShift).toBeLessThan(r.lo.full.colourShift);
@@ -217,7 +216,7 @@ test('Balanced optimization recommends a verified candidate within budget @compr
   expect(r.reasons[0]).toBe('Best verified among tested candidates');
   expect(r.tested.length).toBeLessThanOrEqual(8);
   expect(r.full.length).toBeLessThanOrEqual(3);
-  expect(r.stages).toEqual(expect.arrayContaining(['encode', 'preview', 'full']));
+  expect(r.stages).toEqual(expect.arrayContaining(['encode', 'full']));
   expect(r.best.score).toBeGreaterThanOrEqual(80);
   expect(r.best.rgb).toBeLessThanOrEqual(2);
   expect(r.best.id).toBe(r.manual);
@@ -241,7 +240,7 @@ test('cancelling an optimization gives no recommendation @compress', async ({ pa
   const r = await withRunner(page, scene, 'image/jpeg', async ({ item, policyMod, load }) => {
     const { optimizeImage } = await load('/js/optimizer/controller.js');
     const run = optimizeImage({ ...item, quality: 82, generation: 0 }, policyMod.DEFAULT_POLICY, {
-      onProgress: p => { if (p.stage === 'preview') run.cancel(); },
+      onProgress: p => { if (p.stage === 'full') run.cancel(); },
     });
     const res = await run.promise;
     return { status: res.status, best: res.best };
@@ -564,7 +563,7 @@ test('a different metadata plan is a different trial: new cache key, bytes count
 test('a trial whose file was dropped is encoded again before its full check @compress', async ({ page }) => {
   const r = await withRunner(page, scene, 'image/jpeg', async ({ makeRunner }) => {
     const runner = await makeRunner();
-    const first = await runner.preview(await runner.encode(80));
+    const first = await runner.encode(80);
     const id = first.candidateIdentity;
     for (const q of [60, 61, 62, 63, 64]) await runner.encode(q);
     const dropped = first.evicted && !first.blob;
