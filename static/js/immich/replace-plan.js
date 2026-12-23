@@ -33,7 +33,7 @@ export function readiness({ info, trash, persistent, jobs, unfinished }) {
   if (missing.length) add('blocked', `This API key only reads. A replacement needs a key that also has: ${missing.join(', ')}.`);
   else add('ok', 'The API key has every permission a replacement needs.');
   if (info.versionStatus === 'tested') add('ok', `Immich ${info.version} is a tested version.`);
-  else add('blocked', `Immich ${info.version} is not a tested version.`);
+  else add('warning', `Immich ${info.version} is not a tested version. Try it on photos you can lose first.`);
   if (!trash) add('blocked', 'The trash settings of Immich could not be read.');
   else if (trash.maintenance) add('blocked', 'Immich is in maintenance mode.');
   else if (!trash.enabled || !(trash.days >= 1)) add('blocked', 'The trash is off in Immich, so an original would be deleted for good.');

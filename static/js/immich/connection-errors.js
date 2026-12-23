@@ -42,10 +42,6 @@ export const CONNECTION_ERRORS = {
     title: 'Login session used instead of the key', setup: false,
     message: 'Immich did not use the API key for this request, so something else authenticated it. The app refuses to connect this way. Check the proxy in front of Immich.',
   },
-  'unsupported-version': {
-    title: 'Immich version not supported', setup: false,
-    message: 'This app needs Immich 4.0.0 or later. Update Immich, then connect again.',
-  },
   forbidden: {
     title: 'Permission missing', setup: false,
     message: 'The API key lacks a permission this action needs.',

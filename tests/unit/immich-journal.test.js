@@ -137,7 +137,7 @@ test('storage: persistence and room', async () => {
   assert.equal(await hasRoomFor(480, { storage: {} }), true);
 });
 
-test('readiness: a read-only key, an untested version, no trash and unfinished work each block', () => {
+test('readiness: a read-only key, no trash and unfinished work each block, an untested version warns', () => {
   const good = {
     info: { permissions: Object.keys(REPLACE_PERMISSIONS), version: '4.0.0', versionStatus: 'tested' },
     trash: { enabled: true, days: 30, maintenance: false }, persistent: true, jobs: [{ backupOfferedAt: at }], unfinished: 0,
@@ -145,7 +145,7 @@ test('readiness: a read-only key, an untested version, no trash and unfinished w
   const levels = over => readiness({ ...good, ...over }).filter(r => r.level !== 'ok').map(r => `${r.level}: ${r.text}`);
   assert.deepEqual(levels({}), []);
   assert.match(levels({ info: { ...good.info, permissions: ['asset.read'] } })[0], /^blocked: .*asset\.upload/);
-  assert.match(levels({ info: { ...good.info, versionStatus: 'unverified' } })[0], /^blocked/);
+  assert.match(levels({ info: { ...good.info, versionStatus: 'unverified' } })[0], /^warning/);
   assert.match(levels({ trash: null })[0], /^blocked/);
   assert.match(levels({ trash: { ...good.trash, enabled: false } })[0], /^blocked: .*deleted for good/);
   assert.match(levels({ trash: { ...good.trash, days: 0 } })[0], /^blocked/);

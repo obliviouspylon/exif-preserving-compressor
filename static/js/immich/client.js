@@ -59,7 +59,6 @@ export const defaultApiBase = () => new URL('api/immich', globalThis.location.hr
 export function versionStatus(v) {
   if (!v || !Number.isInteger(v.major)) return 'unknown';
   const text = `${v.major}.${v.minor}.${v.patch}`;
-  if (v.major < 4) return 'unsupported';
   if (v.prerelease !== null && v.prerelease !== undefined) return 'unverified';
   return TESTED_VERSIONS.includes(text) ? 'tested' : 'unverified';
 }
@@ -177,9 +176,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
       if (pong?.res !== 'pong') return fail('not-immich');
       const version = await requestJson(s, 'version', { key: null });
       const status = versionStatus(version);
-      if (status === 'unsupported' || status === 'unknown') {
-        return fail('unsupported-version', { version });
-      }
+      if (status === 'unknown') return fail('not-immich');
 
       // GET /api-keys/me answers only when the API key authenticated the
       // request. Any other answer means Immich used something else, such as a
@@ -213,7 +210,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
       const warnings = [];
       const versionText = `${version.major}.${version.minor}.${version.patch}${version.prerelease != null ? `-rc.${version.prerelease}` : ''}`;
       if (status === 'unverified') {
-        warnings.push(`This app was tested with Immich ${TESTED_VERSIONS.join(', ')}. Version ${versionText} is not yet tested, so some results may be wrong. Browsing and downloads only read from Immich.`);
+        warnings.push(`This app was tested with Immich ${TESTED_VERSIONS.join(', ')}. Version ${versionText} is not tested${version.major !== 4 ? ', and another major version can differ a lot' : ''}, so something may fail or give a wrong result.`);
       }
       const writing = permissions.includes('all') ? ['all'] : permissions.filter(p => !isReadPermission(p));
       if (writing.length) {

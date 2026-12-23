@@ -42,9 +42,9 @@ The original stays in the browser until its replacement is verified and the orig
 The review page lists each one as ready, a warning or blocked:
 
 - the API key has the permissions a replacement needs;
-- the Immich version is tested;
 - the trash is on, keeps photos for at least one day, and Immich is not in maintenance mode;
 - no earlier replacement is unfinished;
+- the Immich version is tested (warning);
 - the browser keeps the data (warning);
 - the originals were offered as a ZIP (warning).
 

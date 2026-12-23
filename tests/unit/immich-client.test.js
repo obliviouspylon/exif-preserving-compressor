@@ -44,11 +44,12 @@ test('the search filter fields the client may send exist in the v4.0.0 SearchFil
   for (const f of SEARCH_FILTER_FIELDS) assert.ok(fields.includes(f), f);
 });
 
-test('version status: 4.0.0 is tested, later releases unverified, older unsupported', () => {
+test('version status: 4.0.0 is tested, every other release only unverified', () => {
   assert.equal(versionStatus({ major: 4, minor: 0, patch: 0, prerelease: null }), 'tested');
   assert.equal(versionStatus({ major: 4, minor: 1, patch: 0, prerelease: null }), 'unverified');
   assert.equal(versionStatus({ major: 4, minor: 0, patch: 0, prerelease: 3 }), 'unverified');
-  assert.equal(versionStatus({ major: 3, minor: 4, patch: 3, prerelease: null }), 'unsupported');
+  assert.equal(versionStatus({ major: 3, minor: 4, patch: 3, prerelease: null }), 'unverified');
+  assert.equal(versionStatus({ major: 5, minor: 0, patch: 0, prerelease: null }), 'unverified');
   assert.equal(versionStatus({}), 'unknown');
 });
 
@@ -118,19 +119,15 @@ test('a login cookie that reaches Immich anyway is refused', async () => {
   assert.equal(c.connected, false);
 });
 
-test('unverified and unsupported versions', async () => {
-  for (const [version, expected] of [[{ major: 4, minor: 1, patch: 0 }, 'unverified'], [{ major: 3, minor: 4, patch: 3 }, 'unsupported-version']]) {
+test('another version connects with a warning, never a refusal', async () => {
+  for (const [version, expected] of [[{ major: 4, minor: 1, patch: 0 }, /4\.1\.0 is not tested, so/], [{ major: 3, minor: 4, patch: 3 }, /another major version/], [{ major: 5, minor: 0, patch: 0 }, /another major version/]]) {
     const other = await startMockImmich({ keys: KEYS, version });
     const otherPhoto = await startPhotoServer(other.origin);
     try {
       const r = await client(undefined, otherPhoto.apiBase).connect('read-key');
-      if (expected === 'unverified') {
-        assert.equal(r.ok, true);
-        assert.equal(r.versionStatus, 'unverified');
-        assert.match(r.warnings[0], /not yet tested/);
-      } else {
-        assert.equal(r.kind, expected);
-      }
+      assert.equal(r.ok, true);
+      assert.equal(r.versionStatus, 'unverified');
+      assert.match(r.warnings[0], expected);
     } finally {
       await otherPhoto.close();
       await other.close();
