@@ -1415,6 +1415,20 @@ body[data-view="wizard"] .container {
   scrollbar-width: thin;
 }
 
+/* Reviewed photos: as many as fit in one row, or all of them. */
+#filmstrip-accepted {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: 68px;
+  overflow: hidden;
+}
+
+#filmstrip-accepted.is-open {
+  height: auto;
+  max-height: 32vh;
+  overflow-y: auto;
+}
+
 .filmstrip-placeholder {
   font-size: var(--fs-xs);
   color: var(--text-muted);
@@ -1503,7 +1517,7 @@ body[data-view="wizard"] .container {
 .filmstrip-item-badge {
   position: absolute;
   top: 3px;
-  right: 3px;
+  left: 3px;
   width: 16px;
   height: 16px;
   border-radius: var(--r-sm);
@@ -1659,11 +1673,25 @@ body[data-view="wizard"] .container {
     flex: 1 1 auto;
   }
 
-  .layout-sidebar .filmstrip {
-    flex-wrap: wrap;
-    max-height: 40vh;
-    overflow-x: hidden;
-    overflow-y: auto;
+  .layout-sidebar .filmstrip,
+  .layout-sidebar #filmstrip-accepted {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .layout-sidebar .filmstrip-item {
+    width: 100%;
+  }
+
+  .layout-sidebar .filmstrip-placeholder {
+    grid-column: 1 / -1;
+  }
+
+  .layout-sidebar #accepted-show-all-btn {
+    display: none;
   }
 
   .layout-sidebar #complete-wizard-btn {
@@ -1836,6 +1864,19 @@ body[data-view="wizard"] .container {
 
 .finish-problems {
   padding-left: 18px;
+}
+
+#run-dialog-workers {
+  width: auto;
+  margin-left: 8px;
+  padding: 6px 10px;
+}
+
+.run-now-list {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
 }
 
 .run-now {

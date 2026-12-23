@@ -1,8 +1,9 @@
-// Replaces confirmed photos from start to end, one at a time: prepare,
+// Replaces confirmed photos from start to end, a few at a time: prepare,
 // upload, copy the Immich values, check, and move the original to the trash.
 // The steps and their checks are those of staging.js, upload.js and trash.js.
 // This file only runs them in order, so both ways through the app are equally
-// safe. Finishing one photo before the next also keeps only its files stored.
+// safe. Taking each photo to its end before the next one also
+// keeps only the files of a few photos stored.
 import { hasRoomFor } from './browser-guards.js';
 import { approvedBlob, isUncommitted } from './replace-plan.js';
 import { preparePhoto } from './staging.js';
@@ -12,6 +13,7 @@ import { finishBatch, sentBefore, uploadBatch } from './upload.js';
 
 // A photo the user confirms: from the compressor with the file they approved,
 // or a record an earlier run left behind.
+export const MAX_WORKERS = 4;
 export const itemFor = fileItem => ({ name: fileItem.name, fileItem, blob: approvedBlob(fileItem), jobId: null, status: 'queued', message: '' });
 export const itemForJob = job => ({ name: job.source.name, fileItem: null, blob: null, jobId: job.id, assetId: job.source.assetId, status: 'queued', message: '' });
 
@@ -20,6 +22,7 @@ export const itemForJob = job => ({ name: job.source.name, fileItem: null, blob:
 //   waiting   Immich has not read the new photo yet, try again later
 //   kept      nothing was added to Immich, the original is as it was
 //   attention uploaded, but not finished
+// rejected: a check turned the photo down, so trying again changes nothing.
 const statusOf = (r, job) => {
   if (job?.state === 'COMPLETE') return 'done';
   if (r.wait) return 'waiting';
@@ -28,7 +31,7 @@ const statusOf = (r, job) => {
 
 async function prepared(c, item) {
   const { fileItem, blob } = item;
-  if (fileItem && (!blob || approvedBlob(fileItem) !== blob)) return { ok: false, message: 'You changed your decision after you confirmed.' };
+  if (fileItem && (!blob || approvedBlob(fileItem) !== blob)) return { ok: false, changed: true, message: 'You changed your decision after you confirmed.' };
   const job = await c.stored(item.jobId ?? fileItem?.stagedJobId);
   if (job?.state === 'CANDIDATE_STAGED' && (!blob || job.candidate.sha256 === blob.sha256) && (await c.store.withFiles([job.id])).has(job.id)) return { ok: true, job };
   if (!fileItem) return { ok: false, message: 'Its files are no longer in this browser. Choose the photo again in the library.' };
@@ -70,31 +73,40 @@ const DOING = {
 };
 
 // Runs the items and changes their status, message, doing and jobId.
-// onUpdate({ index, part }) reports the progress inside one photo as a
-// fraction. Returns
+// workers: how many photos are under way at the same time. The steps of one
+// photo stay in order, and each photo has its own lock and record. A fault
+// lets the photos under way end and starts no others.
+// onUpdate({ index, part, value }) reports the progress inside one photo as a
+// fraction, and the sum over all photos. Returns
 // { stopped }: why the rest was not started, or null.
 export async function replaceItems(items, options = {}) {
-  const { onUpdate = () => {}, ...rest } = options;
+  const { onUpdate = () => {}, workers = 1, ...rest } = options;
   const c = context(rest);
-  let last = { index: 0, part: 0 };
-  const update = next => {
-    last = next;
-    onUpdate(next);
+  const parts = items.map(() => 0);
+  const update = (index, part) => {
+    parts[index] = part;
+    onUpdate({ index, part, value: parts.reduce((n, p) => n + p, 0) });
   };
-  rest.onStage = job => {
-    const doing = DOING[job.state];
-    if (!doing) return;
-    items[last.index].doing = doing;
-    onUpdate(last);
-  };
-  for (const [index, item] of items.entries()) {
-    if (c.signal?.aborted) return { stopped: 'Stopped.' };
+  let next = 0;
+  let stopped = null;
+
+  const runOne = async index => {
+    const item = items[index];
     item.status = 'working';
     item.message = '';
+    item.rejected = false;
     item.doing = 'Checking the photo…';
+    const mine = {
+      ...rest,
+      onStage: job => {
+        if (!DOING[job.state]) return;
+        item.doing = DOING[job.state];
+        update(index, parts[index]);
+      },
+    };
     let r;
     try {
-      r = await replaceOne(c, item, rest, part => update({ index, part }));
+      r = await replaceOne(c, item, mine, part => update(index, part));
     } catch (err) {
       r = { ok: false, stop: true, message: isAbort(err) ? 'Stopped.' : err?.message || String(err) };
     }
@@ -114,8 +126,20 @@ export async function replaceItems(items, options = {}) {
       r = { ...r, stop: true, message: r.message || err?.message || String(err) };
     }
     item.message = item.status === 'done' ? '' : r.message ?? '';
-    update({ index, part: 1 });
-    if (r.stop && item.status !== 'waiting' && item.status !== 'done') return { stopped: r.message };
-  }
-  return { stopped: null };
+    item.rejected = item.status === 'kept' && !r.stop && !r.changed;
+    update(index, 1);
+    if (r.stop && item.status !== 'waiting' && item.status !== 'done') stopped ??= r.message;
+  };
+
+  const worker = async () => {
+    while (next < items.length && stopped === null) {
+      if (c.signal?.aborted) {
+        stopped = 'Stopped.';
+        return;
+      }
+      await runOne(next++);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, workers), MAX_WORKERS, items.length) }, worker));
+  return { stopped };
 }

@@ -68,26 +68,21 @@ export function scrollActiveItemIntoView() {
   const container = activeItem.parentElement;
   if (!container) return;
 
-  const isHorizontal = (currentLayout === 'underneath' || window.innerWidth <= 900);
-  if (isHorizontal) {
-    const containerWidth = container.clientWidth;
-    const itemWidth = activeItem.offsetWidth;
-    const itemLeft = activeItem.offsetLeft;
-    const scrollLeftTarget = itemLeft - (containerWidth / 2) + (itemWidth / 2);
-    container.scrollTo({
-      left: scrollLeftTarget,
-      behavior: scrollBehavior()
-    });
-  } else {
-    const containerHeight = container.clientHeight;
-    const itemHeight = activeItem.offsetHeight;
-    const itemTop = activeItem.offsetTop;
-    const scrollTopTarget = itemTop - (containerHeight / 2) + (itemHeight / 2);
-    container.scrollTo({
-      top: scrollTopTarget,
-      behavior: scrollBehavior()
-    });
+  // In the sidebar both strips scroll together.
+  const sidebar = activeItem.closest('.filmstrip-container');
+  if (currentLayout === 'sidebar' && window.innerWidth > 900) {
+    const item = activeItem.getBoundingClientRect();
+    const box = sidebar.getBoundingClientRect();
+    if (item.top < box.top || item.bottom > box.bottom) {
+      sidebar.scrollTo({ top: sidebar.scrollTop + item.top - box.top - (box.height - item.height) / 2, behavior: scrollBehavior() });
+    }
+    return;
   }
+
+  container.scrollTo({
+    left: activeItem.offsetLeft - (container.clientWidth - activeItem.offsetWidth) / 2,
+    behavior: scrollBehavior()
+  });
 }
 
 function scrollBehavior() {

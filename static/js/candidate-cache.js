@@ -17,6 +17,7 @@ export function markShown(fileItem) {
 }
 
 function droppable(f) {
+  if (f.accepting) return { candidate: 0, metadataOnly: 0 }; // Accept All Optimal is using them
   return {
     candidate: f.decision !== 'accepted_compressed' ? f.compressedBlob?.size || 0 : 0,
     metadataOnly: f.decision !== 'accepted_metadata' ? f.metadataOnly?.blob?.size || 0 : 0,

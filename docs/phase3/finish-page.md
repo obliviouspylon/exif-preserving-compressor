@@ -8,7 +8,7 @@ The one-button replacement passed on a real Immich server with a test user (2026
 
 | File | Job |
 |---|---|
-| `static/js/immich/replace-run.js` | Runs all steps for each photo, one photo after the other |
+| `static/js/immich/replace-run.js` | Runs all steps for each photo, up to four photos at the same time |
 | `static/js/immich/finish-ui.js` | The page, the confirmation and the tray |
 | `static/js/immich/history.js`, `history-ui.js` | The list of replaced photos |
 | `static/js/immich/replace-ui.js` | "Replacement details", with separate buttons for each step |
@@ -17,13 +17,26 @@ The one-button replacement passed on a real Immich server with a test user (2026
 
 The user confirms once. That covers the upload, the copied values and the move of the originals to the trash. The dialog names the number of photos, how long the originals can be restored, and that a phone may upload an original again. The longer notes are folded.
 
-For each photo the app then prepares the files, uploads the new one, copies the Immich values, compares both photos and moves the original to the trash. The checks are the ones of [A09](a09-upload.md), [A10](a10-copy-values.md) and [A11](a11-trash.md). One photo is finished before the next one starts, so the browser stores only the files of the current photo and of photos that are not finished.
+For each photo the app then prepares the files, uploads the new one, copies the Immich values, compares both photos and moves the original to the trash. The checks are the ones of [A09](a09-upload.md), [A10](a10-copy-values.md) and [A11](a11-trash.md). The browser stores only the files of the photos under way and of photos that are not finished.
 
 A photo whose file changed after the confirmation is left out.
 
+## Several photos at the same time
+
+The dialog asks how many photos to replace at the same time, 1 to 4, and the browser remembers it. The default is 2. The steps of one photo stay in order: its original goes to the trash only after its own checks passed. Each photo has its own lock and its own record in the journal.
+
+What changes with more photos at the same time:
+
+- Immich gets more work at once: reading files, making previews and looking for faces. On a slow server more photos may end as "Waiting for Immich".
+- After a fault no other photo starts, but up to three others may be halfway. They go on to their end. So a fault can touch up to four photos and not one.
+- Each photo under way needs memory and browser storage for its original and its new file.
+- The limit is 4, because a browser opens six connections to a server at most, and each photo reads several things at once.
+
+The unit tests run two photos at once against the mock of Immich. Several at once have not run on a real server yet.
+
 ## What the user sees
 
-During a run the page shows a bar for the whole batch. Below it are the picture and the name of the current photo, and the step it is in.
+During a run the page shows a bar for the whole batch. Below it are the picture and the name of each photo under way, and the step it is in.
 
 | Result | Meaning |
 |---|---|
@@ -35,6 +48,10 @@ During a run the page shows a bar for the whole batch. Below it are the picture 
 "Try again" goes on where each photo stopped. It never uploads a file twice.
 
 On every other page a tray at the bottom shows the progress. After a closed tab, it offers to finish the photos that were left behind, with a new confirmation.
+
+## Photos that cannot be replaced
+
+A photo that a check turns down, such as a live photo, leaves the compressor when the user goes to another page. The finish page still names it with the reason. A photo stays in the compressor when the run stopped before it, or when Immich or the connection failed, because it can be tried again.
 
 ## Replaced photos
 

@@ -408,15 +408,16 @@ test.describe('upload', () => {
     await page.getByRole('button', { name: 'Replace in Immich' }).click();
     const dialog = page.getByRole('dialog', { name: 'Replace 2 photos in Immich?' });
     await expect(dialog).toContainText('You can restore them for 30 days.');
+    await expect(dialog.getByLabel('Photos at the same time')).toHaveValue('2');
     const dialogScan = await new AxeBuilder({ page }).include('#run-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(dialogScan.violations.map(v => v.id)).toEqual([]);
     expect(mock.writes).toEqual([]);
     await dialog.getByRole('button', { name: 'Replace 2 photos' }).click();
     await expect(page.locator('#run-title')).toHaveText('Replacing photos');
     await expect(page.locator('#ready-card')).toBeHidden();
-    await expect(page.locator('#run-now-name')).toHaveText('scene.jpg');
-    await expect(page.locator('#run-now-step')).toHaveText(/…$/);
-    await expect(page.locator('#run-now img')).toHaveAttribute('src', /./);
+    await expect(page.locator('.run-now-name').first()).toHaveText('scene.jpg');
+    await expect(page.locator('.run-now-step').first()).toHaveText(/…$/);
+    await expect(page.locator('.run-now img').first()).toHaveAttribute('src', /./);
 
     // The run goes on while the user is on another page.
     await page.locator('#gallery-title').evaluate(async () => (await import('./js/immich/connection-ui.js')).openLibrary());
@@ -465,7 +466,17 @@ test.describe('upload', () => {
 
     await page.getByRole('button', { name: 'Choose more photos' }).click();
     await expect(page.locator('#view-gallery')).toBeVisible();
-    await expect(page.locator('#gallery-return-btn')).toHaveText('Return to compressor (1)');
+    // The photo that cannot be replaced left the compressor too.
+    await expect(page.locator('#gallery-return-btn')).toBeHidden();
+
+    // A photo added in Immich meanwhile shows after "Refresh".
+    const fresh = page.getByRole('checkbox', { name: 'Select fresh.jpg', exact: true });
+    await expect(page.locator('#gallery-status')).toContainText('loaded');
+    const copy = structuredClone(mock.state.assets.find(a => a.dto.originalFileName === 'scene.jpg').dto);
+    mock.state.assets.push({ ...mock.state.assets[0], dto: { ...copy, id: 'a0000000-0000-4000-8000-000000000777', originalFileName: 'fresh.jpg' } });
+    await expect(fresh).toHaveCount(0);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(fresh).toHaveCount(1);
   });
 
   test('a photo left behind by a closed tab is offered in the tray and finished @compress', async ({ page }) => {

@@ -12,7 +12,11 @@ import { dropOptimization } from './optimizer-ui.js';
 import { switchView } from './views.js';
 import { immich } from './immich/client.js';
 import { openLibrary } from './immich/connection-ui.js';
+import { approvalChanged } from './approval.js';
 import { queueState, QUEUE_STATES } from './optimizer/batch.js';
+
+const acceptedLabel = document.getElementById('accepted-label');
+const showAllBtn = document.getElementById('accepted-show-all-btn');
 
 function initFilmstripDOM() {
   state.files.forEach((fileItem, idx) => {
@@ -52,7 +56,7 @@ function initFilmstripDOM() {
     remove.title = 'Remove from this batch';
     remove.setAttribute('aria-label', `Remove ${fileItem.name} from this batch`);
     remove.innerHTML = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>';
-    remove.addEventListener('click', () => removePending(fileItem));
+    remove.addEventListener('click', () => removePhoto(fileItem));
 
     const cell = document.createElement('div');
     cell.className = 'filmstrip-cell';
@@ -64,13 +68,21 @@ function initFilmstripDOM() {
   });
 }
 
-// Takes a photo that is not reviewed yet out of the batch. The file itself
+// Takes a photo out of the batch, reviewed or not. The file itself
 // and Immich are not touched, so it can be added again.
-function removePending(fileItem) {
+function removePhoto(fileItem) {
   const index = state.files.indexOf(fileItem);
-  if (index === -1 || fileItem.decision !== 'pending') return;
+  if (index === -1) return;
+  const strip = fileItem.filmstripDom.parentElement;
+  const place = [...strip.children].indexOf(fileItem.filmstripDom);
   const wasShown = index === state.currentIndex;
   dropOptimization(fileItem);
+  if (fileItem.decision !== 'pending') {
+    // Its approval goes too, with a copy prepared for Immich.
+    fileItem.decision = 'pending';
+    fileItem.evidence = null;
+    approvalChanged(fileItem);
+  }
   removeFiles(f => f === fileItem);
   if (!state.files.length) {
     if (immich.connected) openLibrary();
@@ -85,8 +97,8 @@ function removePending(fileItem) {
   }
   renderWizardItem();
   renderFilmstrip();
-  const target = filmstripPending.querySelectorAll('.filmstrip-remove');
-  if (target.length) target[Math.min(index, target.length - 1)].focus();
+  const target = strip.querySelectorAll('.filmstrip-remove');
+  if (target.length) target[Math.min(place, target.length - 1)].focus();
   else completeWizardBtn.focus();
 }
 
@@ -116,7 +128,6 @@ function renderFilmstripItems() {
     const cell = fileItem.filmstripDom;
     const item = fileItem.filmstripItemDom;
     if (!cell) return;
-    cell.querySelector('.filmstrip-remove').hidden = fileItem.decision !== 'pending';
 
     // Ensure index dataset is updated if files are spliced
     item.dataset.index = idx;
@@ -161,7 +172,9 @@ function renderFilmstripItems() {
 
     const targetContainer = fileItem.decision === 'pending' ? filmstripPending : filmstripAccepted;
     if (cell.parentElement !== targetContainer) {
-      targetContainer.appendChild(cell);
+      // The latest decision comes first, where the short strip shows it.
+      if (targetContainer === filmstripAccepted) targetContainer.prepend(cell);
+      else targetContainer.appendChild(cell);
     }
 
     if (fileItem.decision === 'pending') {
@@ -189,7 +202,7 @@ function renderFilmstripItems() {
       pendingLabel.classList.add('is-done');
     }
   } else {
-    filmstripPending.style.display = 'flex';
+    filmstripPending.style.display = ''; // app.css: a row, or a grid in the sidebar
     completeWizardBtn.style.display = 'none';
     if (pendingLabel) {
       pendingLabel.textContent = 'Remaining';
@@ -212,8 +225,24 @@ function renderFilmstripItems() {
     }
   }
 
+  acceptedLabel.textContent = acceptedCount ? `Reviewed (${acceptedCount.toLocaleString()})` : 'Reviewed';
+  updateShowAll();
   updateCompletionToast(pendingCount);
 }
+
+// The reviewed photos show one row. "Show all" opens the rest.
+function updateShowAll() {
+  const open = filmstripAccepted.classList.contains('is-open');
+  showAllBtn.hidden = !open && filmstripAccepted.scrollHeight <= filmstripAccepted.clientHeight + 4;
+  showAllBtn.textContent = open ? 'Show less' : 'Show all';
+  showAllBtn.setAttribute('aria-expanded', String(open));
+}
+showAllBtn.addEventListener('click', () => {
+  filmstripAccepted.classList.toggle('is-open');
+  filmstripAccepted.scrollTop = 0;
+  updateShowAll();
+});
+new ResizeObserver(updateShowAll).observe(filmstripAccepted);
 
 function updateCompletionToast(pendingCount) {
   if (pendingCount > 0) {

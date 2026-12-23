@@ -430,6 +430,43 @@ test.describe('batch optimization', () => {
     await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
   });
 
+  test('an optimized photo opens with its score, and Accept All Optimal takes it at once @compress', async ({ page }) => {
+    await openWizard(page, [scene, sample]);
+    await page.click('#batch-start-btn');
+    await expect(batchStatus(page)).toContainText('Batch finished: 2 images', { timeout: 120_000 });
+    // Not scored again: the button is ready as soon as the photo shows.
+    const states = await page.evaluate(async () => {
+      const { state } = await import('./js/state.js');
+      const { approvalState } = await import('./js/analysis.js');
+      return state.files.filter(f => f.optimizer.status === 'recommended').map(f => [f.analysis.status, f.analysis.full.scope, approvalState(f).allowed]);
+    });
+    expect(states).toEqual([['ready', 'full', true]]);
+    await thumb(page, 'mesh-gradient-2000x1225.jpg').click();
+    await expect(page.locator('#accept-compressed-btn')).toBeEnabled({ timeout: 2_000 });
+    await expect(page.locator('#analysis-score')).toContainText('SSIMULACRA 2');
+    await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready');
+    page.on('dialog', d => d.accept());
+    await page.click('#accept-all-optimal-btn');
+    await expect(page.locator('#accept-status')).toContainText('2 photos accepted.', { timeout: 60_000 });
+    await expect(page.locator('#filmstrip-accepted .filmstrip-item')).toHaveCount(2);
+    await expect(page.locator('#complete-wizard-btn')).toBeVisible();
+  });
+
+  test('Accept All Optimal goes on after a photo that fails, and says so @compress', async ({ page }) => {
+    await openWizard(page, [scene, sample]);
+    await page.evaluate(async () => {
+      const { state } = await import('./js/state.js');
+      const f = state.files[1];
+      f.compressionPromise = Promise.reject(new Error('broken'));
+      f.compressionPromise.catch(() => {});
+      f.compressionPromise.qualityTag = f.quality;
+      f.compressedBlob = null;
+    });
+    page.on('dialog', d => d.accept());
+    await page.click('#accept-all-optimal-btn');
+    await expect(page.locator('#accept-status')).toContainText('1 photo accepted. Could not be compressed: mesh-gradient-2000x1225.jpg. 1 photo left to review.', { timeout: 60_000 });
+  });
+
   test('an image the user has decided is never queued @compress', async ({ page }) => {
     await openWizard(page, [scene, sample]);
     await expect(page.locator('#accept-original-btn')).toBeEnabled();

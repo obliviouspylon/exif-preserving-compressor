@@ -5,7 +5,7 @@ import { immich } from './client.js';
 import { requestPersistence } from './browser-guards.js';
 import { isUnclear, isUnfinished } from './journal.js';
 import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, approvedBlob, missingPermissions, replacementChoice } from './replace-plan.js';
-import { itemFor, itemForJob, replaceItems } from './replace-run.js';
+import { MAX_WORKERS, itemFor, itemForJob, replaceItems } from './replace-run.js';
 import { onRestore, showThumb } from './history-ui.js';
 import { isBusy, reloadRecords, runTask, say } from './replace-ui.js';
 import { trashProblem } from './trash.js';
@@ -13,6 +13,8 @@ import { openConnection, openLibrary } from './connection-ui.js';
 import { removeFiles } from '../upload.js';
 import { state } from '../state.js';
 import { switchView } from '../views.js';
+import { renderWizardItem } from '../wizard.js';
+import { renderFilmstrip } from '../filmstrip.js';
 import { formatBytes } from '../format.js';
 
 const $ = id => document.getElementById(id);
@@ -44,6 +46,15 @@ let seen = true; // whether the user saw how the run ended
 let hidden = false; // the tray's note about earlier photos was closed
 let problem = '';
 let days = 30; // how long Immich keeps its trash
+
+// How many photos are replaced at the same time. The browser remembers it.
+const WORKERS_KEY = 'replace.workers';
+const workersSelect = $('run-dialog-workers');
+{
+  const saved = Number(localStorage.getItem(WORKERS_KEY));
+  workersSelect.value = String(Number.isInteger(saved) && saved >= 1 && saved <= MAX_WORKERS ? saved : 2);
+}
+workersSelect.addEventListener('change', () => localStorage.setItem(WORKERS_KEY, workersSelect.value));
 
 const having = status => (run?.items ?? []).filter(i => i.status === status);
 const inRun = f => run?.items.some(i => i.fileItem === f && !['kept', 'queued'].includes(i.status));
@@ -123,8 +134,9 @@ async function start(items, { quiet = false } = {}) {
   try {
     ({ stopped } = await runTask(signal => replaceItems(items, {
       signal,
-      onUpdate: ({ index, part }) => {
-        mine.value = index + part;
+      workers: Number(workersSelect.value),
+      onUpdate: ({ part, value }) => {
+        mine.value = value;
         say(`Replacing photos: ${having('done').length} of ${mine.items.length} done…`);
         renderFinish();
         // The photo moves to the list below.
@@ -134,10 +146,16 @@ async function start(items, { quiet = false } = {}) {
   } catch (err) {
     stopped = err?.message || String(err);
   }
-  for (const i of mine.items) if (i.status === 'done' && i.fileItem) i.fileItem.replaced = true;
+  for (const i of mine.items) {
+    if (!i.fileItem) continue;
+    if (i.status === 'done') i.fileItem.replaced = true;
+    // A decision changed since then is about another file.
+    i.fileItem.rejected = !!i.rejected && approvedBlob(i.fileItem) === i.blob;
+  }
   mine.active = false;
   if (!quiet) mine.stopped = stopped;
   if (state.currentView === 'summary') seen = true;
+  else dropHandled();
   await reloadRecords();
   document.dispatchEvent(new Event('librarychange'));
   if (run !== mine) return;
@@ -172,7 +190,7 @@ function renderRun() {
   runProgress.max = run.todo ?? 1;
   runProgress.value = run.value;
 
-  renderNow(run.active ? having('working')[0] : null);
+  renderNow(run.active ? having('working') : []);
 
   const parts = [];
   if (run.active) parts.push(`${done.length.toLocaleString()} of ${run.items.length.toLocaleString()} done. Keep this tab open.`);
@@ -180,6 +198,8 @@ function renderRun() {
     const saved = done.reduce((n, i) => n + (i.fileItem && i.blob ? i.fileItem.size - i.blob.size : 0), 0);
     if (saved > 0) parts.push(`${formatBytes(saved)} is freed when Immich empties its trash.`);
     if (waiting) parts.push(`${count(waiting)} ${waiting === 1 ? 'waits' : 'wait'} for Immich to read the new ${waiting === 1 ? 'file' : 'files'}. The app goes on by itself while it is open.`);
+    const rejected = run.items.filter(i => i.rejected).length;
+    if (rejected) parts.push(`${count(rejected)} cannot be replaced and ${rejected === 1 ? 'leaves' : 'leave'} the compressor.`);
     if (run.stopped) parts.push(`It stopped early: ${run.stopped}`);
   }
   put($('run-text'), parts.join(' '));
@@ -200,28 +220,53 @@ function renderRun() {
   $('run-retry-btn').disabled = isBusy();
 }
 
-// The photo that is worked on: its picture, its name and the step.
-let nowItem = null;
-function renderNow(item) {
-  $('run-now').hidden = !item;
-  if (item && item !== nowItem) {
-    const img = document.createElement('img');
-    img.alt = '';
-    const f = item.fileItem;
-    if (f) img.src = f.thumbnail || f.originalUrl;
-    else if (item.assetId) showThumb(img, item.assetId);
-    $('run-now-thumb').replaceChildren(img);
-    put($('run-now-name'), item.name);
+// The photos under way: picture, name and step of each. A row stays the same
+// element while its photo is worked on, so the pictures do not flicker.
+const nowRows = new Map(); // item to { row, step }
+function nowRow(item) {
+  const row = document.createElement('li');
+  row.className = 'run-now';
+  const img = document.createElement('img');
+  img.alt = '';
+  const f = item.fileItem;
+  const assetId = item.assetId ?? f?.source?.assetId;
+  if (f) {
+    // The photo may have left the compressor, and its picture with it.
+    img.addEventListener('error', () => showThumb(img, assetId), { once: true });
+    img.src = f.thumbnail || f.originalUrl;
+  } else showThumb(img, assetId);
+  const text = document.createElement('div');
+  const name = document.createElement('div');
+  name.className = 'run-now-name';
+  name.textContent = item.name;
+  const step = document.createElement('div');
+  step.className = 'run-now-step muted';
+  text.append(name, step);
+  row.append(img, text);
+  return { row, step };
+}
+function renderNow(items) {
+  const list = $('run-now');
+  list.hidden = !items.length;
+  for (const [item, { row }] of nowRows) {
+    if (items.includes(item)) continue;
+    row.remove();
+    nowRows.delete(item);
   }
-  nowItem = item;
-  if (item) put($('run-now-step'), item.doing ?? '');
+  for (const item of items) {
+    if (!nowRows.has(item)) {
+      nowRows.set(item, nowRow(item));
+      list.append(nowRows.get(item).row);
+    }
+    put(nowRows.get(item).step, item.doing ?? '');
+  }
 }
 
 function renderReady() {
   const files = state.files.filter(f => !f.replaced && !inRun(f));
   const approved = files.filter(f => approvedBlob(f));
   const forImmich = approvedNow();
-  readyCard.hidden = files.length === 0 || !!run?.active || (!!run && approved.length === having('kept').length + having('queued').length);
+  readyCard.hidden = files.length === 0 || !!run?.active || (!!run && approved.length > 0 && approved.every(f => run.items.some(i => i.fileItem === f)));
   const before = approved.reduce((n, f) => n + f.size, 0);
   const saved = before - approved.reduce((n, f) => n + approvedBlob(f).size, 0);
   put($('ready-title'), approved.length ? `${count(approved.length)} ready` : 'No photos changed');
@@ -308,7 +353,7 @@ $('run-retry-btn').addEventListener('click', () => {
 });
 $('run-more-btn').addEventListener('click', () => {
   // Photos that are done leave the compressor, the others stay.
-  removeFiles(f => f.source?.kind === 'immich' && (f.replaced || f.decision === 'accepted_original'));
+  removeFiles(f => f.source?.kind === 'immich' && (f.replaced || f.rejected || f.decision === 'accepted_original'));
   if (run && run.items.every(i => ['done', 'restored'].includes(i.status))) run = null;
   openLibrary();
 });
@@ -351,9 +396,27 @@ always.addEventListener('change', () => {
   } catch { /* storage is blocked */ }
 });
 
+// Photos that are replaced, or that cannot be, leave the compressor. They
+// stay on the finish page until the user goes on.
+function dropHandled() {
+  const handled = f => f.replaced || f.rejected;
+  if (run?.active || !state.files.some(handled)) return;
+  removeFiles(handled);
+  if (state.currentView !== 'wizard') return;
+  if (!state.files.length) {
+    openLibrary();
+    return;
+  }
+  renderWizardItem();
+  renderFilmstrip();
+}
+
 document.addEventListener('viewchange', () => {
   if (state.currentView === 'summary') seen = true;
-  else problem = '';
+  else {
+    problem = '';
+    dropHandled();
+  }
   renderFinish();
 });
 // The records were read again: a new connection, or the end of a task.

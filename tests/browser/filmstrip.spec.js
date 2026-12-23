@@ -37,11 +37,13 @@ test('a pending photo can be removed from the strip, and a click on the picture 
   await expect(name).toHaveText('mesh-gradient-2000x1225.jpg');
   await expect(thumbs).toHaveCount(1);
 
-  // A reviewed photo has no trash can.
+  // A reviewed photo can be removed too.
   await expect(page.locator('#accept-original-btn')).toBeEnabled();
   await page.click('#accept-original-btn');
   await expect(page.locator('#filmstrip-accepted .filmstrip-item')).toHaveCount(1);
-  await expect(remove('mesh-gradient-2000x1225.jpg')).toBeHidden();
+  await expect(page.locator('#accepted-label')).toHaveText('Reviewed (1)');
+  await remove('mesh-gradient-2000x1225.jpg').click();
+  await expect(page.locator('#view-upload')).toHaveClass(/active/);
 });
 
 test('removing the last photo goes back to the start page @compress', async ({ page }) => {
@@ -51,4 +53,33 @@ test('removing the last photo goes back to the start page @compress', async ({ p
   await page.getByRole('button', { name: 'Remove scene.jpg from this batch' }).click();
   await expect(page.locator('#view-upload')).toHaveClass(/active/);
   await expect(page.locator('.filmstrip-item')).toHaveCount(0);
+});
+
+test('reviewed photos show one row with "Show all", and two columns in the sidebar @compress', async ({ page }) => {
+  await addFilesInOrder(page, paths);
+  await page.click('#start-wizard-btn');
+  await expect(page.locator('#wizard-file-name')).toHaveText('scene.jpg');
+  // Copies of one thumbnail stand in for many photos.
+  await page.evaluate(() => {
+    const strip = document.getElementById('filmstrip-accepted');
+    const cell = document.querySelector('.filmstrip-cell');
+    strip.replaceChildren(...Array.from({ length: 14 }, () => cell.cloneNode(true)));
+  });
+  await page.setViewportSize({ width: 1281, height: 800 });
+  const strip = page.locator('#filmstrip-accepted');
+  const rows = () => strip.evaluate(el => new Set([...el.children].map(c => c.offsetTop)).size);
+  const columns = () => strip.evaluate(el => new Set([...el.children].map(c => c.offsetLeft)).size);
+  const height = () => strip.evaluate(el => el.clientHeight);
+  const button = page.locator('#accepted-show-all-btn');
+  await expect(button).toHaveText('Show all');
+  expect(await height()).toBe(68);
+  await button.click();
+  await expect(button).toHaveText('Show less');
+  expect(await rows()).toBeGreaterThan(1);
+  expect(await height()).toBeGreaterThan(100);
+  await page.click('#layout-toggle-btn');
+  await expect(button).toBeHidden();
+  expect(await columns()).toBe(2);
+  expect(await page.locator('#filmstrip-pending').evaluate(el => new Set([...el.children].map(c => c.offsetLeft)).size)).toBe(2);
+  expect(await strip.evaluate(el => el.scrollHeight <= el.clientHeight), 'no scroll bar of its own').toBe(true);
 });

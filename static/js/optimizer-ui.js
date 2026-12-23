@@ -193,7 +193,7 @@ export function thoroughWarning(policy, fileItems) {
 // it, for the report (O06). Only these bytes carry the label.
 function loadRecommendation(fileItem, result) {
   const b = result.best;
-  b.blob.optimizer = {
+  b.label = {
     runId: result.runId,
     quality: b.quality,
     candidateIdentity: b.candidateIdentity,
@@ -202,7 +202,8 @@ function loadRecommendation(fileItem, result) {
     encoder: result.encoder,
     complete: result.complete,
   };
-  loadVerifiedCandidate(fileItem, b.quality, b.blob);
+  b.blob.optimizer = b.label;
+  loadVerifiedCandidate(fileItem, b.quality, b.blob, b.analysis);
 }
 
 // Starts one optimization of one image and keeps fileItem.optimizer up to

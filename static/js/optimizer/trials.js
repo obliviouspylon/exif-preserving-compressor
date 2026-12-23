@@ -330,6 +330,8 @@ export async function createTrialRunner(fileItem, policy) {
       hasAlpha: s.hasAlpha,
     };
     trial.warnings = res.warnings || [];
+    // What the viewer needs to show this score without measuring it again.
+    trial.analysis = { score: res.score, stats: res.stats, width: res.width, height: res.height, warnings: trial.warnings, timings: res.timings };
     trial.timings.full = res.timings;
     return judge(trial);
   }

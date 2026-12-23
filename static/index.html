@@ -278,6 +278,7 @@
             <label class="gallery-sort">Sort
               <select id="gallery-sort" class="immich-input"></select>
             </label>
+            <button type="button" id="gallery-refresh-btn" class="immich-secondary-btn" title="Look for new photos in Immich">Refresh</button>
             <button type="button" id="gallery-load-all-btn" class="immich-secondary-btn">Load all</button>
           </div>
           <p id="gallery-status" class="gallery-status" role="status" aria-live="polite"></p>
@@ -617,6 +618,7 @@
                     <button id="batch-skip-btn" type="button" class="nav-btn batch-btn">Skip image</button>
                     <button id="batch-stop-btn" type="button" class="nav-btn batch-btn">Stop</button>
                   </div>
+                  <p id="accept-status" class="batch-status" role="status" aria-live="polite" hidden></p>
                   <p id="batch-status" class="batch-status" role="status" aria-live="polite"></p>
                   <dl id="batch-summary" class="batch-summary" hidden></dl>
                 </section>
@@ -633,7 +635,10 @@
               </button>
             </div>
             <div class="filmstrip-row-group">
-              <div class="filmstrip-head"><span class="filmstrip-label">Reviewed</span></div>
+              <div class="filmstrip-head">
+                <span class="filmstrip-label" id="accepted-label">Reviewed</span>
+                <button id="accepted-show-all-btn" type="button" class="nav-btn" aria-controls="filmstrip-accepted" aria-expanded="false" hidden>Show all</button>
+              </div>
               <div id="filmstrip-accepted" class="filmstrip"></div>
             </div>
           </div>
@@ -653,13 +658,7 @@
           <h2 id="run-title" class="finish-title" tabindex="-1"></h2>
           <progress id="run-progress" max="1" value="0" aria-label="Photos replaced"></progress>
           <p id="run-text" role="status" aria-live="polite"></p>
-          <div id="run-now" class="run-now" hidden>
-            <span id="run-now-thumb"></span>
-            <div>
-              <div id="run-now-name" class="run-now-name"></div>
-              <div id="run-now-step" class="muted"></div>
-            </div>
-          </div>
+          <ul id="run-now" class="run-now-list" aria-label="Photos under way" hidden></ul>
           <ul id="run-problems" class="finish-problems" hidden></ul>
           <div class="finish-buttons">
             <button type="button" id="run-more-btn" class="action-btn-large">Choose more photos</button>
@@ -1048,6 +1047,14 @@
       <p id="run-dialog-text"></p>
       <p id="run-dialog-version" class="finish-problem" hidden></p>
       <p class="finish-problem">Still on your phone? Its backup may upload an original again after the trash is emptied.</p>
+      <p><label>Photos at the same time
+        <select id="run-dialog-workers" class="immich-input">
+          <option>1</option>
+          <option>2</option>
+          <option>3</option>
+          <option>4</option>
+        </select></label></p>
+      <p class="field-note">More is faster, but keeps Immich and your connection busier. If something goes wrong, the photos under way still finish and no others start.</p>
       <details>
         <summary>What happens exactly</summary>
         <ul class="upload-notice">

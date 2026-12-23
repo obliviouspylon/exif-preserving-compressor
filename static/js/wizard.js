@@ -10,14 +10,13 @@ import {
 } from './dom.js';
 import { formatBytes } from './format.js';
 import { runWorkerTask, cancelWorkerTask } from './worker-client.js';
-import { showStatus, hideStatus } from './status.js';
 import { switchView } from './views.js';
 import { renderFilmstrip } from './filmstrip.js';
 import { scrollActiveItemIntoView } from './layout.js';
 import { setOriginalSrc, setCandidateSrc, clearImages } from './comparison.js';
 import { showFile } from './viewport.js';
 import { isTooLarge, TOO_LARGE_MESSAGE } from './canvas-limit.js';
-import { analyzeCandidate, markStale, approvalState, onAnalysisChange, waitForFinalResult, recordCompressionFailure, analysisState } from './analysis.js';
+import { adoptScore, analyzeCandidate, markStale, approvalState, onAnalysisChange, waitForFinalResult, recordCompressionFailure, analysisState } from './analysis.js';
 import { ssimulacra2Display, ssimulacra2Band } from './ssimulacra2.js';
 import { render as renderDifference } from './difference-view.js';
 import { renderStatsPanel } from './stats-panel.js';
@@ -91,6 +90,10 @@ export function getOrCompressItem(fileItem) {
 
       finalBlob.qualityTag = fileItem.quality;
 
+      // The same bytes the optimizer checked: its score still applies.
+      const best = fileItem.optimizer?.result?.best;
+      const known = best?.analysis && best.quality === fileItem.quality && (await ensureDigest(finalBlob)) === best.candidateIdentity;
+
       // Only cache compressed blob if the promise has not been cancelled/cleared by GC
       if (fileItem.compressionPromise === promise) {
         fileItem.compressedBlob = finalBlob;
@@ -98,6 +101,10 @@ export function getOrCompressItem(fileItem) {
         // A new candidate: older analysis results no longer apply.
         fileItem.generation++;
         finalBlob.generation = fileItem.generation;
+        if (known) {
+          finalBlob.optimizer = best.label;
+          adoptScore(fileItem, best.analysis);
+        }
       }
       return finalBlob;
     } catch (err) {
@@ -153,7 +160,7 @@ export async function renderWizardItem() {
     }
 
     // Stop an encode that is still running for an image the user left.
-    if (idx !== state.currentIndex && idx !== state.currentIndex + 1) {
+    if (idx !== state.currentIndex && idx !== state.currentIndex + 1 && !fileItem.accepting) {
       if (fileItem.activeWorkerTaskId !== undefined && fileItem.activeWorkerTaskId !== null) {
         cancelWorkerTask(fileItem.activeWorkerTaskId);
         fileItem.activeWorkerTaskId = null;
@@ -530,7 +537,7 @@ function syncSlider(fileItem) {
 // encode, so the viewer, score and approval refer to the exact bytes the
 // optimizer checked. Called only on a user action: the user started the
 // optimization, or clicked to load its result.
-export function loadVerifiedCandidate(fileItem, quality, blob) {
+export function loadVerifiedCandidate(fileItem, quality, blob, analysis = null) {
   clearTimeout(compressionTimeout);
   // The file has to carry the photo's current metadata changes. A changed
   // plan drops the optimizer's result, so this only guards against a mistake.
@@ -550,6 +557,7 @@ export function loadVerifiedCandidate(fileItem, quality, blob) {
   fileItem.compressedSize = blob.size;
   fileItem.generation++;
   blob.generation = fileItem.generation;
+  if (analysis) adoptScore(fileItem, analysis);
   if (state.files[state.currentIndex] !== fileItem) return;
   syncSlider(fileItem);
   showCandidate(fileItem, blob);
@@ -645,75 +653,117 @@ export async function onCompleteWizard() {
   // Wait for any active compressions to finish
   const activeCompressions = state.files.filter(f => f.decision === 'accepted_compressed' && !f.compressedBlob && f.compressionPromise);
   if (activeCompressions.length > 0) {
-    showStatus("Finishing pending compressions...", "processing");
+    showProgress("Finishing the last photos…");
     try {
       await Promise.all(activeCompressions.map(f => f.compressionPromise));
     } catch (err) {
       console.error("Error waiting for active compressions:", err);
     }
-    hideStatus();
+    showProgress('');
   }
 
   switchView('summary');
 }
 
-async function acceptAllRemainingOptimal() {
-  const pendingFiles = state.files.filter(f => f.decision === 'pending');
-  if (pendingFiles.length === 0) return;
+const acceptStatus = document.getElementById('accept-status');
+function showProgress(text) {
+  acceptStatus.textContent = text;
+  acceptStatus.hidden = !text;
+}
 
-  const confirmMessage = "This will automatically select the smaller (optimal) file size for all remaining photos. Each compressed photo is scored at full resolution first, which can take a while for large photos.\n\nWarning: For JPEGs, this will apply lossy compression, which may result in a slight loss of visual detail. Do you want to proceed?";
-  if (!confirm(confirmMessage)) return;
+let accepting = null; // { stopped } while Accept All Optimal runs
+const ACCEPT_ALL = acceptAllOptimalBtn.textContent;
+const photoCount = n => `${n.toLocaleString()} photo${n === 1 ? '' : 's'}`;
 
-  showStatus("Processing all remaining files...", "processing");
-  ui.isToastDismissed = false;
+// Accepts the smaller file of one photo. Returns whether it was accepted.
+async function acceptOptimal(fileItem) {
+  let blob = null;
   try {
-    for (const [i, fileItem] of pendingFiles.entries()) {
-      if (state.currentView !== 'wizard') break;
-      showStatus(`Compressing and scoring ${i + 1} of ${pendingFiles.length}: ${fileItem.name}`, "processing");
-
-      let compressedBlob = null;
-      try {
-        compressedBlob = await getOrCompressItem(fileItem);
-      } catch (err) {
-        // An image above the canvas limit keeps its original picture.
-        if (err.message !== TOO_LARGE_MESSAGE) throw err;
-      }
-      if (compressedBlob && compressedBlob.size < fileItem.size) {
-        // Like a manual approval, wait for the full-resolution score (owner
-        // decision 2026-12-18). The choice stays by size; the score is
-        // recorded as the decision's evidence.
-        await Promise.all([waitForFinalResult(fileItem, compressedBlob), ensureDigest(compressedBlob)]);
-        if (fileItem.decision !== 'pending' || fileItem.compressedBlob !== compressedBlob) continue;
-        fileItem.decision = 'accepted_compressed';
-      } else {
-        // The metadata changes are kept even when compression saves nothing.
-        const withChanges = metadataOnly(fileItem);
-        if (withChanges) {
-          await withChanges.promise;
-          if (fileItem.decision !== 'pending' || fileItem.metadataOnly !== withChanges) continue;
-        }
-        fileItem.decision = withChanges ? 'accepted_metadata' : 'accepted_original';
-        fileItem.compressedBlob = null;
-        fileItem.compressionPromise = null;
-        if (fileItem.compressedUrl) {
-          URL.revokeObjectURL(fileItem.compressedUrl);
-          fileItem.compressedUrl = null;
-        }
-      }
-      fileItem.userSelected = true;
-      fileItem.evidence = decisionEvidence(fileItem);
-    }
-
-    renderFilmstrip();
-    hideStatus();
-
-    if (state.files[state.currentIndex]) {
-      renderWizardItem();
-    }
+    blob = await getOrCompressItem(fileItem);
   } catch (err) {
-    console.error("Error accepting all optimal: ", err);
-    showStatus("Error processing files: " + err.message, "error");
+    // An image above the canvas limit keeps its original picture.
+    if (err.message !== TOO_LARGE_MESSAGE) throw err;
   }
+  const stillOpen = () => fileItem.decision === 'pending' && state.files.includes(fileItem);
+  if (blob && blob.size < fileItem.size) {
+    // Like a manual approval, wait for the full-resolution score (owner
+    // decision 2026-12-18). The choice stays by size; the score is
+    // recorded as the decision's evidence. An optimized photo has one already.
+    await Promise.all([approvalState(fileItem).allowed || waitForFinalResult(fileItem, blob), ensureDigest(blob)]);
+    if (!stillOpen() || fileItem.compressedBlob !== blob || !approvalState(fileItem).allowed) return false;
+    fileItem.decision = 'accepted_compressed';
+  } else {
+    // The metadata changes are kept even when compression saves nothing.
+    const withChanges = metadataOnly(fileItem);
+    if (withChanges) await withChanges.promise;
+    if (!stillOpen() || (withChanges && fileItem.metadataOnly !== withChanges)) return false;
+    fileItem.decision = withChanges ? 'accepted_metadata' : 'accepted_original';
+    fileItem.compressedBlob = null;
+    fileItem.compressionPromise = null;
+    if (fileItem.compressedUrl) {
+      URL.revokeObjectURL(fileItem.compressedUrl);
+      fileItem.compressedUrl = null;
+    }
+  }
+  fileItem.userSelected = true;
+  fileItem.evidence = decisionEvidence(fileItem);
+  approvalChanged(fileItem);
+  return true;
+}
+
+async function acceptAllRemainingOptimal() {
+  if (accepting) {
+    accepting.stopped = true;
+    showProgress('Stopping after this photo…');
+    return;
+  }
+  const pending = state.files.filter(f => f.decision === 'pending');
+  const files = pending.filter(f => !f.batchQueued && f.optimizer?.status !== 'optimizing');
+  if (!pending.length) return;
+  if (!files.length) {
+    showProgress('The optimizer is still working on these photos. Wait for it, or stop it first.');
+    return;
+  }
+  const scored = f => !!f.compressedBlob && approvalState(f).allowed;
+  const unscored = files.filter(f => !scored(f)).length;
+  if (!confirm(`Accept the smaller file for ${photoCount(files.length)}?\n\n`
+    + (unscored ? `${photoCount(unscored)} without a score ${unscored === 1 ? 'is' : 'are'} compressed and scored first, which can take a while.\n\n` : '')
+    + 'For JPEGs this applies lossy compression, which may lose a little visual detail.')) return;
+
+  const mine = { stopped: false };
+  accepting = mine;
+  acceptAllOptimalBtn.textContent = 'Stop accepting';
+  ui.isToastDismissed = false;
+  let accepted = 0;
+  const failed = [];
+  // The ones with a score take no time, so they go first.
+  files.sort((a, b) => scored(b) - scored(a));
+  for (const [i, fileItem] of files.entries()) {
+    if (mine.stopped || state.currentView !== 'wizard') break;
+    if (fileItem.decision !== 'pending' || !state.files.includes(fileItem)) continue;
+    showProgress(`Accepting ${i + 1} of ${files.length}: ${fileItem.name}`);
+    fileItem.accepting = true;
+    try {
+      if (await acceptOptimal(fileItem)) accepted++;
+    } catch (err) {
+      if (state.files.includes(fileItem)) {
+        console.error('Could not accept a photo: ', err);
+        failed.push(fileItem.name);
+      }
+    } finally {
+      fileItem.accepting = false;
+    }
+    renderFilmstrip();
+  }
+  accepting = null;
+  acceptAllOptimalBtn.textContent = ACCEPT_ALL;
+  const left = state.files.filter(f => f.decision === 'pending').length;
+  showProgress([
+    `${photoCount(accepted)} accepted.`,
+    failed.length && `Could not be compressed: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ` and ${failed.length - 3} more` : ''}.`,
+    left && `${photoCount(left)} left to review.`,
+  ].filter(Boolean).join(' '));
+  if (state.currentView === 'wizard') renderWizardItem();
 }
 
 acceptAllOptimalBtn.addEventListener('click', acceptAllRemainingOptimal);

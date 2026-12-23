@@ -235,6 +235,18 @@ function analyzeKey(fileItem, blob) {
   submit({ fileItem, blob, key, kind: 'preview' });
 }
 
+// Takes over the full-resolution score the optimizer measured on exactly these
+// bytes, with the same worker code. The difference map is made when the photo
+// is shown.
+export function adoptScore(fileItem, { score, stats, width, height, warnings, timings }) {
+  if (fileItem.analysis) clearTimeout(fileItem.analysis.settleTimer);
+  fileItem.analysis = {
+    key: candidateKey(fileItem), stale: false, status: 'ready', reason: null, unavailable: null,
+    width, height, stats, preview: null, full: score, diff: null, warnings: [...warnings], timings: { full: timings },
+  };
+  emit(fileItem);
+}
+
 // Records that compression failed, so there is no candidate and no score.
 // Replaces any earlier analysis of this file.
 export function recordCompressionFailure(fileItem, reason) {
@@ -249,15 +261,18 @@ export function recordCompressionFailure(fileItem, reason) {
 const FINAL = ['ready', 'unavailable', 'error'];
 
 // Scores a candidate that is not on screen and resolves with its final
-// analysis: a full-resolution score, or the reason there is none. Accept All
-// Optimal uses it. Its passes are not stopped by work for the image on
+// analysis: a full-resolution score, or the reason there is none. It also
+// resolves when the candidate changes meanwhile, so check approvalState()
+// afterwards. Accept All Optimal uses it. Its passes are not stopped by work for the image on
 // screen, which waits behind them instead.
 export function waitForFinalResult(fileItem, blob) {
   return new Promise(resolve => {
     const key = candidateKey(fileItem);
     const isFinal = () => {
       const a = fileItem.analysis;
-      return !!a && a.key === key && !a.stale && FINAL.includes(a.status);
+      // Another candidate took its place, so this one gets no result.
+      if (candidateKey(fileItem) !== key || a?.stale) return true;
+      return !!a && a.key === key && FINAL.includes(a.status);
     };
     const finish = () => {
       off();

@@ -144,3 +144,61 @@ test('a stop leaves the rest alone', async () => {
   assert.deepEqual(items.map(i => i.status), ['done', 'queued']);
   assert.equal(inMock(uuid('asset', 6)).dto.isTrashed, false);
 });
+
+// Holds every upload until `together` of them are under way.
+function gate(together) {
+  let open = 0;
+  let most = 0;
+  let release;
+  const all = new Promise(resolve => { release = resolve; });
+  const upload = async (...a) => {
+    most = Math.max(most, ++open);
+    if (open >= together) release();
+    await all;
+    try { return await client.upload(...a); } finally { open--; }
+  };
+  return { client: { ...client, state: client.state, upload }, most: () => most };
+}
+
+test('several photos are replaced at the same time, each in its own order', async () => {
+  const items = [1, 2, 6].map(n => itemFor(approved(n)));
+  const g = gate(2);
+  const seen = [];
+  assert.deepEqual(await replaceItems(items, options({ client: g.client, workers: 2, onUpdate: u => seen.push(u.value) })), { stopped: null });
+  assert.deepEqual(items.map(i => [i.status, i.message]), [['done', ''], ['done', ''], ['done', '']]);
+  assert.equal(g.most(), 2, 'two at once and never more');
+  assert.deepEqual(seen, [...seen].sort((a, b) => a - b));
+  assert.equal(seen.at(-1), 3);
+  const jobs = await stored();
+  assert.deepEqual(jobs.map(j => j.state), ['COMPLETE', 'COMPLETE', 'COMPLETE']);
+  for (const j of jobs) {
+    const states = j.events.map(e => e.state);
+    assert.ok(states.indexOf('VERIFIED') < states.indexOf('TRASH_INTENT'));
+  }
+  for (const n of [1, 2, 6]) assert.equal(inMock(uuid('asset', n)).dto.isTrashed, true);
+});
+
+test('after a fault the photos under way finish and no other starts', async () => {
+  const items = [1, 2, 6].map(n => itemFor(approved(n)));
+  const g = gate(2);
+  const bad = { ...g.client, state: client.state, copyRelations: async (from, to) => {
+    if (from === uuid('asset', 1)) throw Object.assign(new Error('No'), { status: 500 });
+    return client.copyRelations(from, to);
+  } };
+  const { stopped } = await replaceItems(items, options({ client: bad, workers: 2 }));
+  assert.ok(stopped);
+  assert.deepEqual(items.map(i => i.status), ['attention', 'done', 'queued']);
+  assert.equal(inMock(uuid('asset', 1)).dto.isTrashed, false);
+  assert.equal(inMock(uuid('asset', 6)).dto.isTrashed, false);
+});
+
+test('only a photo that a check turned down counts as rejected', async () => {
+  const live = approved(1);
+  inMock(uuid('asset', 1)).dto.livePhotoVideoId = uuid('asset', 8);
+  const changed = approved(2);
+  const items = [live, changed, approved(6)].map(itemFor);
+  changed.compressedBlob = new Blob(['other']);
+  mock.setFault('POST /assets', { status: 400, body: { message: 'No' } });
+  await replaceItems(items, options());
+  assert.deepEqual(items.map(i => [i.status, i.rejected]), [['kept', true], ['kept', false], ['kept', false]]);
+});

@@ -903,6 +903,13 @@ export function openGallery() {
   renderSelection();
 }
 
+// Shows what was added to Immich, or changed there, since the last query.
+$('gallery-refresh-btn').addEventListener('click', async () => {
+  startQuery();
+  await loadAlbums();
+  for (const o of albumSelect.options) o.selected = filters.albumIds.includes(o.value);
+});
+
 // Photos were added to Immich or moved to its trash by the app.
 document.addEventListener('librarychange', () => {
   if (opened && view === 'library') startQuery();
