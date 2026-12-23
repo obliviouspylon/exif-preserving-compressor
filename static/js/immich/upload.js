@@ -6,13 +6,12 @@
 // never repeated because its answer got lost: the app asks Immich whether the
 // file arrived, by its checksum. The checks below run right before the
 // upload, on the stored record, and do not rely on what the page showed.
-import { immich as defaultClient } from './client.js';
-import { stageStore as defaultStore } from './stage-store.js';
-import { isUnfinished, recordStep } from './journal.js';
-import { fingerprintOf, remoteBlockers, sameScope, scopeOf, snapshotOf } from './replace-plan.js';
+import { isTrashStep, isUnfinished, newAssetId } from './journal.js';
+import { fingerprintOf, remoteBlockers, snapshotOf } from './replace-plan.js';
 import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, missingPermissions } from './permissions.js';
 import { canCopy, copyValues } from './copy-values.js';
-import { withAssetLock } from './browser-guards.js';
+import { resumeTrash } from './trash.js';
+import { context, guarded, inTurn, isAbort, isRefusal } from './steps.js';
 import { checksumToHex, sha1Hex } from './verify-original.js';
 import { sha256Hex } from '../report.js';
 
@@ -21,33 +20,8 @@ import { sha256Hex } from '../report.js';
 const READ_WAITS = [500, 1000, 2000, 4000, 8000, 15000, 30000, 60000];
 const ARRIVAL_WAITS = [2000, 5000, 10000];
 
-const sleep = (ms, signal) => new Promise((resolve, reject) => {
-  const stop = () => {
-    clearTimeout(timer);
-    reject(new DOMException('Stopped', 'AbortError'));
-  };
-  if (signal?.aborted) return stop();
-  const timer = setTimeout(() => {
-    signal?.removeEventListener('abort', stop);
-    resolve();
-  }, ms);
-  signal?.addEventListener('abort', stop, { once: true });
-});
-
 // A problem with one photo. The batch goes on with the next one.
 class Blocked extends Error {}
-
-function context(options) {
-  const { client = defaultClient, store = defaultStore, wait = sleep, lock = withAssetLock, onStage = () => {}, now = Date.now, signal } = options;
-  const scope = scopeOf(client.state());
-  if (!scope) throw new Error('Not connected to Immich.');
-  const step = async (job, state, detail) => {
-    const next = await recordStep(job.id, scope, state, detail, { store });
-    onStage(next);
-    return next;
-  };
-  return { client, store, wait, lock, now, signal, scope, step };
-}
 
 // An earlier try of this same record sent the file, so a copy found in Immich
 // is the app's own.
@@ -129,8 +103,6 @@ async function verify(c, job, assetId) {
   return { ok: true, job: checked, message: 'Uploaded and checked. The key cannot copy the Immich values.' };
 }
 
-export const newAssetId = job => job.events.findLast(e => e.state === 'UPLOADED')?.assetId ?? null;
-
 // For a record whose upload may or may not have arrived. Asks Immich by
 // checksum. `lost` says the answer went missing just now, so the file may
 // still be on its way and one "no" is not enough.
@@ -152,12 +124,8 @@ async function reconcile(c, job, { lost, reason }) {
   return verify(c, at, found.assetId);
 }
 
-const isAbort = err => err?.name === 'AbortError';
-// Immich answered and refused, so nothing was stored.
-const isRefusal = err => err?.status >= 400 && err.status < 500;
-
 async function uploadLocked(c, id, sha256) {
-  let job = (await c.store.jobs(c.scope)).find(j => j.id === id);
+  let job = await c.stored(id);
   if (!job || job.candidate.sha256 !== sha256 || job.state !== 'CANDIDATE_STAGED') {
     return { ok: false, id, job: job ?? null, message: 'It changed after you confirmed the list, so it was left out.' };
   }
@@ -205,32 +173,11 @@ async function uploadLocked(c, id, sha256) {
   return verify(c, job, answer.id);
 }
 
-// Runs fn on one photo under its lock. A stop or a lost connection becomes a
-// result that says where the record stands.
-async function guarded(c, id, assetId, fn) {
-  try {
-    return await c.lock(c.scope, assetId, fn);
-  } catch (err) {
-    const job = sameScope(scopeOf(c.client.state()), c.scope) ? (await c.store.jobs(c.scope)).find(j => j.id === id) ?? null : null;
-    return { ok: false, stop: true, id, job, message: isAbort(err) ? 'Stopped.' : err?.message || String(err) };
-  }
-}
-
 // The confirmed photos, one after the other. confirmed: [{ id, sha256,
-// assetId }]. After anything unexpected the batch stops, so one fault cannot
-// repeat itself over the whole list.
-export async function uploadBatch(confirmed, { onProgress = () => {}, ...options } = {}) {
+// assetId }].
+export function uploadBatch(confirmed, options = {}) {
   const c = context(options);
-  const results = [];
-  for (const { id, sha256, assetId } of confirmed) {
-    if (c.signal?.aborted) break;
-    onProgress({ done: results.length, total: confirmed.length });
-    const r = await guarded(c, id, assetId, () => uploadLocked(c, id, sha256));
-    results.push(r);
-    if (r.stop) break;
-  }
-  onProgress({ done: results.length, total: confirmed.length });
-  return results;
+  return inTurn(confirmed, options, ({ id, sha256, assetId }) => guarded(c, id, assetId, () => uploadLocked(c, id, sha256)));
 }
 
 // Whether finishUpload() has something to do for this record.
@@ -241,7 +188,8 @@ export const canFinish = (job, info) => isUnfinished(job) || (job.state === 'UPL
 export async function finishUpload(job, options = {}) {
   const c = context(options);
   return guarded(c, job.id, job.source.assetId, async () => {
-    const now = (await c.store.jobs(c.scope)).find(j => j.id === job.id);
+    const now = await c.stored(job.id);
+    if (now && isTrashStep(now)) return resumeTrash(c, now);
     const assetId = now && newAssetId(now);
     if (now?.state === 'UPLOADED') return verify(c, now, assetId);
     if (assetId && now.state !== 'VERIFIED' && canFinish(now, c.client.state())) {
@@ -258,15 +206,6 @@ export async function finishUpload(job, options = {}) {
 }
 
 // The same for several records, one after the other. Stops like uploadBatch.
-export async function finishBatch(jobs, { onProgress = () => {}, ...options } = {}) {
-  const results = [];
-  for (const job of jobs) {
-    if (options.signal?.aborted) break;
-    onProgress({ done: results.length, total: jobs.length });
-    const r = await finishUpload(job, options);
-    results.push(r);
-    if (r.stop) break;
-  }
-  onProgress({ done: results.length, total: jobs.length });
-  return results;
+export function finishBatch(jobs, options = {}) {
+  return inTurn(jobs, options, job => finishUpload(job, options));
 }

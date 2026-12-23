@@ -8,6 +8,7 @@ import { comparePeople } from './faces.js';
 import { remoteBlockers } from './replace-plan.js';
 import { COPY_PERMISSIONS, missingPermissions } from './permissions.js';
 import { checksumToHex } from './verify-original.js';
+import { Halt, halting, isAbort, isGone, isRefusal } from './steps.js';
 
 // Immich writes changed values into a sidecar file and then reads the photo
 // again in the background, which can take a while and can undo a value for a
@@ -143,36 +144,38 @@ async function read(c, assetId) {
   return { asset, albums, faces };
 }
 
-// Immich answers 400 for an asset that does not exist any more.
-const isGone = err => err?.status === 400 || err?.status === 404;
-// Immich answered and refused, so nothing was changed.
-const isRefusal = err => err?.status >= 400 && err.status < 500;
-
-// Ends the run for this photo without losing anything. stop: whether the rest
-// of the batch should stop too.
-class Halt extends Error {
-  constructor(state, message, { stop = true } = {}) {
-    super(message);
-    this.state = state;
-    this.stop = stop;
+// The new asset with its albums and faces, or null when Immich has it no more.
+export async function readTarget(c, assetId) {
+  try {
+    return await read(c, assetId);
+  } catch (err) {
+    if (isGone(err)) return null;
+    throw err;
   }
+}
+// Why this asset is not the usable copy the journal says it is, or null.
+export function targetProblem(c, job, asset) {
+  if (asset.isTrashed) return 'The new asset is in the trash.';
+  if (asset.isOffline) return 'Immich cannot find the file of the new asset.';
+  if (asset.id === job.source.assetId || asset.ownerId !== c.scope.accountId || checksumToHex(asset.checksum) !== job.candidate.sha1) {
+    return 'The new asset is not the file that was uploaded.';
+  }
+  return null;
+}
+
+// A comparison that is not clean, as text.
+export function explain({ missing, problems }) {
+  const list = missing.length ? `Immich does not show these on the new photo: ${missing.join(', ')}.` : '';
+  return [list, ...problems].filter(Boolean).join(' ');
 }
 
 // Reads both assets and compares them. Throws Halt when one of them is no
-// longer what the journal says.
-async function compareNow(c, job, assetId, memo) {
-  let target;
-  try {
-    target = await read(c, assetId);
-  } catch (err) {
-    if (isGone(err)) throw new Halt('FAILED_SAFE', 'The new asset is no longer in Immich. The original was not changed.', { stop: false });
-    throw err;
-  }
-  const { asset } = target;
-  if (asset.isTrashed) throw new Halt('FAILED_SAFE', 'The new asset is in the trash. The original was not changed.', { stop: false });
-  if (asset.id === job.source.assetId || asset.ownerId !== c.scope.accountId || checksumToHex(asset.checksum) !== job.candidate.sha1) {
-    throw new Halt('FAILED_SAFE', 'The new asset is not the file that was uploaded. Both are kept.');
-  }
+// longer what the journal says. memo keeps the original and the shared links
+// as they were read last.
+export async function compareNow(c, job, assetId, memo) {
+  const target = await readTarget(c, assetId);
+  const problem = target ? targetProblem(c, job, target.asset) : 'The new asset is no longer in Immich.';
+  if (problem) throw new Halt('FAILED_SAFE', `${problem} The original was not changed.`, { stop: false });
   let source;
   try {
     source = await read(c, job.source.assetId);
@@ -184,6 +187,7 @@ async function compareNow(c, job, assetId, memo) {
   if (reasons.length) throw new Halt('PAUSED', reasons.join(' '), { stop: false });
   // The list of links can be long. It is read again only when it matters.
   if (memo.links === undefined || memo.links.some(l => l.assetIds.includes(source.asset.id))) memo.links = await c.client.sharedLinks({ signal: c.signal });
+  memo.source = source;
   return compareAssets(source, target, memo.links, job);
 }
 
@@ -195,7 +199,7 @@ async function sendOne(c, job, step, request) {
   try {
     await request();
   } catch (err) {
-    if (err?.name === 'AbortError') throw err;
+    if (isAbort(err)) throw err;
     if (isRefusal(err)) throw new Halt('PAUSED', `Immich refused a change (${step}). ${err.message}`);
     throw new Halt('NEEDS_RECONCILIATION', `The answer to a change got lost (${step}). ${err?.message || err}`);
   }
@@ -239,12 +243,12 @@ async function sendPeople(c, job, assetId, memo) {
 }
 
 // Checks until two reads in a row are clean. Returns the last comparison.
-async function settle(c, job, assetId, memo) {
-  let diff = await compareNow(c, job, assetId, memo);
+export async function settle(c, compare) {
+  let diff = await compare();
   let clean = !diff.missing.length && !diff.problems.length;
   for (const ms of CHECK_WAITS) {
     await c.wait(ms, c.signal);
-    diff = await compareNow(c, job, assetId, memo);
+    diff = await compare();
     const now = !diff.missing.length && !diff.problems.length;
     if (now && clean) break;
     clean = now;
@@ -255,8 +259,8 @@ async function settle(c, job, assetId, memo) {
 // From UPLOAD_VERIFIED, or from an earlier run that did not finish, to
 // VERIFIED. c is the context of upload.js.
 export async function copyValues(c, job, assetId) {
-  let at = job;
-  try {
+  return halting(c, job, async () => {
+    let at = job;
     // An earlier run ended between two steps.
     if (at.state === 'MIGRATED' || at.state === 'VERIFYING') at = await c.step(at, 'PAUSED', { step: 'interrupted' });
     at = await c.step(at, 'MIGRATING', { assetId });
@@ -265,18 +269,12 @@ export async function copyValues(c, job, assetId) {
     at = await sendPeople(c, at, assetId, memo);
     at = await c.step(at, 'MIGRATED');
     at = await c.step(at, 'VERIFYING');
-    const diff = await settle(c, at, assetId, memo);
+    const diff = await settle(c, () => compareNow(c, at, assetId, memo));
     if (diff.missing.length || diff.problems.length) {
-      const list = diff.missing.length ? `Immich does not show these on the new photo yet: ${diff.missing.join(', ')}.` : '';
       // Values that do not arrive may mean a fault for every photo. A problem
       // of this photo alone does not hold up the others.
-      throw new Halt('PAUSED', [list, ...diff.problems].filter(Boolean).join(' '), { stop: diff.missing.length > 0 });
+      throw new Halt('PAUSED', explain(diff), { stop: diff.missing.length > 0 });
     }
     return { ok: true, job: await c.step(at, 'VERIFIED', { assetId }), message: 'Uploaded, values copied, and checked.' };
-  } catch (err) {
-    if (!(err instanceof Halt)) throw err;
-    // send() may have written steps this copy of the record does not have.
-    // c.step reads the stored one, so only the state counts.
-    return { ok: false, stop: err.stop, job: await c.step(at, err.state, { message: err.message }), message: err.message };
-  }
+  });
 }

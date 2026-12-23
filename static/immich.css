@@ -722,6 +722,17 @@
   margin-left: 8px;
 }
 
+#replace-trash-btn {
+  margin-top: 8px;
+}
+
+.trash-names {
+  max-height: 160px;
+  overflow-y: auto;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
 .upload-notice {
   padding-left: 18px;
 }

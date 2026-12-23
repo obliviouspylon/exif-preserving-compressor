@@ -5,6 +5,7 @@
 // - Only x-api-key, Accept, Content-Type, Content-Length, User-Agent and
 //   x-immich-checksum are forwarded. Cookies never are.
 // - Only the upload route takes a file, and nothing here repeats a request.
+// - Only one asset at a time can go to the trash, never for good.
 // - The key is never logged, stored or put in a message.
 // - Redirects are not followed. Bodies are streamed both ways.
 import { Readable } from 'node:stream';
@@ -77,6 +78,19 @@ async function readJsonBody(req) {
   return Buffer.concat(chunks);
 }
 
+// With force: true, or with force left to its default, Immich may delete for
+// good. Returns a newly written body, so Immich reads exactly what was
+// checked here, or null.
+function trashBody(body) {
+  try {
+    const { ids, force, ...rest } = JSON.parse(body);
+    if (force !== false || !Array.isArray(ids) || ids.length !== 1 || Object.keys(rest).length) return null;
+    return Buffer.from(JSON.stringify({ ids, force: false }));
+  } catch {
+    return null;
+  }
+}
+
 // immich: the parsed IMMICH_URL from config.mjs. fetchImpl: for tests.
 export async function proxyImmich(req, res, immich, { fetchImpl = fetch } = {}) {
   const url = new URL(req.url, 'http://localhost');
@@ -104,6 +118,10 @@ export async function proxyImmich(req, res, immich, { fetchImpl = fetch } = {}) 
     }
     body = await readJsonBody(req);
     if (body === null) return json(res, 413, { kind: 'invalid-request', message: 'The request body is larger than 1 MB.' });
+    if (route === 'trashAsset') body = trashBody(body);
+    if (body === null) {
+      return json(res, 400, { kind: 'invalid-request', message: 'The photo server only moves one photo at a time to the trash, and never deletes for good.' });
+    }
     headers['content-length'] = String(body.length);
   }
 

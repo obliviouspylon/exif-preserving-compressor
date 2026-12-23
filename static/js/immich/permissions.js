@@ -4,7 +4,7 @@ export const REPLACE_PERMISSIONS = Object.freeze({
   'asset.upload': 'Upload the new photo',
   'asset.copy': 'Copy albums, favorite and shared links',
   'asset.update': 'Restore date, location, description and rating',
-  'asset.delete': 'Move the original to the trash',
+  'asset.delete': 'Move the original to the trash and restore it',
   'tag.read': 'Read tags',
   'tag.asset': 'Copy tags',
   'album.update': 'Keep album covers',
@@ -16,6 +16,9 @@ export const REPLACE_PERMISSIONS = Object.freeze({
 export const UPLOAD_PERMISSIONS = Object.freeze(['asset.upload', 'face.read']);
 // Copying the Immich values to the new asset and reading them back.
 export const COPY_PERMISSIONS = Object.freeze(['asset.copy', 'asset.update', 'tag.asset', 'album.update', 'sharedLink.read', 'face.read', 'face.update', 'face.create']);
+// Moving originals to the trash. The rest of COPY_PERMISSIONS is only needed
+// to repair something, and a photo gets this far only with them.
+export const TRASH_PERMISSIONS = Object.freeze(['asset.delete', 'face.read', 'sharedLink.read']);
 
 export function missingPermissions(permissions = [], needed = Object.keys(REPLACE_PERMISSIONS)) {
   return permissions.includes('all') ? [] : needed.filter(p => !permissions.includes(p));

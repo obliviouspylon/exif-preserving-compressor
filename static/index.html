@@ -739,7 +739,7 @@
       <div class="gallery-header">
         <div>
           <h2 id="replace-title" class="immich-heading" tabindex="-1">Photos prepared for Immich</h2>
-          <p class="muted">Preparing photos only reads from Immich. Immich changes when you confirm an upload: the new files are added and get the albums, tags and other values of their originals. Moving the originals to the trash is not built yet.</p>
+          <p class="muted">Preparing photos only reads from Immich. Immich changes when you confirm an upload: the new files are added and get the albums, tags and other values of their originals. The originals go to the Immich trash only when you confirm that separately.</p>
         </div>
         <div class="gallery-header-actions">
           <button type="button" id="replace-back-btn" class="immich-secondary-btn">Back</button>
@@ -778,10 +778,18 @@
 
         <div id="replace-started" hidden>
           <h3>Uploads</h3>
-          <p class="field-note">The original and the new file are both in Immich. These records stay here for the later steps, because they say which file belongs to which original. A photo with people is finished after Immich has looked for faces on the new file.</p>
+          <p class="field-note">The new file is in Immich. These records say which file belongs to which original. A photo with people is finished after Immich has looked for faces on the new file.</p>
           <button type="button" id="replace-finish-btn" class="immich-secondary-btn" hidden>Finish photos</button>
+          <button type="button" id="replace-trash-btn" class="immich-secondary-btn" hidden>Move originals to the trash…</button>
+          <p id="replace-trash-note" class="field-note" hidden></p>
           <ul id="replace-started-rows" class="replace-started"></ul>
         </div>
+
+        <details id="replace-done" hidden>
+          <summary id="replace-done-title">Replaced</summary>
+          <p id="replace-done-note" class="field-note"></p>
+          <ul id="replace-done-rows" class="replace-started"></ul>
+        </details>
 
         <h3>Before an upload can start</h3>
         <ul id="replace-readiness" class="replace-readiness"></ul>
@@ -790,7 +798,7 @@
         <ol class="replace-steps">
           <li>Uploads the new file as a new asset, with a new ID.</li>
           <li>Copies the albums, tags, favorite and other Immich values, and reads them back.</li>
-          <li>Moves the original to the Immich trash when every check has passed. It is never deleted for good by this app.</li>
+          <li>After you confirm it, compares both photos again, moves the original to the Immich trash and checks the new photo once more. This app never deletes an original for good.</li>
         </ol>
 
         <div class="gallery-import-actions">
@@ -857,7 +865,7 @@
       <ul class="upload-notice">
         <li>Each new file becomes a new asset. The original files are not changed, moved or deleted.</li>
         <li>The new asset gets the original's albums, tags, favorite, rating, description, date, location and shared links. If the original is the cover of an album, the new asset becomes the cover.</li>
-        <li>This version stops there. Until the originals are in the trash, both photos show in Immich and in the same albums and shared links.</li>
+        <li>The upload ends there. Until you move the originals to the trash in a separate step, both photos show in Immich and in the same albums and shared links.</li>
         <li>The people are copied too, once Immich has found the faces on the new photo. Memories cannot be copied, so a memory may lose the photo later.</li>
         <li>Try it first with a test user or photos you can lose.</li>
         <li>A phone that still has a photo and backs up to Immich uploads the original again once Immich empties it from the trash. To avoid that later, delete the photo from the phone or turn off backup for its album first.</li>
@@ -868,6 +876,31 @@
       <div class="convert-actions">
         <button id="upload-dialog-cancel" type="button" class="nav-btn">Cancel</button>
         <button id="upload-dialog-start" type="button" class="nav-btn convert-confirm" disabled>Upload</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="trash-dialog" class="convert-dialog" aria-labelledby="trash-dialog-title">
+    <form method="dialog" class="convert-form">
+      <h2 id="trash-dialog-title">Move originals to the trash</h2>
+      <p id="trash-dialog-summary"></p>
+      <details>
+        <summary>Show the photos</summary>
+        <ul id="trash-dialog-names" class="trash-names"></ul>
+      </details>
+      <ul class="upload-notice">
+        <li id="trash-dialog-days"></li>
+        <li id="trash-dialog-backup"></li>
+        <li>Right before each move the app compares both photos again. If anything differs, that original stays.</li>
+        <li>A phone that still has a photo and backs up to Immich uploads the original again once Immich empties it from the trash. To avoid that, delete the photo from the phone or turn off backup for its album first.</li>
+        <li>If Immich took a person's picture from one of these originals, it may choose another one after the trash is emptied.</li>
+        <li>Do not change these photos in Immich until this ends.</li>
+      </ul>
+      <p>The journal is downloaded when you start. Keep this tab open until it ends.</p>
+      <label class="upload-confirm"><input type="checkbox" id="trash-dialog-check"> I have read this</label>
+      <div class="convert-actions">
+        <button id="trash-dialog-cancel" type="button" class="nav-btn">Cancel</button>
+        <button id="trash-dialog-start" type="button" class="nav-btn convert-confirm" disabled>Move originals</button>
       </div>
     </form>
   </dialog>

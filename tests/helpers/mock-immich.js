@@ -388,7 +388,7 @@ function routeTable(spec) {
 }
 
 // What an account with uploads allowed may change. Every other write is 501.
-const WRITES = new Set(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}', 'PUT /faces/{id}', 'POST /faces']);
+const WRITES = new Set(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}', 'PUT /faces/{id}', 'POST /faces', 'DELETE /assets', 'POST /trash/restore/assets']);
 const READ_POSTS = new Set(['POST /search/metadata', 'POST /assets/bulk-upload-check']);
 const CHECKSUM_HEX = /^[0-9a-f]{40}$/i;
 const toBase64 = sha1 => (CHECKSUM_HEX.test(sha1) ? Buffer.from(sha1, 'hex').toString('base64') : sha1);
@@ -530,7 +530,7 @@ export function createMockImmich({
       return { status: 201, json: { id: asset.dto.id, status: 'created' } };
     },
     'GET /shared-links': () => state.sharedLinks.map(({ assetIds, ...link }) => ({
-      ...link, assets: assetIds.map(id => state.assets.find(a => a.dto.id === id).dto),
+      ...link, assets: assetIds.map(id => state.assets.find(a => a.dto.id === id)?.dto).filter(dto => dto && !dto.isTrashed),
     })),
     'PUT /assets/copy': ({ body, auth }) => {
       check('/assets/copy', 'put', body);
@@ -575,6 +575,20 @@ export function createMockImmich({
         }
       }
       return { count };
+    },
+    'DELETE /assets': ({ body, auth }) => {
+      check('/assets', 'delete', body);
+      if (body.force !== false || trashDays === null) throw notImplemented('deleting for good');
+      for (const id of body.ids) {
+        own(id, auth).dto.isTrashed = true;
+        for (const album of state.albums) if (album.albumThumbnailAssetId === id) album.albumThumbnailAssetId = null;
+      }
+      return { empty: true };
+    },
+    'POST /trash/restore/assets': ({ body, auth }) => {
+      check('/trash/restore/assets', 'post', body);
+      for (const id of body.ids) own(id, auth).dto.isTrashed = false;
+      return { count: body.ids.length };
     },
     // The mock keeps no list of people, so any person ID is taken.
     'PUT /faces/{id}': ({ body, params, auth }) => {
@@ -674,7 +688,9 @@ export function createMockImmich({
       const assetId = query.get('assetId');
       const asset = assetId ? state.assets.find(a => a.dto.id === assetId) : null;
       return state.albums.filter(al => al.albumUsers.some(u => u.user.id === auth.user.id)
-        && (!assetId || (asset && asset.albumIds.includes(al.id))));
+        // Whether Immich lists the albums of a trashed asset is not known.
+        // The mock takes the harder case.
+        && (!assetId || (asset && !asset.dto.isTrashed && asset.albumIds.includes(al.id))));
     },
     'GET /albums/{id}': ({ params, auth }) => {
       const album = state.albums.find(al => al.id === params.id && al.albumUsers.some(u => u.user.id === auth.user.id));
@@ -776,7 +792,7 @@ export function createMockImmich({
       } catch {
         return fail(400, 'Expected multipart/form-data');
       }
-    } else if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
+    } else if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
       const raw = await readBody(req);
       if (!/^application\/json/.test(req.headers['content-type'] || '')) return fail(400, 'Expected application/json');
       try {

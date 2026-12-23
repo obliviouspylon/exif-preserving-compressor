@@ -8,6 +8,8 @@ import { isRemovable, sameScope } from './replace-plan.js';
 
 const DB_NAME = 'immich-replace';
 const DB_VERSION = 1;
+// The original is in the trash and the new asset was checked after that.
+export const FINISHED = ['POSTCHECK_PASSED', 'COMPLETE'];
 export const BLOB_KINDS = ['original', 'candidate'];
 const blobKey = (id, kind) => `${id}:${kind}`;
 
@@ -127,6 +129,15 @@ export const stageStore = {
   // The stored file, or null.
   async blob(id, kind) {
     return (await transact('readonly', (jobs, blobs) => done(blobs.get(blobKey(id, kind))))) ?? null;
+  },
+
+  // Removes both files of a finished replacement and keeps its record.
+  async dropFiles(id, scope) {
+    await transact('readwrite', async (jobs, blobs) => {
+      const job = await done(jobs.get(id));
+      if (!job || !sameScope(job, scope) || !FINISHED.includes(job.state)) throw new Error('The files of this photo are still needed.');
+      for (const kind of BLOB_KINDS) blobs.delete(blobKey(id, kind));
+    });
   },
 
   // Removes prepared photos of one account that no replacement has started

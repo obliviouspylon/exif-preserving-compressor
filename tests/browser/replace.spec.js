@@ -1,4 +1,4 @@
-// A07 to A10: photos prepared for replacement and uploaded, in real browsers
+// A07 to A11: photos prepared for replacement, uploaded and trashed, in real browsers
 // with real IndexedDB. Only the tests under "upload" may change Immich, on a
 // mock of their own each. Every test ends by checking that the other saw no write.
 import { readFileSync } from 'node:fs';
@@ -224,7 +224,7 @@ test.describe('upload', () => {
     mock = await startMockImmich({
       uploads: true, extractMs: 300,
       keys: {
-        'test-write-key': { name: 'Full', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload', 'asset.copy', 'asset.update', 'tag.asset', 'album.update', 'sharedLink.read', 'face.update', 'face.create'] },
+        'test-write-key': { name: 'Full', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload', 'asset.copy', 'asset.update', 'tag.asset', 'album.update', 'sharedLink.read', 'face.update', 'face.create', 'asset.delete'] },
         'test-upload-key': { name: 'Upload', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload'] },
       },
     });
@@ -268,6 +268,35 @@ test.describe('upload', () => {
     expect(asset.originalFileName).toBe('scene.jpg');
     expect(asset.exifInfo.fileSizeInByte).toBeLessThan(170_000);
     expect(await databaseText(page)).not.toContain('test-write-key');
+
+    // The original goes to the trash after a second confirmation.
+    const originalAsset = () => mock.state.assets.find(a => a.dto.originalFileName === 'scene.jpg' && a.dto.id !== asset.id).dto;
+    await page.getByRole('button', { name: 'Move 1 original to the trash…' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Move originals to the trash' });
+    await expect(confirm).toContainText('Immich keeps them in the trash for 30 days');
+    await expect(confirm).toContainText('1 of these originals has not been downloaded as a ZIP');
+    const trashScan = await new AxeBuilder({ page }).include('#trash-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(trashScan.violations.map(v => v.id)).toEqual([]);
+    await expect(confirm.getByRole('button', { name: 'Move 1 original' })).toBeDisabled();
+    await confirm.getByRole('checkbox', { name: 'I have read this' }).check();
+    await confirm.getByRole('button', { name: 'Move 1 original' }).click();
+    await expect(page.locator('#replace-status')).toHaveText('1 photo replaced. The original is in the Immich trash.', { timeout: 30_000 });
+    expect(originalAsset().isTrashed).toBe(true);
+    await expect(page.locator('#replace-started')).toBeHidden();
+    // The record stays, both stored files are gone.
+    expect(await page.evaluate(async () => {
+      const { stageStore } = await import('./js/immich/stage-store.js');
+      const { immich } = await import('./js/immich/client.js');
+      const { scopeOf } = await import('./js/immich/replace-plan.js');
+      const [job] = await stageStore.jobs(scopeOf(immich.state()));
+      return [job.state, await stageStore.blob(job.id, 'original'), await stageStore.blob(job.id, 'candidate'), await stageStore.dropFiles(job.id, { server: 'x', accountId: 'y' }).catch(e => e.message)];
+    })).toEqual(['COMPLETE', null, null, 'The files of this photo are still needed.']);
+
+    await page.getByText('Replaced (1)').click();
+    await page.getByRole('button', { name: 'Restore original scene.jpg' }).click();
+    await expect(page.locator('#replace-status')).toHaveText('scene.jpg: The original is back from the trash. The new photo is still in Immich too.', { timeout: 30_000 });
+    expect(originalAsset().isTrashed).toBe(false);
+    expect(mock.writes.slice(-2).map(w => w.route)).toEqual(['DELETE /assets', 'POST /trash/restore/assets']);
   });
 
   test('an answer lost with the connection is resolved after a reload, without a second upload @compress', async ({ page }) => {
@@ -287,7 +316,7 @@ test.describe('upload', () => {
     await page.getByRole('checkbox', { name: 'I have read this' }).check();
     await page.getByRole('button', { name: 'Upload 1 photo' }).click();
     await expect(page.locator('#replace-status')).toContainText('0 photos uploaded and checked. 1 not finished. The upload stopped:', { timeout: 30_000 });
-    await expect(page.locator('#replace-started-rows li')).toContainText('Outcome of the upload not known');
+    await expect(page.locator('#replace-started-rows li')).toContainText('Outcome of the last request not known');
     await expect(page.locator('#replace-upload-btn')).toBeDisabled();
 
     await page.unrouteAll();

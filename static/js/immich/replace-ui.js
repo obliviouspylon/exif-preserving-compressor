@@ -8,9 +8,10 @@ import { preparePhotos } from './staging.js';
 import {
   approvedBlob, isRemovable, isUncommitted, manifestTotals, readiness, replacementChoice, restoreList, scopeOf,
 } from './replace-plan.js';
-import { MAX_JOURNAL_BYTES, exportJournal, isUnclear, readJournal, shouldImport } from './journal.js';
+import { MAX_JOURNAL_BYTES, exportJournal, isUnclear, newAssetId, readJournal, shouldImport } from './journal.js';
 import { hasRoomFor, isPersistent, requestPersistence, withBatchLock } from './browser-guards.js';
-import { canFinish, finishBatch, newAssetId, uploadBatch } from './upload.js';
+import { canFinish, finishBatch, uploadBatch } from './upload.js';
+import { canRestore, restoreOriginal, trashBatch, trashProblem } from './trash.js';
 import { sha1Hex } from './verify-original.js';
 import { onApprovalChange } from '../approval.js';
 import { state } from '../state.js';
@@ -41,6 +42,12 @@ const startedEl = $('replace-started');
 const startedRows = $('replace-started-rows');
 const uploadBtn = $('replace-upload-btn');
 const finishBtn = $('replace-finish-btn');
+const trashBtn = $('replace-trash-btn');
+const trashNote = $('replace-trash-note');
+const doneEl = $('replace-done');
+const trashDialog = $('trash-dialog');
+const trashCheck = $('trash-dialog-check');
+const trashStart = $('trash-dialog-start');
 const dialog = $('upload-dialog');
 const dialogCheck = $('upload-dialog-check');
 const dialogStart = $('upload-dialog-start');
@@ -56,6 +63,8 @@ let controller = null;
 let returnTo = 'summary';
 let uploading = false;
 let toConfirm = []; // what the open dialog asks about
+// A list of thousands of finished photos would slow the page down.
+const MAX_DONE_ROWS = 200;
 
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -79,19 +88,26 @@ export function saveBlob(blob, name) {
 
 const STATE_TEXT = {
   UPLOAD_INTENT: 'Upload started, outcome not known',
-  NEEDS_RECONCILIATION: 'Outcome of the upload not known',
+  NEEDS_RECONCILIATION: 'Outcome of the last request not known',
   UPLOADED: 'Uploaded, not checked yet',
   UPLOAD_VERIFIED: 'Uploaded and checked, Immich values not copied yet',
   MIGRATING: 'Copying the Immich values was interrupted',
   MIGRATED: 'Immich values copied, not checked yet',
   VERIFYING: 'Immich values copied, not checked yet',
   VERIFIED: 'Uploaded, values copied, and checked',
+  TRASH_INTENT: 'Move to the trash started, outcome not known',
+  TRASHED: 'Original in the trash, new photo not checked again yet',
+  POSTCHECK_PASSED: 'Original in the trash, new photo checked',
+  COMPLETE: 'Replaced, original in the trash',
+  RESTORE_REQUIRED: 'Needs your decision',
+  RESTORED: 'Original restored, both photos are in Immich',
   PAUSED: 'Uploaded, but not finished',
-  FAILED_SAFE: 'Stopped, the original was not touched',
+  FAILED_SAFE: 'Stopped',
 };
 const lastMessage = job => job.events.at(-1).message;
 // Uploaded photos with something left to do or to check.
 const finishable = () => all.filter(j => canFinish(j, immich.state()));
+const trashable = () => all.filter(j => j.state === 'VERIFIED');
 // Prepared photos that can go into an upload now.
 const uploadable = () => jobs.filter(j => j.state === 'CANDIDATE_STAGED' && withFiles.has(j.id));
 
@@ -157,6 +173,17 @@ function renderReadiness() {
   }));
 }
 
+function renderTrash() {
+  const list = trashable();
+  const info = immich.state();
+  const problem = info.connected ? trashProblem(info, trash) : null;
+  trashBtn.hidden = list.length === 0;
+  trashBtn.disabled = !!controller || !!problem;
+  trashBtn.textContent = `Move ${list.length === 1 ? '1 original' : `${list.length.toLocaleString()} originals`} to the trash…`;
+  trashNote.hidden = list.length === 0 || !problem;
+  trashNote.textContent = problem ? `Originals cannot go to the trash yet. ${problem}` : '';
+}
+
 function startedRow(job) {
   const id = newAssetId(job);
   const li = el('li', [`${job.source.name}: ${STATE_TEXT[job.state] ?? job.state}`, lastMessage(job), id && `New asset ID ${id}. Original asset ID ${job.source.assetId}`].filter(Boolean).join('. '));
@@ -169,6 +196,8 @@ function startedRow(job) {
     li.append(button);
   };
   if (canFinish(job, immich.state())) add(job.state === 'UPLOAD_VERIFIED' ? 'Copy values' : 'Check again', () => finish([job]));
+  if (canRestore(job, immich.state())) add('Restore original', () => restore(job));
+  if (['RESTORE_REQUIRED', 'FAILED_SAFE'].includes(job.state) && withFiles.has(job.id)) add('Save original', () => saveOriginal(job));
   if (isRemovable(job.state)) add('Remove', () => removeJobs([job.id]));
   return li;
 }
@@ -177,8 +206,18 @@ function render() {
   renderTotals();
   renderReadiness();
   const started = all.filter(j => !isUncommitted(j.state));
-  startedEl.hidden = started.length === 0;
-  startedRows.replaceChildren(...started.map(startedRow));
+  const finished = started.filter(j => j.state === 'COMPLETE');
+  const going = started.filter(j => j.state !== 'COMPLETE');
+  startedEl.hidden = going.length === 0;
+  startedRows.replaceChildren(...going.map(startedRow));
+  renderTrash();
+  doneEl.hidden = finished.length === 0;
+  if (finished.length) {
+    const t = manifestTotals(finished);
+    $('replace-done-title').textContent = `Replaced (${finished.length.toLocaleString()})`;
+    $('replace-done-note').textContent = `${formatBytes(t.savedBytes)} saved once Immich has emptied these originals from its trash.${finished.length > MAX_DONE_ROWS ? ` The list shows the last ${MAX_DONE_ROWS}. The exported journal has all of them, and Immich can restore any photo from its trash page.` : ''}`;
+    $('replace-done-rows').replaceChildren(...finished.slice(-MAX_DONE_ROWS).reverse().map(startedRow));
+  }
   const open = finishable();
   finishBtn.hidden = open.length < 2;
   finishBtn.disabled = !!controller;
@@ -226,6 +265,7 @@ async function loadConditions() {
     if (err?.name === 'AbortError') return;
   }
   renderReadiness();
+  renderTrash();
 }
 
 async function removeJobs(ids) {
@@ -473,6 +513,84 @@ async function finish(list) {
   statusEl.focus();
 }
 finishBtn.addEventListener('click', () => finish(finishable()));
+
+// --- Trash and restore -----------------------------------------------------------
+
+trashBtn.addEventListener('click', () => {
+  toConfirm = trashable();
+  const t = manifestTotals(toConfirm);
+  $('trash-dialog-summary').textContent = `${photos(t.count)} in ${immich.state().server} as ${immich.state().account.email}. This saves ${formatBytes(t.savedBytes)} once Immich empties them from its trash.`;
+  $('trash-dialog-days').textContent = `Immich keeps them in the trash for ${trash.days} ${trash.days === 1 ? 'day' : 'days'} and then deletes them for good. Until then you can restore them here or in Immich.`;
+  const without = toConfirm.filter(j => !j.backupOfferedAt).length;
+  $('trash-dialog-backup').hidden = without === 0;
+  $('trash-dialog-backup').textContent = `${without.toLocaleString()} of these originals ${without === 1 ? 'has' : 'have'} not been downloaded as a ZIP. The copy in this browser is removed as well, so afterwards the trash holds the only one.`;
+  $('trash-dialog-names').replaceChildren(...toConfirm.map(j => el('li', `${j.source.name} (${formatBytes(j.source.bytes)} to ${formatBytes(j.candidate.bytes)})`)));
+  trashCheck.checked = false;
+  trashStart.disabled = true;
+  trashStart.textContent = `Move ${t.count === 1 ? '1 original' : `${t.count.toLocaleString()} originals`}`;
+  trashDialog.showModal();
+});
+trashCheck.addEventListener('change', () => { trashStart.disabled = !trashCheck.checked; });
+$('trash-dialog-cancel').addEventListener('click', () => trashDialog.close());
+
+trashStart.addEventListener('click', async () => {
+  if (!trashCheck.checked || controller) return;
+  trashDialog.close();
+  const confirmed = toConfirm.map(j => ({ id: j.id, assetId: j.source.assetId }));
+  saveJournal();
+  progress.hidden = false;
+  progress.value = 0;
+  progress.max = confirmed.length;
+  cancelBtn.hidden = false;
+  statusEl.focus();
+  let end;
+  try {
+    const results = await runTask(signal => trashBatch(confirmed, {
+      signal,
+      onProgress: ({ done, total }) => {
+        progress.value = done;
+        statusEl.textContent = `Moving originals to the trash and checking the new photos: ${done.toLocaleString()} of ${total.toLocaleString()} done…`;
+      },
+    }));
+    const ok = results.filter(r => r.ok && r.job?.state === 'COMPLETE').length;
+    end = `${photos(ok)} replaced. ${ok === 1 ? 'The original is' : 'The originals are'} in the Immich trash.`;
+    if (!ok) end = 'No photo replaced.';
+    if (ok < confirmed.length) end += ` ${(confirmed.length - ok).toLocaleString()} not finished.`;
+    const last = results.at(-1);
+    if (last?.stop) end += ` It stopped: ${last.message}`;
+  } catch (err) {
+    end = `The move to the trash did not start: ${err?.message || err}`;
+  }
+  await reload();
+  statusEl.textContent = end;
+  statusEl.focus();
+});
+
+async function restore(job) {
+  if (controller) return;
+  let end;
+  try {
+    end = (await runTask(signal => {
+      statusEl.textContent = `Restoring ${job.source.name}…`;
+      return restoreOriginal(job, { signal });
+    })).message;
+  } catch (err) {
+    end = `The restore did not start: ${err?.message || err}`;
+  }
+  await reload();
+  statusEl.textContent = `${job.source.name}: ${end}`;
+  statusEl.focus();
+}
+
+async function saveOriginal(job) {
+  const blob = await stageStore.blob(job.id, 'original');
+  if (blob && (await sha1Hex(blob)) === job.source.sha1) {
+    saveBlob(blob, job.source.name);
+    statusEl.textContent = `${job.source.name} was handed to the browser as a download.`;
+  } else {
+    statusEl.textContent = `The stored copy of ${job.source.name} is missing or damaged.`;
+  }
+}
 
 const today = () => new Date().toISOString().slice(0, 10);
 

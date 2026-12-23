@@ -21,7 +21,7 @@ export function readiness({ info, trash, persistent, jobs, unfinished }) {
   const cannotCopy = later.filter(p => COPY_PERMISSIONS.includes(p));
   if (cannotCopy.length) add('warning', `The upload will stop before copying albums, tags and other values. For that the key also needs: ${cannotCopy.join(', ')}.`);
   if (!cannotUpload.length && !cannotCopy.length) {
-    add('ok', `The API key can upload photos and copy their Immich values.${later.length ? ` Moving originals to the trash, which is not built yet, will also need ${later.join(' and ')}.` : ''}`);
+    add('ok', `The API key can upload photos and copy their Immich values.${later.length ? ` Moving the originals to the trash also needs ${later.join(' and ')}.` : ''}`);
   }
   if (info.versionStatus === 'tested') add('ok', `Immich ${info.version} is a tested version.`);
   else add('warning', `Immich ${info.version} is not a tested version. Try it on photos you can lose first.`);
@@ -89,8 +89,9 @@ export function replacementChoice(files) {
 // so its record may be replaced or removed.
 const UNCOMMITTED = new Set(['DISCOVERED', 'SOURCE_VERIFIED', 'CANDIDATE_STAGED', 'APPROVED', 'PREFLIGHT_PASSED', 'BLOCKED', 'SKIPPED', 'REJECTED']);
 export const isUncommitted = state => UNCOMMITTED.has(state);
-// FAILED_SAFE: it ended without touching the original, and nothing is pending.
-export const isRemovable = state => isUncommitted(state) || state === 'FAILED_SAFE';
+// FAILED_SAFE and RESTORED: it ended, nothing is pending, and the record is
+// not needed to bring an original back.
+export const isRemovable = state => isUncommitted(state) || state === 'FAILED_SAFE' || state === 'RESTORED';
 
 const BLOCKED_ALBUM = 'It is in an album shared with other people. Replacing it would lose their comments and likes.';
 

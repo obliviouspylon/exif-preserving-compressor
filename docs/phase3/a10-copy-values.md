@@ -1,6 +1,6 @@
 # A10: copy the Immich values
 
-After an upload is checked, the app copies what Immich knows about the original to the new asset and reads it back. The photo ends at `VERIFIED`. The original asset is only read, and both files stay in Immich until A11 is built.
+After an upload is checked, the app copies what Immich knows about the original to the new asset and reads it back. The photo ends at `VERIFIED`. The original asset is only read. [A11](a11-trash.md) moves it to the trash.
 
 The owner tried it on a real Immich 4.0.0 server on 2026-12-23, as a test user. One photo had two albums, an album cover, a tag, a rating, a description, a favorite, a changed date and location, and a shared link. The new photo showed the same values and still did an hour later. Copying people was built after that and passed on the same server: a recognised person and a face marked by hand were both copied, and each person was still listed once an hour later. Photos uploaded with the earlier version got their values too.
 
@@ -57,7 +57,7 @@ If Immich has not looked for faces after 30 seconds, the photo goes to `PAUSED` 
 
 If Immich shows a person on the new photo who is not on the original, the photo goes to `PAUSED`. The user corrects it in Immich and checks again.
 
-The picture that Immich shows for a person may come from the original. A11 has to handle that before it moves the original to the trash.
+The picture that Immich shows for a person may come from the original. [A11](a11-trash.md) explains what happens to it.
 
 ## When something goes wrong
 

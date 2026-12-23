@@ -30,7 +30,7 @@ export const NEXT = Object.freeze({
   PAUSED: ['UPLOADED', 'MIGRATING', 'VERIFYING', 'NEEDS_RECONCILIATION', 'FAILED_SAFE'],
   // PREFLIGHT_PASSED: Immich shows that the upload never arrived.
   NEEDS_RECONCILIATION: ['PREFLIGHT_PASSED', 'UPLOADED', 'MIGRATING', 'VERIFYING', 'TRASHED', 'RESTORE_REQUIRED', 'FAILED_SAFE'],
-  RESTORE_REQUIRED: ['RESTORED', 'NEEDS_RECONCILIATION'],
+  RESTORE_REQUIRED: ['RESTORE_REQUIRED', 'RESTORED', 'NEEDS_RECONCILIATION'],
   RESTORED: [],
   FAILED_SAFE: [],
   BLOCKED: [],
@@ -38,10 +38,17 @@ export const NEXT = Object.freeze({
   REJECTED: [],
 });
 
-// VERIFIED is where this version stops: the new asset has every value and both
-// files are in Immich. UPLOAD_VERIFIED is the end when the key cannot copy.
+// VERIFIED waits for the user to confirm the trash step. UPLOAD_VERIFIED is the end when the key cannot copy.
 const SETTLED = new Set(['UPLOAD_VERIFIED', 'VERIFIED', 'COMPLETE', 'RESTORED', 'FAILED_SAFE']);
 // Something is left to do or to find out.
+// The ID of the new asset, once the upload is known to have arrived.
+export const newAssetId = job => job.events.findLast(e => e.state === 'UPLOADED')?.assetId ?? null;
+// Whether the record stopped during or after the trash request.
+export function isTrashStep(job) {
+  if (['TRASH_INTENT', 'TRASHED', 'POSTCHECK_PASSED', 'RESTORE_REQUIRED'].includes(job.state)) return true;
+  const last = job.events.findLast(e => ['VERIFIED', 'MIGRATING', 'TRASH_INTENT'].includes(e.state));
+  return job.state === 'NEEDS_RECONCILIATION' && last?.state === 'TRASH_INTENT';
+}
 export const isUnfinished = job => !isUncommitted(job.state) && !SETTLED.has(job.state);
 // The outcome of a request is not known. PAUSED is not one of these.
 export const isUnclear = job => isUnfinished(job) && job.state !== 'PAUSED';

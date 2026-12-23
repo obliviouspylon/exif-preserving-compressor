@@ -31,6 +31,12 @@ export function memoryStore() {
       return next;
     },
     async blob(id, kind) { return blobs.get(`${id}:${kind}`) ?? null; },
+    async dropFiles(id, scope) {
+      const job = jobs.get(id);
+      if (!job || !sameScope(job, scope) || !['POSTCHECK_PASSED', 'COMPLETE'].includes(job.state)) throw new Error('The files of this photo are still needed.');
+      blobs.delete(`${id}:original`);
+      blobs.delete(`${id}:candidate`);
+    },
     async remove(ids, scope) {
       const going = ids.filter(id => jobs.has(id) && sameScope(jobs.get(id), scope) && isRemovable(jobs.get(id).state));
       going.forEach(drop);

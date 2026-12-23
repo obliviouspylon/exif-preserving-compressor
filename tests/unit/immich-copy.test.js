@@ -8,10 +8,10 @@ import { memoryStore } from '../helpers/memory-store.js';
 import { preparedJob } from '../helpers/prepared-job.js';
 import { createImmichClient } from '../../static/js/immich/client.js';
 import { COPY_PERMISSIONS, scopeOf } from '../../static/js/immich/replace-plan.js';
-import { exportJournal, isUnclear, isUnfinished, readJournal } from '../../static/js/immich/journal.js';
+import { exportJournal, isUnclear, isUnfinished, newAssetId, readJournal } from '../../static/js/immich/journal.js';
 import { overlap } from '../../static/js/immich/faces.js';
 import { wantedValues } from '../../static/js/immich/copy-values.js';
-import { canFinish, finishBatch, finishUpload, newAssetId, uploadBatch } from '../../static/js/immich/upload.js';
+import { canFinish, finishBatch, finishUpload, uploadBatch } from '../../static/js/immich/upload.js';
 
 const KEYS = {
   full: { name: 'Full', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload', ...COPY_PERMISSIONS] },
@@ -155,7 +155,7 @@ test('a success answer without an effect is noticed', async () => {
   const [r] = await upload([job], { client: quiet });
   assert.equal(r.job.state, 'PAUSED');
   assert.equal(r.stop, true);
-  assert.match(r.message, /does not show these on the new photo yet: tags\./);
+  assert.match(r.message, /does not show these on the new photo: tags\./);
 });
 
 test('a value that Immich undoes for a moment needs two clean reads', async () => {

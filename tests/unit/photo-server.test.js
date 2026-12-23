@@ -61,7 +61,9 @@ test('the route list: UUIDs only in paths, and each method separately', () => {
   assert.equal(matchRoute('GET', `/assets/${uuid('asset', 1)}/original`), 'original');
   assert.equal(matchRoute('GET', '/assets/../users/me'), null);
   assert.equal(matchRoute('GET', '/assets/not-a-uuid'), null);
-  assert.equal(matchRoute('DELETE', '/assets'), null);
+  assert.equal(matchRoute('DELETE', '/assets'), 'trashAsset');
+  assert.equal(matchRoute('POST', '/trash/empty'), null);
+  assert.equal(matchRoute('POST', '/trash/restore'), null, 'only named assets');
   assert.equal(matchRoute('GET', '/search/metadata'), null, 'search is POST only');
   assert.equal(matchRoute('POST', '/search/metadata'), 'search');
   for (const [name, [method, path]] of Object.entries(ROUTES)) {

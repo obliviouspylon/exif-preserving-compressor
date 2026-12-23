@@ -8,8 +8,8 @@ import { memoryStore } from '../helpers/memory-store.js';
 import { preparedJob, sha } from '../helpers/prepared-job.js';
 import { createImmichClient } from '../../static/js/immich/client.js';
 import { scopeOf } from '../../static/js/immich/replace-plan.js';
-import { recordStep } from '../../static/js/immich/journal.js';
-import { finishUpload, newAssetId, uploadBatch } from '../../static/js/immich/upload.js';
+import { newAssetId, recordStep } from '../../static/js/immich/journal.js';
+import { finishUpload, uploadBatch } from '../../static/js/immich/upload.js';
 
 const KEYS = {
   write: { name: 'Write', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload'] },

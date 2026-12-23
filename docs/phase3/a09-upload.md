@@ -64,4 +64,4 @@ The page holds the batch lock and one lock for the original. It keeps the screen
 
 ## Not built yet
 
-[A10](a10-copy-values.md) copies albums, tags, favorites and other values. Moving the original to the trash is A11.
+[A10](a10-copy-values.md) copies albums, tags, favorites and other values. [A11](a11-trash.md) moves the original to the trash.
