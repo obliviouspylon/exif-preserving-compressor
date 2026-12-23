@@ -541,3 +541,23 @@ test('the list of replaced photos opens from the library and shows fifteen on a 
   await page.locator('#history-back-btn').click();
   await expect(page.locator('#view-gallery')).toBeVisible();
 });
+
+test('an accepted original leaves the compressor on the way to the library, without a replacement @compress', async ({ page }) => {
+  await openLibrary(page);
+  await importPhotos(page, ['scene.jpg', 'orient_6.jpg']);
+  await page.locator('.filmstrip-item[aria-label^="orient_6.jpg,"]').click();
+  await expect(page.locator('#wizard-file-name')).toHaveText('orient_6.jpg');
+  await page.click('#accept-original-btn');
+  await expect(page.locator('#accepted-label')).toHaveText('Reviewed (1)');
+  await page.click('#wizard-library-btn');
+  const back = page.locator('#gallery-return-btn');
+  await expect(back).toHaveText('Return to compressor (1)');
+  await back.click();
+  await expect(page.locator('#wizard-file-name')).toHaveText('scene.jpg');
+  await page.click('#accept-original-btn');
+  await page.click('#complete-wizard-btn');
+  await expect(page.locator('#ready-title')).toHaveText('No photos changed');
+  await page.click('#summary-library-btn');
+  await expect(page.locator('#view-gallery')).toBeVisible();
+  await expect(back).toBeHidden();
+});

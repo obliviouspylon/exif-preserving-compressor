@@ -112,8 +112,6 @@ $('run-dialog-start').addEventListener('click', () => {
   // Firefox asks the user, so this does not hold up the run.
   requestPersistence();
   const items = asked;
-  // Photos of this batch that stay as they are in Immich are settled with it.
-  if (items.some(i => i.fileItem)) for (const f of state.files) f.settled = keptAsIs(f);
   // Photos of the last run that wait for Immich stay part of this one.
   const left = having('waiting').filter(w => !items.some(i => i.jobId === w.jobId));
   run = { items: [...left, ...items], active: false, value: 0, stopped: null };
@@ -398,12 +396,14 @@ always.addEventListener('change', () => {
   } catch { /* storage is blocked */ }
 });
 
-// Photos that are replaced, that cannot be, or whose original the user kept
-// leave the compressor. They stay on the finish page until the user goes on.
+// Photos that are replaced, or that cannot be, leave the compressor. They stay
+// on the finish page until the user goes on. A photo from Immich whose original
+// the user accepted leaves whenever the user goes to the library or comes back
+// to the compressor, because nothing is left to do for it.
 const keptAsIs = f => f.source?.kind === 'immich' && f.decision === 'accepted_original';
-function dropHandled() {
-  const handled = f => f.replaced || f.rejected || (f.settled && keptAsIs(f));
-  if (run?.active || !state.files.some(handled)) return;
+function dropHandled({ originals = false } = {}) {
+  const handled = f => (!run?.active && (f.replaced || f.rejected)) || (originals && keptAsIs(f));
+  if (!state.files.some(handled)) return;
   removeFiles(handled);
   if (state.currentView !== 'wizard') return;
   if (!state.files.length) {
@@ -418,7 +418,7 @@ document.addEventListener('viewchange', () => {
   if (state.currentView === 'summary') seen = true;
   else {
     problem = '';
-    dropHandled();
+    dropHandled({ originals: ['gallery', 'wizard'].includes(state.currentView) });
   }
   renderFinish();
 });

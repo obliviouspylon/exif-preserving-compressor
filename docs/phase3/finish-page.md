@@ -51,7 +51,7 @@ On every other page a tray at the bottom shows the progress. After a closed tab,
 
 ## Photos that are not replaced
 
-A photo that a check turns down, such as a live photo, leaves the compressor when the user goes to another page. So does a photo from Immich whose original the user accepted before the replacement started. The finish page still names it with the reason. A photo stays in the compressor when the run stopped before it, or when Immich or the connection failed, because it can be tried again.
+A photo that a check turns down, such as a live photo, leaves the compressor when the user goes to another page. A photo from Immich whose original the user accepted leaves whenever the user goes to the library or comes back to the compressor, also when nothing was replaced. The finish page still names it with the reason. A photo stays in the compressor when the run stopped before it, or when Immich or the connection failed, because it can be tried again.
 
 ## Replaced photos
 

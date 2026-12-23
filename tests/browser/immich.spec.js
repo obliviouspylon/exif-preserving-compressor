@@ -345,7 +345,7 @@ test.describe('download into the compressor', () => {
     await select(page, 'scene.jpg');
     await page.getByRole('button', { name: 'Open in compressor' }).click();
     await expect(page.locator('#wizard-file-name')).toHaveText('scene.jpg');
-    await page.getByRole('button', { name: 'Accept Original' }).click();
+    await page.getByRole('button', { name: 'Accept Compressed' }).click();
     await page.locator('#complete-wizard-btn').click();
     await expect(page.locator('#view-summary')).toBeVisible();
 
