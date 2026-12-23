@@ -1,6 +1,6 @@
 // An in-memory stand-in for static/js/immich/stage-store.js, with the same
 // rules, for Node tests. The real store is tested in the browsers.
-import { isUncommitted, sameScope } from '../../static/js/immich/replace-plan.js';
+import { isRemovable, sameScope } from '../../static/js/immich/replace-plan.js';
 
 export function memoryStore() {
   const jobs = new Map();
@@ -17,7 +17,7 @@ export function memoryStore() {
     },
     async stage(job, files) {
       const earlier = [...jobs.values()].filter(j => sameScope(j, job) && j.source.assetId === job.source.assetId);
-      if (earlier.some(j => !isUncommitted(j.state))) throw new Error('A replacement of this photo already started.');
+      if (earlier.some(j => !isRemovable(j.state))) throw new Error('A replacement of this photo already started.');
       for (const j of earlier) drop(j.id);
       jobs.set(job.id, structuredClone(job));
       blobs.set(`${job.id}:original`, files.original);
@@ -32,7 +32,7 @@ export function memoryStore() {
     },
     async blob(id, kind) { return blobs.get(`${id}:${kind}`) ?? null; },
     async remove(ids, scope) {
-      const going = ids.filter(id => jobs.has(id) && sameScope(jobs.get(id), scope) && isUncommitted(jobs.get(id).state));
+      const going = ids.filter(id => jobs.has(id) && sameScope(jobs.get(id), scope) && isRemovable(jobs.get(id).state));
       going.forEach(drop);
       return going.length;
     },

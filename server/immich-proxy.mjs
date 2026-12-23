@@ -2,17 +2,19 @@
 //
 // - Only routes on the client's allowlist (static/js/immich/routes.js) go
 //   through. Anything else gets 404 without contacting Immich.
-// - Only x-api-key, Accept, Content-Type, Content-Length and User-Agent are
-//   forwarded. Cookies never are.
+// - Only x-api-key, Accept, Content-Type, Content-Length, User-Agent and
+//   x-immich-checksum are forwarded. Cookies never are.
+// - Only the upload route takes a file, and nothing here repeats a request.
 // - The key is never logged, stored or put in a message.
 // - Redirects are not followed. Bodies are streamed both ways.
 import { Readable } from 'node:stream';
 import { matchRoute } from '../static/js/immich/routes.js';
 
 export const PREFIX = '/api/immich';
-const FORWARD_REQUEST = ['x-api-key', 'accept', 'content-type', 'content-length', 'user-agent'];
+const FORWARD_REQUEST = ['x-api-key', 'accept', 'content-type', 'content-length', 'user-agent', 'x-immich-checksum'];
 const FORWARD_RESPONSE = ['content-type', 'content-length', 'content-disposition'];
 const MAX_JSON_BYTES = 1024 * 1024;
+const MAX_UPLOAD_BYTES = 1024 ** 3;
 
 const TLS_CODES = new Set([
   'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
@@ -88,7 +90,15 @@ export async function proxyImmich(req, res, immich, { fetchImpl = fetch } = {}) 
   for (const name of FORWARD_REQUEST) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
 
   let body;
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
+  if (route === 'upload') {
+    const size = Number(req.headers['content-length']);
+    if (!/^multipart\/form-data\b/i.test(req.headers['content-type'] || '')) {
+      return json(res, 415, { kind: 'invalid-request', message: 'An upload must be a form with a file.' });
+    }
+    if (!Number.isSafeInteger(size) || size <= 0) return json(res, 411, { kind: 'invalid-request', message: 'An upload must say its size.' });
+    if (size > MAX_UPLOAD_BYTES) return json(res, 413, { kind: 'invalid-request', message: 'The upload is larger than 1 GB.' });
+    body = Readable.toWeb(req);
+  } else if (req.method !== 'GET' && req.method !== 'HEAD') {
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) {
       return json(res, 415, { kind: 'invalid-request', message: 'Only JSON request bodies are passed to Immich.' });
     }
@@ -108,6 +118,7 @@ export async function proxyImmich(req, res, immich, { fetchImpl = fetch } = {}) 
       method: req.method,
       headers,
       body,
+      ...(route === 'upload' ? { duplex: 'half' } : {}),
       redirect: 'manual',
       signal: controller.signal,
     });

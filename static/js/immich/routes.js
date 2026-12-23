@@ -2,7 +2,8 @@
 // client and the photo server's pass-through both read this list, so the
 // server forwards nothing the client would not send.
 // tests/unit/immich-client.test.js checks each one against the pinned v4.0.0
-// document. There is no write route in P0.
+// document. `upload` is the only one that changes Immich. `uploadCheck` asks
+// whether a file with the same checksum is already there.
 export const ROUTES = Object.freeze({
   ping: ['GET', '/server/ping'],
   version: ['GET', '/server/version'],
@@ -19,6 +20,8 @@ export const ROUTES = Object.freeze({
   album: ['GET', '/albums/{id}'],
   tags: ['GET', '/tags'],
   faces: ['GET', '/faces'],
+  uploadCheck: ['POST', '/assets/bulk-upload-check'],
+  upload: ['POST', '/assets'],
 });
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

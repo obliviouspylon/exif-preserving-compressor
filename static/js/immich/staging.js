@@ -6,7 +6,7 @@ import { stageStore as defaultStore } from './stage-store.js';
 import { embeddedDifference } from './embedded-check.js';
 import { sha1Hex } from './verify-original.js';
 import {
-  approvedBlob, fingerprintText, localBlockers, missingPermissions, remoteBlockers, scopeOf, snapshotOf,
+  approvedBlob, fingerprintOf, localBlockers, missingPermissions, remoteBlockers, scopeOf, snapshotOf,
 } from './replace-plan.js';
 import { journalEvent } from './journal.js';
 import { ensureDigest, sha256Hex } from '../report.js';
@@ -82,7 +82,7 @@ export async function preparePhoto(fileItem, { client = defaultClient, store = d
       metadataFields: (blob.metadata?.fields ?? []).map(({ id, label, display }) => ({ id, label, display })),
     },
     snapshot,
-    fingerprint: await sha256Hex(new Blob([fingerprintText(snapshot)])),
+    fingerprint: await fingerprintOf(snapshot),
     immichVersion: info.version,
     backupOfferedAt: null,
     events: [journalEvent('SOURCE_VERIFIED', at), journalEvent('CANDIDATE_STAGED', at)],

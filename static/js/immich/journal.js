@@ -3,9 +3,8 @@
 // about, so a closed tab or a crash leaves a record of what may have reached
 // Immich. Pure functions apart from the store that is passed in.
 import { stageStore as defaultStore } from './stage-store.js';
-import { fingerprintText, isUncommitted, sameScope } from './replace-plan.js';
+import { fingerprintOf, isUncommitted, sameScope } from './replace-plan.js';
 import { UUID } from './routes.js';
-import { sha256Hex } from '../report.js';
 
 // Which states may follow each state. The original can only reach the trash
 // through VERIFYING and VERIFIED, also after a pause or a lost connection.
@@ -13,7 +12,8 @@ export const NEXT = Object.freeze({
   DISCOVERED: ['SOURCE_VERIFIED', 'BLOCKED', 'SKIPPED'],
   SOURCE_VERIFIED: ['CANDIDATE_STAGED', 'BLOCKED', 'REJECTED', 'SKIPPED'],
   CANDIDATE_STAGED: ['APPROVED', 'BLOCKED', 'REJECTED', 'SKIPPED'],
-  APPROVED: ['PREFLIGHT_PASSED', 'CANDIDATE_STAGED', 'BLOCKED'],
+  // NEEDS_RECONCILIATION: an earlier upload of the same record turned up.
+  APPROVED: ['PREFLIGHT_PASSED', 'CANDIDATE_STAGED', 'NEEDS_RECONCILIATION', 'BLOCKED'],
   PREFLIGHT_PASSED: ['UPLOAD_INTENT', 'CANDIDATE_STAGED', 'BLOCKED'],
   UPLOAD_INTENT: ['UPLOADED', 'NEEDS_RECONCILIATION', 'FAILED_SAFE'],
   UPLOADED: ['UPLOAD_VERIFIED', 'PAUSED', 'NEEDS_RECONCILIATION', 'FAILED_SAFE'],
@@ -37,9 +37,11 @@ export const NEXT = Object.freeze({
   REJECTED: [],
 });
 
-const FINISHED = new Set(['COMPLETE', 'RESTORED', 'FAILED_SAFE']);
-// A replacement that sent something to Immich and has not reached its end.
-export const isUnfinished = job => !isUncommitted(job.state) && !FINISHED.has(job.state);
+// UPLOAD_VERIFIED is where this version stops: the new file is checked and
+// both files are in Immich.
+const SETTLED = new Set(['UPLOAD_VERIFIED', 'COMPLETE', 'RESTORED', 'FAILED_SAFE']);
+// Something was sent to Immich and its outcome is not known yet.
+export const isUnfinished = job => !isUncommitted(job.state) && !SETTLED.has(job.state);
 
 // The only details an event may hold. Anything else, such as request
 // headers, is left out, so a key can never end up in the journal.
@@ -114,7 +116,7 @@ async function validJob(j) {
     && Array.isArray(j.events) && j.events.length > 0 && j.events.every(e => Object.hasOwn(NEXT, e?.state) && isTime(e.at))
     && j.events.at(-1).state === j.state;
   // The fingerprint shows whether the Immich values are still the saved ones.
-  return !!shape && j.fingerprint === await sha256Hex(new Blob([fingerprintText(j.snapshot)]));
+  return !!shape && j.fingerprint === await fingerprintOf(j.snapshot);
 }
 
 // Reads an exported journal. Records of another server or account are

@@ -1,14 +1,16 @@
 // The "Prepare for Immich" page (A07, A08): what would be replaced, what is
 // blocked and why, the files and the journal as downloads, and what is still
-// missing before a replacement may start. Nothing on this page changes Immich. Server text is only ever set with textContent.
+// missing before an upload may start. The upload (A09) starts only from the
+// confirmation dialog, and nothing else on this page changes Immich. Server text is only ever set with textContent.
 import { immich } from './client.js';
 import { stageStore } from './stage-store.js';
 import { preparePhotos } from './staging.js';
 import {
-  approvedBlob, isUncommitted, manifestTotals, readiness, replacementChoice, restoreList, scopeOf,
+  approvedBlob, isRemovable, isUncommitted, manifestTotals, readiness, replacementChoice, restoreList, scopeOf,
 } from './replace-plan.js';
 import { MAX_JOURNAL_BYTES, exportJournal, isUnfinished, readJournal, shouldImport } from './journal.js';
 import { hasRoomFor, isPersistent, requestPersistence, withBatchLock } from './browser-guards.js';
+import { finishUpload, newAssetId, uploadBatch } from './upload.js';
 import { sha1Hex } from './verify-original.js';
 import { onApprovalChange } from '../approval.js';
 import { state } from '../state.js';
@@ -37,6 +39,10 @@ const journalFile = $('replace-journal-file');
 const readinessEl = $('replace-readiness');
 const startedEl = $('replace-started');
 const startedRows = $('replace-started-rows');
+const uploadBtn = $('replace-upload-btn');
+const dialog = $('upload-dialog');
+const dialogCheck = $('upload-dialog-check');
+const dialogStart = $('upload-dialog-start');
 
 let all = []; // every record of this account
 let jobs = []; // the ones no replacement has started for
@@ -47,6 +53,8 @@ let blocked = []; // from the last preparation, kept until the next one
 let choice = null; // { kept, undecided } of the queue, or null from the gallery
 let controller = null;
 let returnTo = 'summary';
+let uploading = false;
+let toConfirm = []; // what the open dialog asks about
 
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -67,6 +75,17 @@ export function saveBlob(blob, name) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+const STATE_TEXT = {
+  UPLOAD_INTENT: 'Upload started, outcome not known',
+  NEEDS_RECONCILIATION: 'Outcome of the upload not known',
+  UPLOADED: 'Uploaded, not checked yet',
+  UPLOAD_VERIFIED: 'Uploaded and checked',
+  FAILED_SAFE: 'Stopped, the original was not touched',
+};
+const lastMessage = job => job.events.at(-1).message;
+// Prepared photos that can go into an upload now.
+const uploadable = () => jobs.filter(j => j.state === 'CANDIDATE_STAGED' && withFiles.has(j.id));
 
 // --- Rendering ---------------------------------------------------------------
 
@@ -89,6 +108,7 @@ function jobRow(job) {
   const c = job.candidate;
   const name = el('th', job.source.name);
   name.scope = 'row';
+  const problem = !withFiles.has(job.id) ? 'Files missing: prepare it again' : lastMessage(job);
   const change = c.kind === 'compressed' ? 'Compressed' : 'Original picture';
   const fields = c.metadataFields.map(f => `${f.label}: ${f.display}`);
   const remove = el('button', 'Remove', 'immich-secondary-btn');
@@ -102,7 +122,7 @@ function jobRow(job) {
     name,
     el('td', formatBytes(job.source.bytes)),
     el('td', formatBytes(c.bytes)),
-    el('td', !withFiles.has(job.id) ? 'Files missing: prepare it again' : c.score === null ? change : `${change}, score ${c.score.toFixed(1)}`),
+    el('td', [c.score === null ? change : `${change}, score ${c.score.toFixed(1)}`, problem].filter(Boolean).join('. ')),
     el('td', fields.length ? fields.join('; ') : 'None'),
     el('td', restoreList(job.snapshot).join(', ') || 'Nothing'),
     action,
@@ -116,9 +136,11 @@ function renderReadiness() {
   const info = immich.state();
   if (!info.connected) {
     readinessEl.replaceChildren();
+    uploadBtn.disabled = true;
     return;
   }
-  const list = readiness({ info, trash, persistent, jobs, unfinished: all.filter(isUnfinished).length });
+  const list = readiness({ info, trash, persistent, jobs: uploadable(), unfinished: all.filter(isUnfinished).length });
+  uploadBtn.disabled = !!controller || list.some(r => r.level === 'blocked');
   readinessEl.replaceChildren(...list.map(({ level, text }) => {
     const li = el('li');
     li.dataset.level = level;
@@ -127,12 +149,28 @@ function renderReadiness() {
   }));
 }
 
+function startedRow(job) {
+  const id = newAssetId(job);
+  const li = el('li', [`${job.source.name}: ${STATE_TEXT[job.state] ?? job.state}`, lastMessage(job), id && `New asset ${id}`].filter(Boolean).join('. '));
+  const add = (text, fn) => {
+    const button = el('button', text, 'immich-secondary-btn');
+    button.type = 'button';
+    button.disabled = !!controller;
+    button.setAttribute('aria-label', `${text} ${job.source.name}`);
+    button.addEventListener('click', fn);
+    li.append(button);
+  };
+  if (isUnfinished(job)) add('Check again', () => checkAgain(job));
+  if (isRemovable(job.state)) add('Remove', () => removeJobs([job.id]));
+  return li;
+}
+
 function render() {
   renderTotals();
   renderReadiness();
   const started = all.filter(j => !isUncommitted(j.state));
   startedEl.hidden = started.length === 0;
-  startedRows.replaceChildren(...started.map(j => el('li', `${j.source.name}: ${j.state}, last step ${new Date(j.updatedAt).toLocaleString()}`)));
+  startedRows.replaceChildren(...started.map(startedRow));
   const stored = jobs.some(j => withFiles.has(j.id));
   backupBtn.disabled = !!controller || !stored;
   journalExportBtn.disabled = !!controller || all.length === 0;
@@ -209,10 +247,10 @@ async function prepare() {
   statusEl.textContent = '';
   await reload();
   // A photo already prepared with these exact bytes is not prepared again.
-  const ready = new Map(jobs.map(j => [j.id, j]));
+  const ready = new Map(all.map(j => [j.id, j]));
   const todo = approved.filter(f => {
     const job = ready.get(f.stagedJobId);
-    return !job || !withFiles.has(job.id) || job.candidate.sha256 !== approvedBlob(f)?.sha256;
+    return !job || job.state === 'BLOCKED' || !withFiles.has(job.id) || job.candidate.sha256 !== approvedBlob(f)?.sha256;
   });
   if (!todo.length) {
     statusEl.textContent = `${photos(jobs.length)} prepared. Nothing was changed in Immich.`;
@@ -260,10 +298,14 @@ async function prepare() {
 
 openBtn.addEventListener('click', () => {
   openPage('summary');
-  prepare();
+  if (!controller) prepare(); // an upload may still be running
 });
 
 preparedBtn.addEventListener('click', async () => {
+  if (controller) {
+    openPage('gallery');
+    return;
+  }
   choice = null;
   blocked = [];
   statusEl.textContent = '';
@@ -272,7 +314,8 @@ preparedBtn.addEventListener('click', async () => {
 });
 
 $('replace-back-btn').addEventListener('click', () => {
-  controller?.abort();
+  // An upload goes on in the background. Preparing stops.
+  if (!uploading) controller?.abort();
   switchView(returnTo);
 });
 cancelBtn.addEventListener('click', () => controller?.abort());
@@ -311,6 +354,93 @@ async function downloadZip(button, kind, fileName, what) {
   }
 }
 
+// --- Upload --------------------------------------------------------------------
+
+uploadBtn.addEventListener('click', () => {
+  toConfirm = uploadable();
+  const t = manifestTotals(toConfirm);
+  $('upload-dialog-summary').textContent = `${photos(t.count)}, ${formatBytes(t.candidateBytes)}, to ${immich.state().server} as ${immich.state().account.email}.`;
+  dialogCheck.checked = false;
+  dialogStart.disabled = true;
+  dialogStart.textContent = `Upload ${photos(t.count)}`;
+  dialog.showModal();
+});
+dialogCheck.addEventListener('change', () => { dialogStart.disabled = !dialogCheck.checked; });
+$('upload-dialog-cancel').addEventListener('click', () => dialog.close());
+
+// The screen stays on while photos go up. Not every browser can do this.
+async function keepAwake() {
+  try {
+    return await navigator.wakeLock?.request('screen');
+  } catch {
+    return null;
+  }
+}
+window.addEventListener('beforeunload', e => {
+  if (uploading) e.preventDefault();
+});
+
+// Runs fn as the one task of this page that sends something to Immich.
+async function runTask(fn) {
+  controller = new AbortController();
+  uploading = true;
+  render();
+  const awake = await keepAwake();
+  try {
+    return await withBatchLock(() => fn(controller.signal));
+  } finally {
+    awake?.release().catch(() => {});
+    uploading = false;
+    controller = null;
+    progress.hidden = true;
+    cancelBtn.hidden = true;
+  }
+}
+
+dialogStart.addEventListener('click', async () => {
+  if (!dialogCheck.checked || controller) return;
+  dialog.close();
+  const confirmed = toConfirm.map(j => ({ id: j.id, sha256: j.candidate.sha256, assetId: j.source.assetId }));
+  saveJournal();
+  progress.hidden = false;
+  progress.value = 0;
+  progress.max = confirmed.length;
+  cancelBtn.hidden = false;
+  statusEl.focus();
+  let end;
+  try {
+    const results = await runTask(signal => uploadBatch(confirmed, {
+      signal,
+      onProgress: ({ done, total }) => {
+        progress.value = done;
+        statusEl.textContent = `Uploading and checking: ${done.toLocaleString()} of ${total.toLocaleString()} done…`;
+      },
+    }));
+    const ok = results.filter(r => r.ok).length;
+    const rest = confirmed.length - ok;
+    end = `${photos(ok)} uploaded and checked.${rest ? ` ${rest.toLocaleString()} not uploaded or not checked.` : ''}`;
+    const last = results.at(-1);
+    if (last?.stop) end += ` The upload stopped: ${last.message}`;
+    end += ' The originals were not changed.';
+  } catch (err) {
+    end = `The upload did not start: ${err?.message || err}`;
+  }
+  await reload();
+  statusEl.textContent = end;
+});
+
+async function checkAgain(job) {
+  statusEl.textContent = `Asking Immich about ${job.source.name}…`;
+  let end;
+  try {
+    end = `${job.source.name}: ${(await runTask(signal => finishUpload(job, { signal }))).message}`;
+  } catch (err) {
+    end = `${job.source.name} could not be checked: ${err?.message || err}`;
+  }
+  await reload();
+  statusEl.textContent = end;
+}
+
 const today = () => new Date().toISOString().slice(0, 10);
 
 exportBtn.addEventListener('click', () => downloadZip(exportBtn, 'candidate', 'immich-new-files.zip', 'the new files'));
@@ -331,8 +461,11 @@ backupBtn.addEventListener('click', async () => {
 
 // --- Journal -----------------------------------------------------------------
 
-journalExportBtn.addEventListener('click', () => {
+function saveJournal() {
   saveBlob(new Blob([exportJournal(all)], { type: 'application/json' }), `immich-journal-${today()}.json`);
+}
+journalExportBtn.addEventListener('click', () => {
+  saveJournal();
   statusEl.textContent = 'The journal was handed to the browser as a download. It holds file names, dates and locations, but no photos and no API key.';
 });
 
@@ -383,6 +516,7 @@ immich.onChange(s => {
     return;
   }
   controller?.abort();
+  if (dialog.open) dialog.close();
   all = [];
   jobs = [];
   withFiles = new Set();

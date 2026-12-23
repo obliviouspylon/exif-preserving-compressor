@@ -139,6 +139,8 @@ function renderConnected(info) {
   $('immich-fact-version').textContent = `${info.version}${info.versionStatus === 'tested' ? ' (tested)' : ' (not yet tested with this app)'}`;
   $('immich-fact-account').textContent = info.account.name ? `${info.account.name} (${info.account.email})` : info.account.email;
 
+  $('immich-fact-mode').textContent = info.mode === 'replace' ? 'Replace originals' : 'Read only';
+
   const warnings = $('immich-warnings');
   warnings.replaceChildren(...info.warnings.map(w => {
     const li = document.createElement('li');
@@ -177,7 +179,7 @@ form.addEventListener('submit', async e => {
   connectBtn.disabled = true;
   showResult('busy', null, 'Testing the connection…');
   try {
-    const r = await immich.connect(keyInput.value, { immichUrl: serverInfo.immichUrl });
+    const r = await immich.connect(keyInput.value, { immichUrl: serverInfo.immichUrl, mode: form.elements['immich-mode'].value });
     if (!r.ok) {
       showResult('error', r.title, r.message, { setup: r.setup });
       return;

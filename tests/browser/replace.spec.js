@@ -1,9 +1,11 @@
-// A07 and A08: photos prepared for replacement, in real browsers with real
-// IndexedDB. Nothing here may change Immich, so every test ends by checking
-// that the mock saw no write.
+// A07 to A09: photos prepared for replacement and uploaded, in real browsers
+// with real IndexedDB. Only the tests under "upload" may change Immich, on a
+// mock of their own each. Every test ends by checking that the other saw no write.
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../helpers/tagged-user-agent.js';
+import { startMockImmich, READ_ONLY_PERMISSIONS } from '../helpers/mock-immich.js';
+import { startPhotoServer } from '../helpers/photo-server.js';
 import { skipCompressTestsWithoutWorkerCanvas, databaseText } from '../helpers/browser.js';
 
 const MOCK = 'http://127.0.0.1:4174';
@@ -17,11 +19,12 @@ test.afterEach(async ({ request }) => {
   expect(log.writes).toEqual([]);
 });
 
-async function openLibrary(page) {
-  await page.goto(APP);
+async function openLibrary(page, { app = APP, replace = false } = {}) {
+  await page.goto(app);
   await page.getByRole('tab', { name: 'Immich library' }).click();
   await expect(page.getByRole('button', { name: 'Test and connect' })).toBeEnabled();
-  await page.locator('#immich-api-key').fill('test-read-key');
+  if (replace) await page.getByRole('radio', { name: /^Replace originals/ }).check();
+  await page.locator('#immich-api-key').fill(replace ? 'test-write-key' : 'test-read-key');
   await page.getByRole('button', { name: 'Test and connect' }).click();
   await page.getByRole('button', { name: 'Open library' }).click();
   await expect(page.locator('#gallery-status')).toContainText('loaded');
@@ -46,8 +49,8 @@ async function toSummary(page) {
   await expect(page.locator('#view-summary')).toBeVisible();
 }
 
-async function prepareScene(page) {
-  await openLibrary(page);
+async function prepareScene(page, connection) {
+  await openLibrary(page, connection);
   await importPhotos(page, ['scene.jpg']);
   await approve(page);
   await toSummary(page);
@@ -129,7 +132,7 @@ test('originals and the journal can be saved, and an import restores the records
   test.setTimeout(150_000);
   await prepareScene(page);
   const readiness = page.locator('#replace-readiness');
-  await expect(readiness).toContainText('Blocked This API key only reads. A replacement needs a key that also has: asset.upload');
+  await expect(readiness).toContainText('Blocked You are connected read only.');
   await expect(readiness).toContainText('Ready Immich keeps originals in the trash for 30 days.');
   await expect(readiness).toContainText('1 of 1 originals have not been downloaded');
 
@@ -173,8 +176,8 @@ test('originals and the journal can be saved, and an import restores the records
   for (const state of ['APPROVED', 'PREFLIGHT_PASSED', 'UPLOAD_INTENT']) started.jobs[0].events.push({ at, state });
   started.jobs[0].state = 'UPLOAD_INTENT';
   await page.setInputFiles('#replace-journal-file', file(JSON.stringify(started)));
-  await expect(page.locator('#replace-started-rows li')).toContainText('scene.jpg: UPLOAD_INTENT');
-  await expect(readiness).toContainText('1 earlier replacement is not finished');
+  await expect(page.locator('#replace-started-rows li')).toContainText('scene.jpg: Upload started, outcome not known');
+  await expect(readiness).toContainText('1 earlier upload is not finished');
   await expect(page.locator('#replace-remove-all-btn')).toBeDisabled();
   await page.locator('#replace-back-btn').click();
   await page.getByRole('button', { name: 'Prepare for Immich' }).click();
@@ -211,4 +214,82 @@ test('disconnecting closes the page and hides the list @compress', async ({ page
   await expect(page.locator('#view-summary')).toBeVisible();
   await expect(page.locator('#replace-open-btn')).toBeHidden();
   await expect(page.locator('#replace-rows tr')).toHaveCount(0);
+});
+
+test.describe('upload', () => {
+  let mock;
+  let photo;
+  let connection;
+  test.beforeEach(async () => {
+    mock = await startMockImmich({
+      uploads: true, extractMs: 300,
+      keys: { 'test-write-key': { name: 'Upload', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload'] } },
+    });
+    photo = await startPhotoServer(mock.origin);
+    connection = { app: `${photo.origin}/`, replace: true };
+  });
+  test.afterEach(async () => {
+    await photo?.close();
+    await mock?.close();
+  });
+  const newAsset = async page => {
+    const text = await page.locator('#replace-started-rows li').textContent();
+    const id = /New asset ([0-9a-f-]{36})/.exec(text)[1];
+    return mock.state.assets.find(a => a.dto.id === id).dto;
+  };
+
+  test('a confirmed photo is uploaded, checked and kept in the journal @compress', async ({ page }) => {
+    test.setTimeout(150_000);
+    await prepareScene(page, connection);
+    await expect(page.locator('#replace-readiness')).toContainText('Warning The steps after the upload also need: asset.copy');
+    await page.getByRole('button', { name: 'Upload to Immich…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Upload to Immich' });
+    await expect(dialog).toContainText('1 photo,');
+    await expect(dialog).toContainText('owner@example.test');
+    const scan = await new AxeBuilder({ page }).include('#upload-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(scan.violations.map(v => v.id)).toEqual([]);
+    const start = dialog.getByRole('button', { name: 'Upload 1 photo' });
+    await expect(start).toBeDisabled();
+    await dialog.getByRole('checkbox', { name: 'I have read this' }).check();
+
+    const downloading = page.waitForEvent('download');
+    await start.click();
+    expect((await downloading).suggestedFilename()).toMatch(/^immich-journal-/);
+    await expect(page.locator('#replace-status')).toHaveText('1 photo uploaded and checked. The originals were not changed.', { timeout: 30_000 });
+    await expect(page.locator('#replace-started-rows li')).toContainText('scene.jpg: Uploaded and checked. New asset');
+    await expect(page.locator('#replace-rows tr')).toHaveCount(0);
+    const asset = await newAsset(page);
+    expect(mock.writes.map(w => w.route)).toEqual(['POST /assets']);
+    expect(asset.originalFileName).toBe('scene.jpg');
+    expect(asset.exifInfo.fileSizeInByte).toBeLessThan(170_000);
+    expect(await databaseText(page)).not.toContain('test-write-key');
+  });
+
+  test('an answer lost with the connection is resolved after a reload, without a second upload @compress', async ({ page }) => {
+    test.setTimeout(150_000);
+    let sent = 0;
+    await page.route('**/api/immich/assets', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      sent++;
+      await route.fetch();
+      return route.abort('connectionreset');
+    });
+    await page.route('**/api/immich/assets/bulk-upload-check', route => (sent ? route.abort('connectionreset') : route.continue()));
+    await prepareScene(page, connection);
+    await page.getByRole('button', { name: 'Upload to Immich…' }).click();
+    await page.getByRole('checkbox', { name: 'I have read this' }).check();
+    await page.getByRole('button', { name: 'Upload 1 photo' }).click();
+    await expect(page.locator('#replace-status')).toContainText('0 photos uploaded and checked. 1 not uploaded or not checked. The upload stopped:', { timeout: 30_000 });
+    await expect(page.locator('#replace-started-rows li')).toContainText('Outcome of the upload not known');
+    await expect(page.locator('#replace-upload-btn')).toBeDisabled();
+
+    await page.unrouteAll();
+    await openLibrary(page, connection);
+    await page.getByRole('button', { name: 'Prepared photos (1)' }).click();
+    await page.getByRole('button', { name: 'Check again scene.jpg' }).click();
+    await expect(page.locator('#replace-status')).toHaveText('scene.jpg: Uploaded and checked.', { timeout: 30_000 });
+    expect((await newAsset(page)).originalFileName).toBe('scene.jpg');
+    expect(sent).toBe(1);
+    expect(mock.writes).toHaveLength(1);
+  });
 });

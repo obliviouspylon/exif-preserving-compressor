@@ -32,11 +32,12 @@ function client(fetchImpl = (...a) => fetch(...a), apiBase = photo.apiBase) {
   return createImmichClient({ fetchImpl, apiBase });
 }
 
-test('every route on the allowlist exists in v4.0.0, and only search uses POST', () => {
+test('every route on the allowlist exists in v4.0.0, and only the upload changes anything', () => {
   for (const [name, [method, path]] of Object.entries(ROUTES)) {
     assert.ok(spec.paths[path]?.[method.toLowerCase()], `${name}: ${method} ${path}`);
-    if (method !== 'GET') assert.equal(name, 'search');
   }
+  const others = Object.entries(ROUTES).filter(([, [method]]) => method !== 'GET').map(([name]) => name);
+  assert.deepEqual(others, ['search', 'uploadCheck', 'upload']);
 });
 
 test('the search filter fields the client may send exist in the v4.0.0 SearchFilter', () => {

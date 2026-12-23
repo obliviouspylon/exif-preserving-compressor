@@ -140,12 +140,12 @@
               <input id="immich-api-key" class="immich-input" type="password" autocomplete="off" spellcheck="false" aria-describedby="immich-key-note">
               <button type="button" id="immich-key-toggle" class="immich-secondary-btn" aria-pressed="false" aria-controls="immich-api-key">Show</button>
             </div>
-            <p id="immich-key-note" class="field-note">Kept in this tab's memory only and never saved, here or on the photo server. After a reload you enter it again. Create a key in Immich under Account settings, API keys, with asset.read, asset.view, asset.download, album.read and user.read. server.about and tag.read are optional.</p>
+            <p id="immich-key-note" class="field-note">Kept in this tab's memory only and never saved, here or on the photo server. After a reload you enter it again. Create a key in Immich under Account settings, API keys, with asset.read, asset.view, asset.download, album.read and user.read. server.about and tag.read are optional. Replacing originals also needs asset.upload and face.read, and later steps need more. Use a separate key for that.</p>
 
             <fieldset class="immich-fieldset">
               <legend class="immich-label">Connection type</legend>
               <label class="immich-choice"><input type="radio" name="immich-mode" value="read" checked> Read only and export</label>
-              <label class="immich-choice is-disabled"><input type="radio" name="immich-mode" value="replace" disabled> Replace originals <span class="muted">(not available: built only after the read-only review)</span></label>
+              <label class="immich-choice"><input type="radio" name="immich-mode" value="replace"> Replace originals <span class="muted">(so far only uploads the new files, after you confirm)</span></label>
             </fieldset>
 
             <div class="immich-actions">
@@ -161,7 +161,7 @@
               <dt>Server</dt><dd id="immich-fact-server"></dd>
               <dt>Immich version</dt><dd id="immich-fact-version"></dd>
               <dt>Account</dt><dd id="immich-fact-account"></dd>
-              <dt>Connection type</dt><dd>Read only</dd>
+              <dt>Connection type</dt><dd id="immich-fact-mode">Read only</dd>
             </dl>
             <ul id="immich-warnings" class="immich-warnings"></ul>
             <table class="immich-permissions">
@@ -756,7 +756,7 @@
       <div class="gallery-header">
         <div>
           <h2 id="replace-title" class="immich-heading" tabindex="-1">Photos prepared for Immich</h2>
-          <p class="muted">This page checks and stores the photos you approved. It does not change anything in Immich. Uploading them and moving the originals to the trash is not built yet.</p>
+          <p class="muted">Preparing photos only reads from Immich. Immich changes when you confirm an upload, and then only by the new files. Copying albums and other values and moving the originals to the trash is not built yet.</p>
         </div>
         <div class="gallery-header-actions">
           <button type="button" id="replace-back-btn" class="immich-secondary-btn">Back</button>
@@ -794,12 +794,12 @@
         </div>
 
         <div id="replace-started" hidden>
-          <h3>Replacements that were started</h3>
-          <p class="field-note">These cannot be removed here, because Immich may already hold the new file.</p>
-          <ul id="replace-started-rows" class="gallery-import-failures"></ul>
+          <h3>Uploads</h3>
+          <p class="field-note">The original and the new file are both in Immich. These records stay here for the later steps, because they say which file belongs to which original.</p>
+          <ul id="replace-started-rows" class="replace-started"></ul>
         </div>
 
-        <h3>Before a replacement can start</h3>
+        <h3>Before an upload can start</h3>
         <ul id="replace-readiness" class="replace-readiness"></ul>
 
         <h3>What a replacement does to each photo</h3>
@@ -811,6 +811,7 @@
 
         <div class="gallery-import-actions">
           <button type="button" id="replace-export-btn" class="immich-primary-btn">Download new files (ZIP)</button>
+          <button type="button" id="replace-upload-btn" class="immich-secondary-btn">Upload to Immich…</button>
           <button type="button" id="replace-backup-btn" class="immich-secondary-btn">Download originals (ZIP)</button>
           <button type="button" id="replace-journal-export-btn" class="immich-secondary-btn">Export journal</button>
           <button type="button" id="replace-journal-import-btn" class="immich-secondary-btn">Import journal</button>
@@ -860,6 +861,27 @@
       <div class="convert-actions">
         <button id="convert-cancel-btn" type="button" class="nav-btn">Cancel</button>
         <button id="convert-confirm-btn" type="button" class="nav-btn convert-confirm">Convert</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- A09: the last confirmation before the first change in Immich -->
+  <dialog id="upload-dialog" class="convert-dialog" aria-labelledby="upload-dialog-title">
+    <form method="dialog" class="convert-form">
+      <h2 id="upload-dialog-title">Upload to Immich</h2>
+      <p id="upload-dialog-summary"></p>
+      <ul class="upload-notice">
+        <li>Each new file becomes a new asset. The originals are not changed, moved or deleted.</li>
+        <li>This version stops after the upload. Both files then show in Immich, and the new ones have no albums, tags or favorites yet.</li>
+        <li>Try it first with a test user or photos you can lose.</li>
+        <li>A phone that still has a photo and backs up to Immich uploads the original again once Immich empties it from the trash. To avoid that later, delete the photo from the phone or turn off backup for its album first.</li>
+        <li>Immich's Duplicates tool may list the pairs. It suggests keeping the larger file, which is the original. Do not use "Deduplicate All".</li>
+      </ul>
+      <p>The journal is downloaded when you start. Keep this tab open until the upload ends.</p>
+      <label class="upload-confirm"><input type="checkbox" id="upload-dialog-check"> I have read this</label>
+      <div class="convert-actions">
+        <button id="upload-dialog-cancel" type="button" class="nav-btn">Cancel</button>
+        <button id="upload-dialog-start" type="button" class="nav-btn convert-confirm" disabled>Upload</button>
       </div>
     </form>
   </dialog>

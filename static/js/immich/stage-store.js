@@ -4,7 +4,7 @@
 // Records are read by server and account, so two people who use one browser
 // never see each other's. No API key is ever part of a record. The files are
 // not encrypted: a key kept next to them would add nothing.
-import { isUncommitted, sameScope } from './replace-plan.js';
+import { isRemovable, sameScope } from './replace-plan.js';
 
 const DB_NAME = 'immich-replace';
 const DB_VERSION = 1;
@@ -80,7 +80,7 @@ export const stageStore = {
   async stage(job, files) {
     await transact('readwrite', async (jobs, blobs) => {
       const earlier = (await accountJobs(jobs, job)).filter(j => j.source.assetId === job.source.assetId);
-      if (earlier.some(j => !isUncommitted(j.state))) throw new Error('A replacement of this photo already started.');
+      if (earlier.some(j => !isRemovable(j.state))) throw new Error('A replacement of this photo already started.');
       for (const j of earlier) removeOne(jobs, blobs, j.id);
       jobs.put(job);
       for (const kind of BLOB_KINDS) blobs.put(files[kind], blobKey(job.id, kind));
@@ -108,7 +108,7 @@ export const stageStore = {
       for (const record of records) {
         const stored = (await accountJobs(jobs, scope)).filter(j => j.source.assetId === record.source.assetId);
         if (!sameScope(record, scope) || !decide(record, stored)) continue;
-        for (const j of stored) if (j.id !== record.id && isUncommitted(j.state)) removeOne(jobs, blobs, j.id);
+        for (const j of stored) if (j.id !== record.id && isRemovable(j.state)) removeOne(jobs, blobs, j.id);
         jobs.put(record);
         taken++;
       }
@@ -136,7 +136,7 @@ export const stageStore = {
       let removed = 0;
       for (const id of ids) {
         const job = await done(jobs.get(id));
-        if (!job || !sameScope(job, scope) || !isUncommitted(job.state)) continue;
+        if (!job || !sameScope(job, scope) || !isRemovable(job.state)) continue;
         removeOne(jobs, blobs, id);
         removed++;
       }

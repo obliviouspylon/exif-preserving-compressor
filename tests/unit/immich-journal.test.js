@@ -5,9 +5,8 @@ import assert from 'node:assert/strict';
 import {
   NEXT, advance, exportJournal, isUnfinished, journalEvent, readJournal, recordStep, shouldImport,
 } from '../../static/js/immich/journal.js';
-import { fingerprintText, isUncommitted, readiness, REPLACE_PERMISSIONS } from '../../static/js/immich/replace-plan.js';
+import { fingerprintOf, isUncommitted, readiness, REPLACE_PERMISSIONS } from '../../static/js/immich/replace-plan.js';
 import { BusyError, hasRoomFor, requestPersistence, withAssetLock, withBatchLock } from '../../static/js/immich/browser-guards.js';
-import { sha256Hex } from '../../static/js/report.js';
 import { uuid } from '../helpers/mock-immich.js';
 import { memoryStore } from '../helpers/memory-store.js';
 
@@ -15,7 +14,7 @@ const scope = { server: 'http://immich.test', accountId: uuid('user', 1) };
 const at = '2026-12-22T10:00:00.000Z';
 const relation = ids => ({ status: ids.length ? 'present' : 'absent', ids });
 const snapshot = { fileName: 'a.jpg', latitude: 38.7, albums: relation([uuid('album', 1)]), tags: relation([]), people: relation([]), sharedLinks: { status: 'unknown', ids: [] } };
-const fingerprint = await sha256Hex(new Blob([fingerprintText(snapshot)]));
+const fingerprint = await fingerprintOf(snapshot);
 
 function job(n = 1, over = {}) {
   return {
@@ -139,18 +138,20 @@ test('storage: persistence and room', async () => {
 
 test('readiness: a read-only key, no trash and unfinished work each block, an untested version warns', () => {
   const good = {
-    info: { permissions: Object.keys(REPLACE_PERMISSIONS), version: '4.0.0', versionStatus: 'tested' },
+    info: { mode: 'replace', permissions: Object.keys(REPLACE_PERMISSIONS), version: '4.0.0', versionStatus: 'tested' },
     trash: { enabled: true, days: 30, maintenance: false }, persistent: true, jobs: [{ backupOfferedAt: at }], unfinished: 0,
   };
   const levels = over => readiness({ ...good, ...over }).filter(r => r.level !== 'ok').map(r => `${r.level}: ${r.text}`);
   assert.deepEqual(levels({}), []);
   assert.match(levels({ info: { ...good.info, permissions: ['asset.read'] } })[0], /^blocked: .*asset\.upload/);
+  assert.match(levels({ info: { ...good.info, permissions: ['asset.upload', 'face.read'] } })[0], /^warning: .*asset\.delete/);
+  assert.match(levels({ info: { ...good.info, mode: 'read' } })[0], /^blocked: You are connected read only/);
   assert.match(levels({ info: { ...good.info, versionStatus: 'unverified' } })[0], /^warning/);
   assert.match(levels({ trash: null })[0], /^blocked/);
-  assert.match(levels({ trash: { ...good.trash, enabled: false } })[0], /^blocked: .*deleted for good/);
+  assert.match(levels({ trash: { ...good.trash, enabled: false } })[0], /^blocked: .*delete it for good/);
   assert.match(levels({ trash: { ...good.trash, days: 0 } })[0], /^blocked/);
   assert.match(levels({ trash: { ...good.trash, maintenance: true } })[0], /^blocked/);
-  assert.match(levels({ unfinished: 1 })[0], /^blocked: 1 earlier replacement is/);
+  assert.match(levels({ unfinished: 1 })[0], /^blocked: 1 earlier upload is/);
   assert.match(levels({ persistent: false })[0], /^warning/);
   assert.match(levels({ jobs: [{ backupOfferedAt: null }] })[0], /^warning: 1 of 1/);
 });

@@ -727,6 +727,29 @@
   overflow-x: auto;
 }
 
+.replace-started {
+  padding-left: 18px;
+  font-size: var(--fs-md);
+  color: var(--text-main);
+}
+
+.replace-started li {
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.replace-started button {
+  margin-left: 8px;
+}
+
+.upload-notice {
+  padding-left: 18px;
+}
+
+.upload-notice li {
+  padding: 3px 0;
+}
+
 .replace-steps {
   padding-left: 20px;
   font-size: var(--fs-md);

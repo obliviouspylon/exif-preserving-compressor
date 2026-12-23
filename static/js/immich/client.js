@@ -1,4 +1,5 @@
-// Browser client for the Immich REST API (A02, S02). Read-only in Phase 3 P0.
+// Browser client for the Immich REST API (A02, S02). It only reads, unless the
+// user connected to replace photos, and then upload() is the only write (A09).
 //
 // - Requests go to the photo server's pass-through, `api/immich/` on the
 //   page's own origin, which forwards them to the Immich server it was set up
@@ -14,6 +15,7 @@
 import { connectionError, kindForStatus, CONNECTION_ERRORS } from './connection-errors.js';
 import { verifyOriginal } from './verify-original.js';
 import { ROUTES, UUID } from './routes.js';
+import { REPLACE_PERMISSIONS } from './permissions.js';
 
 export const TESTED_VERSIONS = ['4.0.0'];
 
@@ -82,8 +84,8 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
 
   function publicState() {
     if (!session?.info) return { connected: false };
-    const { server, version, versionStatus: status, account, permissions, capabilities, warnings } = session.info;
-    return { connected: true, server: server.display, origin: server.origin, version, versionStatus: status, account, permissions, capabilities, warnings };
+    const { mode, server, version, versionStatus: status, account, permissions, capabilities, warnings } = session.info;
+    return { connected: true, mode, server: server.display, origin: server.origin, version, versionStatus: status, account, permissions, capabilities, warnings };
   }
 
   function buildUrl(s, routeName, params = {}, query = null) {
@@ -100,11 +102,12 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     return { method: route[0], url: url.href };
   }
 
-  async function rawRequest(s, routeName, { params, query, body, signal, key = s.key, timeoutMs = TIMEOUT_MS } = {}) {
+  async function rawRequest(s, routeName, { params, query, body, form, checksum, signal, key = s.key, timeoutMs = TIMEOUT_MS } = {}) {
     const { method, url } = buildUrl(s, routeName, params, query);
     const headers = { Accept: body === undefined && routeName !== 'thumbnail' && routeName !== 'original' ? 'application/json' : '*/*' };
     if (key) headers['x-api-key'] = key;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (checksum) headers['x-immich-checksum'] = checksum;
     const signals = [s.controller.signal, AbortSignal.timeout(timeoutMs)];
     if (signal) signals.push(signal);
     let res;
@@ -113,7 +116,8 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
         ...API_FETCH_OPTIONS,
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        // The browser writes the multipart header of a form itself.
+        body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
         signal: AbortSignal.any(signals),
       });
     } catch (err) {
@@ -155,7 +159,8 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
   }
 
   // immichUrl: the Immich address the photo server reports, shown to the user.
-  async function connect(key, { immichUrl = '' } = {}) {
+  // mode: 'read', or 'replace' to allow uploads in this session.
+  async function connect(key, { immichUrl = '', mode = 'read' } = {}) {
     disconnect();
     const keyText = String(key ?? '').trim();
     if (!keyText) return connectionError('auth', { message: 'Enter an API key.' });
@@ -213,13 +218,15 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
         warnings.push(`This app was tested with Immich ${TESTED_VERSIONS.join(', ')}. Version ${versionText} is not tested${version.major !== 4 ? ', and another major version can differ a lot' : ''}, so something may fail or give a wrong result.`);
       }
       const writing = permissions.includes('all') ? ['all'] : permissions.filter(p => !isReadPermission(p));
-      if (writing.length) {
+      if (writing.length && mode !== 'replace') {
         warnings.push(writing[0] === 'all'
           ? 'This key has every permission, including deleting assets. Create a key with only the read permissions listed below.'
           : `This key can also change your library (${writing.slice(0, 3).join(', ')}${writing.length > 3 ? ` and ${writing.length - 3} more` : ''}). Create a key with only the read permissions listed below.`);
       }
 
+      const extra = mode === 'replace' ? Object.keys(REPLACE_PERMISSIONS).filter(p => !OPTIONAL_PERMISSIONS.includes(p)) : [];
       s.info = {
+        mode,
         server: s.server,
         version: versionText,
         versionStatus: status,
@@ -228,7 +235,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
         permissions,
         capabilities: {
           required: REQUIRED_PERMISSIONS.map(name => ({ name, use: PERMISSION_USE[name], granted: true })),
-          optional: OPTIONAL_PERMISSIONS.map(name => ({ name, use: PERMISSION_USE[name], granted: has(name) })),
+          optional: [...OPTIONAL_PERMISSIONS, ...extra].map(name => ({ name, use: PERMISSION_USE[name] ?? REPLACE_PERMISSIONS[name], granted: has(name) })),
         },
         warnings,
       };
@@ -306,6 +313,33 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     async faces(assetId, { signal } = {}) {
       if (!UUID.test(String(assetId))) throw new ImmichRequestError('invalid-request', 'assetId must be a UUID');
       return requestJson(current(), 'faces', { query: { id: assetId }, signal });
+    },
+    // Whether Immich already has a file with this SHA-1, in the trash too.
+    // Returns null, or { assetId, isTrashed }. Changes nothing.
+    async findByChecksum(sha1, { signal } = {}) {
+      const { results } = await requestJson(current(), 'uploadCheck', { body: { assets: [{ id: 'candidate', checksum: sha1 }] }, signal });
+      const r = results?.find(x => x.id === 'candidate');
+      if (r?.action === 'accept') return null;
+      if (r?.action === 'reject' && r.reason === 'duplicate' && UUID.test(String(r.assetId))) return { assetId: r.assetId, isTrashed: r.isTrashed === true };
+      throw new ImmichRequestError('invalid-response', 'Immich would not take this file, and did not name a duplicate as the reason.');
+    },
+    // Uploads one file as a new asset. Returns { id, status, httpStatus };
+    // status is 'duplicate' when Immich already had the file. Refuses in a
+    // read-only session. Never repeated on its own: see upload.js.
+    async upload({ blob, name, sha1, fileCreatedAt, fileModifiedAt, visibility }, { signal } = {}) {
+      const s = current();
+      if (s.info.mode !== 'replace') throw new ImmichRequestError('read-only', 'This connection only reads from Immich.');
+      const form = new FormData();
+      form.append('fileCreatedAt', fileCreatedAt);
+      form.append('fileModifiedAt', fileModifiedAt);
+      form.append('filename', name);
+      form.append('visibility', visibility);
+      form.append('assetData', blob, name);
+      const res = await rawRequest(s, 'upload', { form, checksum: sha1, signal, timeoutMs: ORIGINAL_TIMEOUT_MS });
+      if (!res.ok) throw await errorFor(res);
+      const data = await res.json();
+      if (!UUID.test(String(data?.id)) || !['created', 'duplicate'].includes(data.status)) throw new ImmichRequestError('invalid-response', 'Immich gave no usable answer to the upload.');
+      return { id: data.id, status: data.status, httpStatus: res.status };
     },
     // Downloads the unedited original and verifies it (verify-original.js).
     // expected: { checksum, bytes, mime } from the asset record. Returns

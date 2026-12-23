@@ -1,6 +1,6 @@
 # A08: journal, locks and backup
 
-This ticket adds the record that a replacement writes as it runs, and the checks that must pass before one starts. The app still sends no write request to Immich.
+This ticket adds the record that a replacement writes as it runs, and the checks that must pass before one starts. It sends no write request to Immich. The upload came with A09 (`a09-upload.md`).
 
 ## Files
 
@@ -13,7 +13,7 @@ This ticket adds the record that a replacement writes as it runs, and the checks
 
 ## Journal
 
-`recordStep()` writes one step in its own IndexedDB transaction with `durability: 'strict'` and resolves when it has committed. A09 will call it before each request and again with the answer. It checks the step against the stored record, so a step out of order is refused.
+`recordStep()` writes one step in its own IndexedDB transaction with `durability: 'strict'` and resolves when it has committed. A09 calls it before each request and again with the answer. It checks the step against the stored record, so a step out of order is refused.
 
 The original can reach the trash only from `VERIFIED`, and `VERIFIED` only from `VERIFYING`. A replacement that was paused or needs reconciliation has to pass `VERIFYING` again. A unit test checks this on the table of states.
 
@@ -27,7 +27,7 @@ An import refuses the whole file when one record is damaged. The SHA-256 fingerp
 
 ## Locks
 
-Preparing photos and importing a journal hold one Web Lock per browser profile. A second tab gets a message and does nothing. `withAssetLock()` is the lock for one original, which A09 will use.
+Preparing photos and importing a journal hold one Web Lock per browser profile. A second tab gets a message and does nothing. `withAssetLock()` is the lock for one original, which A09 uses.
 
 ## Storage and backup
 
@@ -41,7 +41,8 @@ The original stays in the browser until its replacement is verified and the orig
 
 The review page lists each one as ready, a warning or blocked:
 
-- the API key has the permissions a replacement needs;
+- the connection type is "Replace originals" and the API key can upload;
+- the API key has the permissions of the later steps (warning);
 - the trash is on, keeps photos for at least one day, and Immich is not in maintenance mode;
 - no earlier replacement is unfinished;
 - the Immich version is tested (warning);
@@ -49,7 +50,3 @@ The review page lists each one as ready, a warning or blocked:
 - the originals were offered as a ZIP (warning).
 
 `GET /server/features` and `GET /server/config` were added to the route list to read the trash settings. Neither needs a permission.
-
-## Not built yet
-
-Reading the state of an unfinished replacement back from Immich, the screen wake lock and the warning on closing the tab come with the first write request, in A09.

@@ -140,7 +140,7 @@ function buildState(library) {
   }));
   const tagById = Object.fromEntries(tags.map(tag => [tag.id, tag]));
 
-  const assets = library.assets.map(a => {
+  const makeAsset = a => {
     const id = uuid('asset', a.n);
     const { width, height } = dimensions(a.bytes, a.mime);
     const sha1 = createHash('sha1').update(a.bytes).digest('base64');
@@ -182,7 +182,8 @@ function buildState(library) {
         },
       },
     };
-  });
+  };
+  const assets = library.assets.map(makeAsset);
 
   const albums = library.albums.map(album => {
     const id = uuid('album', album.n);
@@ -201,7 +202,7 @@ function buildState(library) {
     };
   });
 
-  return { owner, users, tags, assets, albums };
+  return { owner, users, tags, assets, albums, makeAsset };
 }
 
 // ---------------------------------------------------------------------------
@@ -379,7 +380,9 @@ function routeTable(spec) {
   return routes;
 }
 
-const READ_POSTS = new Set(['POST /search/metadata']);
+const READ_POSTS = new Set(['POST /search/metadata', 'POST /assets/bulk-upload-check']);
+const CHECKSUM_HEX = /^[0-9a-f]{40}$/i;
+const toBase64 = sha1 => (CHECKSUM_HEX.test(sha1) ? Buffer.from(sha1, 'hex').toString('base64') : sha1);
 
 export function createMockImmich({
   library = defaultLibrary(),
@@ -393,6 +396,10 @@ export function createMockImmich({
   // truncate: the connection drops halfway through the body.
   // html: a 200 answer holding a proxy error page.
   damage = {},
+  // Lets uploads through. Every other write route still answers 501.
+  uploads = false,
+  // How long after an upload Immich has read the file's metadata.
+  extractMs = 0,
   // Days the trash keeps assets, or null for a server with the trash off.
   trashDays = 30,
 } = {}) {
@@ -447,7 +454,53 @@ export function createMockImmich({
     return visible ? asset : null;
   };
 
+  const ownWithChecksum = (checksum, user) => state.assets.find(a => a.dto.ownerId === user.id && a.dto.checksum === toBase64(checksum));
+  let uploaded = 0;
+
   const handlers = {
+    'POST /assets/bulk-upload-check': ({ body, auth }) => {
+      const problems = validator.validate(validator.requestSchema('/assets/bulk-upload-check', 'post'), body);
+      if (problems.length) throw new MockError(400, problems.join('; '));
+      return {
+        results: body.assets.map(({ id, checksum }) => {
+          const found = ownWithChecksum(checksum, auth.user);
+          return found ? { id, action: 'reject', reason: 'duplicate', assetId: found.dto.id, isTrashed: found.dto.isTrashed } : { id, action: 'accept' };
+        }),
+      };
+    },
+    // Immich answers 200 for a file it already has, also when the checksum
+    // header alone shows it.
+    'POST /assets': async ({ form, auth, req }) => {
+      const announced = req.headers['x-immich-checksum'];
+      const known = announced && ownWithChecksum(announced, auth.user);
+      if (known) return { id: known.dto.id, status: 'duplicate' };
+      const file = form.get('assetData');
+      if (!(file instanceof Blob) || !file.size) throw new MockError(400, 'assetData is required');
+      for (const field of ['fileCreatedAt', 'fileModifiedAt']) {
+        if (Number.isNaN(Date.parse(form.get(field)))) throw new MockError(400, `${field} must be a date`);
+      }
+      for (const field of form.keys()) {
+        if (!['assetData', 'fileCreatedAt', 'fileModifiedAt', 'filename', 'visibility'].includes(field)) throw notImplemented(`the upload field ${field}`);
+      }
+      const bytes = Buffer.from(await file.arrayBuffer());
+      const same = ownWithChecksum(createHash('sha1').update(bytes).digest('hex'), auth.user);
+      if (same) return { id: same.dto.id, status: 'duplicate' };
+      const asset = state.makeAsset({
+        n: 900000 + ++uploaded, name: form.get('filename') || file.name, bytes, mime: bytes[0] === 0xff ? 'image/jpeg' : 'image/png',
+        taken: new Date(form.get('fileCreatedAt')).toISOString(), visibility: form.get('visibility') || 'timeline',
+      });
+      const { exifImageWidth, exifImageHeight } = asset.dto.exifInfo;
+      if (extractMs) {
+        Object.assign(asset.dto.exifInfo, { exifImageWidth: null, exifImageHeight: null });
+        Object.assign(asset.dto, { width: null, height: null });
+        setTimeout(() => {
+          Object.assign(asset.dto.exifInfo, { exifImageWidth, exifImageHeight });
+          Object.assign(asset.dto, { width: exifImageWidth, height: exifImageHeight });
+        }, extractMs).unref();
+      }
+      state.assets.push(asset);
+      return { status: 201, json: { id: asset.dto.id, status: 'created' } };
+    },
     'GET /server/ping': () => ({ res: 'pong' }),
     'GET /server/version': () => ({ ...version, prerelease: null, featureLevel }),
     'GET /server/about': () => ({
@@ -599,7 +652,7 @@ export function createMockImmich({
     const isRead = req.method === 'GET' || READ_POSTS.has(routeKey);
     if (!isRead) {
       writes.push({ route: routeKey, keyName: auth?.key?.name ?? null });
-      return fail(501, `The mock refuses write requests (${routeKey})`);
+      if (!uploads || routeKey !== 'POST /assets') return fail(501, `The mock refuses write requests (${routeKey})`);
     }
     const handler = handlers[routeKey];
     if (!handler) return fail(501, `The mock does not implement ${routeKey}`);
@@ -615,7 +668,14 @@ export function createMockImmich({
     }
 
     let body = {};
-    if (req.method === 'POST') {
+    let form = null;
+    if (routeKey === 'POST /assets') {
+      try {
+        form = await new Response(await readBody(req), { headers: { 'Content-Type': req.headers['content-type'] || '' } }).formData();
+      } catch {
+        return fail(400, 'Expected multipart/form-data');
+      }
+    } else if (req.method === 'POST') {
       const raw = await readBody(req);
       if (!/^application\/json/.test(req.headers['content-type'] || '')) return fail(400, 'Expected application/json');
       try {
@@ -628,7 +688,10 @@ export function createMockImmich({
     if (params.id !== undefined && !/^[0-9a-f-]{36}$/i.test(params.id)) return fail(400, 'id must be a UUID');
 
     try {
-      const result = handler({ body, params, auth, query: url.searchParams });
+      const result = await handler({ body, form, params, auth, req, query: url.searchParams });
+      // The upload arrived and was stored, but its answer is lost.
+      if (fault?.loseAnswer) return req.socket.destroy();
+      if (result?.json) return reply(result.status, result.json);
       if (result?.truncate) {
         // Announce the full length, send half, then drop the connection.
         res.writeHead(200, { ...result.headers, 'Content-Length': result.raw.length });
