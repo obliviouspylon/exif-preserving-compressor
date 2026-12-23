@@ -71,4 +71,4 @@ A checked write, which is a read, a write and a read back, takes 0.6 to 0.8 s. P
 
 - No second, independent reader. The owner decided on 2026-12-21 that ExifTool's read-back is enough: the files are used locally and in Immich, which reads metadata with ExifTool itself.
 - The `-stay_open` process is not built (see Decisions).
-- ExifTool on `node:slim` Perl is not tested, because Docker is not installed (`manual-checks.md` section 2).
+- ExifTool on `node:slim` Perl is not tested, because Docker is not installed (`manual-checks.md`).

@@ -1,6 +1,6 @@
 # A04: verified download into the compressor
 
-Status: built and tested against the mock Immich v4.0.0 server. Not yet checked against a real server.
+Status: built and tested against the mock Immich v4.0.0 server. The owner's checks on a real 4.0.0 server passed on 2026-12-22.
 
 ## What happens on "Open in compressor"
 

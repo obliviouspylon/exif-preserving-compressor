@@ -11,7 +11,7 @@ Code: `static/js/immich/client.js` and `static/js/immich/connection-ui.js`.
 The connection test runs these steps in order and stops at the first failure:
 
 1. `GET /api/server/ping` with no key. It shows whether the page can reach the server at all (A01b).
-2. `GET /api/server/version` with no key. A version before 4.0.0 is refused. Version 4.0.0 is marked tested. Any other version connects with a warning that the app has not been tested with it. The owner always runs the latest stable release, so a new release shows this warning until its contract tests are added.
+2. `GET /api/server/version` with no key. Version 4.0.0 is marked tested. Any other version, older or newer, connects with a warning that the app has not been tested with it. The owner always runs the latest stable release, so a new release shows this warning until its contract tests are added.
 3. `GET /api/api-keys/me` with the key. This route answers only when the API key authenticated the request. Any other answer means Immich used something else, such as a login cookie that the browser sent despite `credentials: 'omit'`. The app then refuses to connect and says why. Playwright's WebKit build for Windows does this in deployment mode B.
 4. The key's permissions are compared with the required list: `asset.read`, `asset.view`, `asset.download`, `album.read` and `user.read`. A missing one is named in the error. `server.about` and `tag.read` are optional.
 5. `GET /api/users/me` gives the account. Its ID tells the user's own assets from assets in albums others shared.
@@ -20,7 +20,7 @@ A key with any permission that can change the library gets a warning that recomm
 
 The key exists only inside the client module. The form field is cleared after a successful connection. "Remember the server address" stores only the address, under `immich.serverUrl` in localStorage. Disconnect aborts every request in flight, drops the key, and clears the gallery, its thumbnails and the selection. A test searches localStorage, sessionStorage, IndexedDB, cookies, the URL, the page HTML and the console for the key after connecting and after disconnecting.
 
-The "Replace originals" connection type is shown but disabled. It is built only after the P0 review.
+The "Replace originals" connection type allows uploads (`a09-upload.md`).
 
 ## Gallery (A03)
 
@@ -69,8 +69,10 @@ Click toggles one asset; shift-click sets a range in the order shown. A selectio
 
 The drawer loads `GET /assets/{id}`, `GET /albums?assetId=` and the preview-size thumbnail. It shows the file, the Immich capture time and time zone, location, description, rating, favorite, visibility, albums, tags and the protection reasons.
 
+## Checked on a real server
+
+The owner checked the connection, gallery and download on their own Immich 4.0.0 server on 2026-12-22, and every check passed. "Load all" loaded the whole library. The list still held trashed photos. The filter that now leaves them out has only run against the mock.
+
 ## Not done
 
-- No check against a real Immich server. The mock follows the v4.0.0 document, and A04g checks the real server.
-- The connection type for replacement and the "Open in compressor" button are disabled.
 - Safari on macOS and iOS: not tested. Playwright's WebKit build for Windows refuses mode B because it sends the login cookie, so the WebKit browser tests use mode C.
