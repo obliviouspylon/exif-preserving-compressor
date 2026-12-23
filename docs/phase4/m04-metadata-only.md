@@ -1,6 +1,6 @@
 # M04: metadata-only mode
 
-When a photo has metadata changes, the compressor shows a third choice next to "Accept Original" and "Accept Compressed": "Original + Changes". It is the original picture, not encoded again, with the changes written in.
+When a photo has metadata changes, the compressor shows a third choice next to "Accept Original" and "Accept Compressed": "Original + Metadata Changes". The compressed photo holds the changes too, so its button then reads "Compressed + Metadata Changes". The third choice is the original picture, not encoded again, with the changes written in.
 
 - `static/js/metadata/original-only.js` copies the original, writes the changes through the photo server and runs the same check as M03: every changed field reads back, the image-data hash is identical, and no other tag changed.
 - The write starts as soon as the changes are applied. The button stays disabled until the file passed the check, then shows its real size and how much larger or smaller it is than the original. A larger file is not refused.

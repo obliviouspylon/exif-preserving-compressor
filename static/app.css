@@ -1352,7 +1352,7 @@ body[data-view="wizard"] .container {
 .decision-btn-title {
   font-size: var(--fs-sm);
   font-weight: 600;
-  white-space: nowrap;
+  text-align: center;
 }
 
 .decision-btn-desc {
@@ -1685,10 +1685,6 @@ body[data-view="wizard"] .container {
 
   .decision-btn.accept-metadata {
     flex-basis: 0;
-  }
-
-  .decision-btn-title {
-    white-space: normal;
   }
 }
 

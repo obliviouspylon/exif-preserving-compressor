@@ -47,7 +47,7 @@ export function renderChoices(rows, plan, { hasImmich, onApply }) {
   form.noValidate = true;
   const fieldset = el('fieldset');
   fieldset.append(el('legend', null, 'Change the date, location or description'));
-  fieldset.append(el('p', 'field-note', 'Changes are written with ExifTool, then read back and checked. Camera, lens, exposure and every other tag stay exactly as they are. "Accept Compressed" and "Original + Changes" include them. "Accept Original" keeps the file as it is.'));
+  fieldset.append(el('p', 'field-note', 'Changes are written with ExifTool, then read back and checked. Camera, lens, exposure and every other tag stay exactly as they are. After you apply them, choose "Compressed + Metadata Changes" or "Original + Metadata Changes". "Accept Original" keeps the file as it is.'));
 
   const controls = [];
   for (const { id, label } of EDITABLE) {

@@ -303,6 +303,8 @@ function showCompressionError(fileItem, err) {
 function renderMetadataOnly(fileItem) {
   const entry = metadataOnly(fileItem);
   acceptMetadataBtn.hidden = !entry;
+  // The compressed photo holds the changes too, so its button says so.
+  document.getElementById('accept-compressed-title').textContent = entry ? 'Compressed + Metadata Changes' : 'Accept Compressed';
   if (!entry) return;
   const show = () => {
     if (state.files[state.currentIndex] !== fileItem || fileItem.metadataOnly !== entry) return;

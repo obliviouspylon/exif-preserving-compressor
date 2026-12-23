@@ -12,6 +12,7 @@ import { showStatus, hideStatus } from './status.js';
 import { switchView } from './views.js';
 import { getOrCompressItem } from './wizard.js';
 import { metadataOnly } from './metadata/original-only.js';
+import { isEmptyPlan } from './metadata/plan.js';
 import { renderQueue } from './upload.js';
 import { reportRows, reportSummary, toCsv, zipNames } from './report.js';
 import { outputType, formatLabel, outputName } from './output-format.js';
@@ -66,9 +67,10 @@ export function renderSummary() {
 
     // PL02: an accepted conversion shows its new name and format.
     const converted = fileItem.decision === 'accepted_compressed' && fileItem.convert;
-    const badge = fileItem.decision === 'accepted_original'
-      ? 'Original'
-      : withChanges ? 'Original + Changes' : converted ? `Converted to ${formatLabel(outputType(fileItem))}` : 'Compressed';
+    const picture = fileItem.decision !== 'accepted_compressed' ? 'Original'
+      : converted ? `Converted to ${formatLabel(outputType(fileItem))}` : 'Compressed';
+    const changed = fileItem.decision !== 'accepted_original' && !isEmptyPlan(fileItem.metadataPlan);
+    const badge = changed ? `${picture} + Metadata Changes` : picture;
     const newName = converted
       ? `<div class="tbl-converted">Saved as ${escapeHtml(outputName(fileItem))}</div>`
       : '';

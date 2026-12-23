@@ -222,6 +222,9 @@ test('server mode: changes go into the compressed photo, are checked, and reach 
   await expect(page.locator('#metadata-panel-badge')).toHaveText('4 changes');
 
   await scoreReady(page);
+  await expect(page.locator('#accept-compressed-title')).toHaveText('Compressed + Metadata Changes');
+  // The longer names stay inside their buttons.
+  expect(await page.$$eval('.decision-btn', bs => bs.filter(b => b.scrollWidth > b.clientWidth).map(b => b.id))).toEqual([]);
   await page.click('#accept-compressed-btn');
   await expect(page.locator('#accept-compressed-btn')).toHaveClass(/selected/);
   // Changing the plan changes the bytes, so the approval goes.
@@ -346,7 +349,7 @@ for (const [name, compressTag, field, value, tag, expected] of [
     const path = fixturePath('phase0', name);
     const original = readFileSync(path);
     await openInCompressor(page, SERVER, path);
-    const button = page.getByRole('button', { name: 'Original + Changes' });
+    const button = page.getByRole('button', { name: 'Original + Metadata Changes' });
     await expect(button).toBeHidden();
     const panel = page.locator('#metadata-panel');
     if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
@@ -366,7 +369,7 @@ for (const [name, compressTag, field, value, tag, expected] of [
     await button.click();
     await page.click('#complete-wizard-btn');
     await expect(page.locator('#stats-cnt-meta')).toHaveText('1');
-    await expect(page.locator('.tbl-badge')).toHaveText('Original + Changes');
+    await expect(page.locator('.tbl-badge')).toHaveText('Original + Metadata Changes');
 
     const [entry] = readZip(await readDownload(page, '#download-zip-btn'));
     const read = async data => (await request.post(`${SERVER}api/metadata/read`, { data, headers: { 'Content-Type': 'application/octet-stream' } })).json();
