@@ -18,8 +18,6 @@ const stats = page => page.locator('#advanced-stats-list');
 async function openScored(page, paths) {
   await addFilesInOrder(page, paths);
   await page.click('#start-wizard-btn');
-  await expect(page.locator('#hotkeys-drawer')).toHaveClass(/open/);
-  await page.click('#wizard-file-name');
   await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
 }
 
@@ -111,8 +109,6 @@ test('Accept All Optimal waits for full-resolution scores @compress', async ({ p
   const orient6 = fixturePath('phase0', 'jpeg_orient6_xmp_attr.jpg');
   await addFilesInOrder(page, [scene, orient6]);
   await page.click('#start-wizard-btn');
-  await expect(page.locator('#hotkeys-drawer')).toHaveClass(/open/);
-  await page.click('#wizard-file-name');
   page.on('dialog', d => d.accept());
   await page.click('#accept-all-optimal-btn');
   await expect(page.locator('#complete-wizard-btn')).toBeVisible({ timeout: 30_000 });

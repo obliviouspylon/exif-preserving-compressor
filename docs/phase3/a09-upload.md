@@ -2,7 +2,9 @@
 
 This ticket adds the first request that changes Immich: uploading a prepared photo as a new asset. The app then reads the new asset back and checks it. The original is not changed. Each photo stops at `UPLOAD_VERIFIED`, with both files in Immich, until A10 and A11 are built.
 
-Everything here was tested against the mock of Immich v4.0.0. It has not run against a real server.
+The automated tests use the mock of Immich v4.0.0.
+
+The owner also uploaded photos to a real Immich 4.0.0 server on 2026-12-23, as a test user. The new photos had the same date, location, file name and picture as the originals. They were in no album, as expected before A10. An interrupted upload could not be tried by hand, because the upload finished too fast. Only the automated tests cover it.
 
 ## Files
 

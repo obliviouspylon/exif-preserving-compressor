@@ -271,8 +271,6 @@
               <select id="gallery-sort" class="immich-input"></select>
             </label>
             <button type="button" id="gallery-load-all-btn" class="immich-secondary-btn">Load all</button>
-            <button type="button" id="gallery-select-shown-btn" class="immich-secondary-btn">Select shown</button>
-            <button type="button" id="gallery-deselect-unsupported-btn" class="immich-secondary-btn">Deselect unsupported</button>
           </div>
           <p id="gallery-status" class="gallery-status" role="status" aria-live="polite"></p>
           <p id="gallery-local-note" class="field-note" hidden></p>
@@ -292,10 +290,12 @@
 
       <div class="gallery-selection-bar" role="region" aria-label="Selection">
         <span id="gallery-selection-summary" aria-live="polite">Nothing selected</span>
-        <button type="button" id="gallery-clear-selection-btn" class="immich-secondary-btn">Clear</button>
+        <button type="button" id="gallery-select-shown-btn" class="immich-secondary-btn">Select shown</button>
+        <button type="button" id="gallery-clear-selection-btn" class="immich-secondary-btn" disabled>Deselect all</button>
+        <button type="button" id="gallery-deselect-unsupported-btn" class="immich-secondary-btn" hidden>Deselect unsupported</button>
         <button type="button" id="gallery-scan-btn" class="immich-secondary-btn" data-needs-metadata hidden disabled title="Downloads each selected original and compares its date, location and description with Immich. Read only.">Scan metadata</button>
         <button type="button" id="gallery-open-btn" class="immich-primary-btn" disabled aria-describedby="gallery-open-note">Open in compressor</button>
-        <span id="gallery-open-note" class="field-note">Downloads each original and checks it against the checksum Immich records. Nothing is changed in Immich.</span>
+        <span id="gallery-open-note" class="field-note">Checks each download. Nothing changes in Immich.</span>
       </div>
 
       <div id="gallery-import" class="gallery-import" role="region" aria-label="Download into the compressor" hidden>

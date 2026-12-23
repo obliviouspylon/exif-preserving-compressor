@@ -71,7 +71,7 @@ The drawer loads `GET /assets/{id}`, `GET /albums?assetId=` and the preview-size
 
 ## Checked on a real server
 
-The owner checked the connection, gallery and download on their own Immich 4.0.0 server on 2026-12-22, and every check passed. "Load all" loaded the whole library. The list still held trashed photos. The filter that now leaves them out has only run against the mock.
+The owner checked the connection, gallery and download on their own Immich 4.0.0 server on 2026-12-22, and every check passed. "Load all" loaded the whole library. The list still held trashed photos. After the filter was fixed, the owner confirmed on 2026-12-23 that a trashed photo is no longer listed.
 
 ## Not done
 

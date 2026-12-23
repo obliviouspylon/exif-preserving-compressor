@@ -33,10 +33,6 @@ async function openWizard(page, paths, { needCandidate = false } = {}) {
   if (needCandidate) {
     await expect(page.locator('#size-compressed')).toHaveText(/(Bytes|KB|MB) \(/, { timeout: 20_000 });
   }
-  // The hotkey drawer opens 50 ms after the wizard appears; close it.
-  await expect(page.locator('#hotkeys-drawer')).toHaveClass(/open/);
-  await page.click('#wizard-file-name');
-  await expect(page.locator('#hotkeys-drawer')).not.toHaveClass(/open/);
 }
 
 async function readView(page) {

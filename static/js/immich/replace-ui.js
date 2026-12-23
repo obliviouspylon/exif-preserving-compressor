@@ -151,7 +151,7 @@ function renderReadiness() {
 
 function startedRow(job) {
   const id = newAssetId(job);
-  const li = el('li', [`${job.source.name}: ${STATE_TEXT[job.state] ?? job.state}`, lastMessage(job), id && `New asset ${id}`].filter(Boolean).join('. '));
+  const li = el('li', [`${job.source.name}: ${STATE_TEXT[job.state] ?? job.state}`, lastMessage(job), id && `New asset ID ${id}. Original asset ID ${job.source.assetId}`].filter(Boolean).join('. '));
   const add = (text, fn) => {
     const button = el('button', text, 'immich-secondary-btn');
     button.type = 'button';
@@ -426,7 +426,9 @@ dialogStart.addEventListener('click', async () => {
     end = `The upload did not start: ${err?.message || err}`;
   }
   await reload();
+  // Back to the result, in case the user scrolled down during the upload.
   statusEl.textContent = end;
+  statusEl.focus();
 });
 
 async function checkAgain(job) {

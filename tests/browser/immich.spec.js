@@ -164,7 +164,7 @@ test.describe('gallery', () => {
     await page.getByRole('button', { name: 'Apply' }).click();
     await expect(page.locator('#gallery-selection-summary')).toContainText('hidden by filters');
 
-    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await page.getByRole('button', { name: 'Deselect all' }).click();
     await expect(page.locator('#gallery-selection-summary')).toHaveText('Nothing selected');
 
     await page.locator('#gallery-filename').fill('');
@@ -174,10 +174,44 @@ test.describe('gallery', () => {
     await expect(page.locator('#gallery-selection-summary')).toContainText('12 selected');
     await expect(page.locator('#gallery-selection-summary')).toContainText('1 unsupported');
     await page.getByRole('button', { name: 'Deselect unsupported' }).click();
+    await expect(page.getByRole('button', { name: 'Deselect unsupported' })).toBeHidden();
     await expect(page.locator('#gallery-selection-summary')).toContainText('11 selected');
     await expect(page.locator('#gallery-open-btn')).toBeEnabled();
-    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await page.getByRole('button', { name: 'Deselect all' }).click();
     await expect(page.locator('#gallery-open-btn')).toBeDisabled();
+  });
+
+  test('the toolbar stays on one row and the thumbnails keep their height at every width', async ({ page }) => {
+    await openLibrary(page);
+    // Shown only when the server has ExifTool, and they need room too.
+    await page.evaluate(() => { for (const n of document.querySelectorAll('[data-needs-metadata]')) n.hidden = false; });
+    const check = async (width, label) => {
+      const m = await page.evaluate(() => {
+        const box = s => document.querySelector(s).getBoundingClientRect();
+        return {
+          toolbar: box('.gallery-toolbar').height, grid: box('#gallery-grid').height, bar: box('.gallery-selection-bar').height,
+          sideways: document.documentElement.scrollWidth - innerWidth,
+          cut: [...document.querySelectorAll('.gallery-toolbar > *')].filter(n => n.getBoundingClientRect().right > box('.gallery-main').right + 1).length,
+        };
+      });
+      expect(m.toolbar, `toolbar, ${label}`).toBeLessThan(60);
+      expect(m.grid, `thumbnails, ${label}`).toBeGreaterThan(380);
+      expect(m.bar, `selection bar, ${label}`).toBeLessThan(width < 500 ? 145 : 100);
+      expect(m.sideways, `sideways scroll, ${label}`).toBeLessThanOrEqual(0);
+      expect(m.cut, `controls cut off, ${label}`).toBe(0);
+    };
+    for (const width of [360, 700, 920, 1100, 1280]) {
+      await page.setViewportSize({ width, height: 720 });
+      await check(width, `${width} px`);
+    }
+    // The details take the place of the filters while they are open.
+    await page.setViewportSize({ width: 920, height: 720 });
+    await page.getByRole('button', { name: /^Details: scene\.jpg / }).click();
+    await expect(page.locator('#gallery-details')).toBeVisible();
+    await expect(page.locator('.gallery-filters')).toBeHidden();
+    await check(920, '920 px with details');
+    await page.getByRole('button', { name: 'Close details' }).click();
+    await expect(page.locator('.gallery-filters')).toBeVisible();
   });
 
   test('details drawer shows Immich values, albums and tags', async ({ page }) => {

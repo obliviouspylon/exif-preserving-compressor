@@ -234,7 +234,7 @@ test.describe('upload', () => {
   });
   const newAsset = async page => {
     const text = await page.locator('#replace-started-rows li').textContent();
-    const id = /New asset ([0-9a-f-]{36})/.exec(text)[1];
+    const id = /New asset ID ([0-9a-f-]{36})/.exec(text)[1];
     return mock.state.assets.find(a => a.dto.id === id).dto;
   };
 
@@ -256,7 +256,7 @@ test.describe('upload', () => {
     await start.click();
     expect((await downloading).suggestedFilename()).toMatch(/^immich-journal-/);
     await expect(page.locator('#replace-status')).toHaveText('1 photo uploaded and checked. The originals were not changed.', { timeout: 30_000 });
-    await expect(page.locator('#replace-started-rows li')).toContainText('scene.jpg: Uploaded and checked. New asset');
+    await expect(page.locator('#replace-started-rows li')).toContainText('scene.jpg: Uploaded and checked. New asset ID');
     await expect(page.locator('#replace-rows tr')).toHaveCount(0);
     const asset = await newAsset(page);
     expect(mock.writes.map(w => w.route)).toEqual(['POST /assets']);

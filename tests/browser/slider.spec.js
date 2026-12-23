@@ -25,8 +25,6 @@ async function openSlider(page, paths) {
   await addFilesInOrder(page, paths);
   await page.click('#start-wizard-btn');
   await expect(page.locator('#view-wizard')).toHaveClass(/active/);
-  await expect(page.locator('#hotkeys-drawer')).toHaveClass(/open/);
-  await page.click('#wizard-file-name');
   await page.click('#comparison-mode-group [data-mode="slider"]');
   await expect(divider(page)).toBeVisible();
   await expect.poll(() => page.locator('#comparison-container').getAttribute('data-center-x').then(Number)).toBeGreaterThan(0);

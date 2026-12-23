@@ -36,6 +36,8 @@ test('axe finds no WCAG A or AA problems in any view @compress', async ({ page }
   problems.push(...await scan(page, 'upload, empty'));
 
   await openWizard(page);
+  await page.click('#hotkeys-toggle');
+  await expect(page.locator('#hotkeys-drawer')).toBeVisible();
   problems.push(...await scan(page, 'wizard, side by side, hotkeys open'));
   await page.click('#wizard-file-name');
   await page.click('#comparison-mode-group [data-mode="slider"]');

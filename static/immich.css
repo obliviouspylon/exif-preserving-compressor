@@ -330,6 +330,7 @@
 
 .gallery-header-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -393,12 +394,12 @@
 
 .gallery-toolbar {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
 
 .gallery-sort {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -407,6 +408,12 @@
 
 .gallery-sort .immich-input {
   width: auto;
+  min-width: 0;
+}
+
+.gallery-toolbar button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .gallery-status {
@@ -741,6 +748,17 @@
   font-size: var(--fs-xs);
 }
 
+/* One line for the note, or none. */
+.gallery-selection-bar [hidden] {
+  display: none;
+}
+
+@media (max-width: 1250px) {
+  #gallery-open-note {
+    display: none;
+  }
+}
+
 #gallery-selection-summary {
   font-weight: 600;
   color: var(--text-main);
@@ -756,6 +774,32 @@
   .gallery-details {
     position: static;
     max-height: none;
+  }
+
+  /* The bar stays on screen, so it must leave room for the thumbnails. */
+  .gallery-selection-bar {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .gallery-selection-bar button {
+    padding: 8px 14px;
+  }
+
+  #gallery-selection-summary {
+    flex-basis: 100%;
+  }
+}
+
+/* Too narrow for three columns: the details take the place of the filters
+   until they are closed. */
+@media (min-width: 901px) and (max-width: 1250px) {
+  .gallery-layout:has(.gallery-details:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+
+  .gallery-layout:has(.gallery-details:not([hidden])) .gallery-filters {
+    display: none;
   }
 }
 

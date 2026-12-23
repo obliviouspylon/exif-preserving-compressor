@@ -39,18 +39,10 @@ async function openWizard(page, names) {
   await expect(page.locator('#size-compressed')).toHaveText(/(Bytes|KB|MB) \(/, { timeout: 20_000 });
   // Since V06 the score line and Accept Compressed change until scoring ends.
   await waitForScore(page);
-  // The hotkey drawer opens 50 ms after the wizard appears. Close it so it
-  // does not cover the viewer, except in the test that records it.
-  await expect(page.locator('#hotkeys-drawer')).toHaveClass(/open/);
 }
 
 async function waitForScore(page) {
   await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 20_000 });
-}
-
-async function closeHotkeys(page) {
-  await page.click('#wizard-file-name');
-  await expect(page.locator('#hotkeys-drawer')).not.toHaveClass(/open/);
 }
 
 test('upload view, empty', async ({ page }) => {
@@ -66,18 +58,19 @@ test('upload view with a queue', async ({ page }) => {
 
 test('wizard, JPEG, filmstrip layout, hotkey drawer open', async ({ page }) => {
   await openWizard(page, ['scene.jpg', 'alpha_scene.png']);
+  await expect(page.locator('#hotkeys-drawer')).toBeHidden();
+  await page.click('#hotkeys-toggle');
+  await expect(page.locator('#hotkeys-drawer')).toBeVisible();
   await expect(page).toHaveScreenshot('wizard-jpeg-hotkeys.png', shot);
 });
 
 test('wizard, JPEG, filmstrip layout', async ({ page }) => {
   await openWizard(page, ['scene.jpg', 'alpha_scene.png']);
-  await closeHotkeys(page);
   await expect(page).toHaveScreenshot('wizard-jpeg-filmstrip.png', shot);
 });
 
 test('wizard, JPEG, zoomed in three steps', async ({ page }) => {
   await openWizard(page, ['scene.jpg']);
-  await closeHotkeys(page);
   for (let i = 0; i < 3; i++) await page.click('#zoom-in-btn');
   // Three steps of 1.25 from the fitted size. Since V02 the label shows
   // native pixels, so the test reads the relative zoom instead.
@@ -87,7 +80,6 @@ test('wizard, JPEG, zoomed in three steps', async ({ page }) => {
 
 test('wizard, JPEG, sidebar layout, wide width', async ({ page }) => {
   await openWizard(page, ['scene.jpg', 'alpha_scene.png']);
-  await closeHotkeys(page);
   await page.click('#layout-toggle-btn');
   await page.click('#width-toggle-btn');
   await expect(page.locator('#width-toggle-text')).toHaveText('Width: Wide');
@@ -98,7 +90,6 @@ test('wizard, JPEG, sidebar layout, wide width', async ({ page }) => {
 
 test('wizard, JPEG, slider mode', async ({ page }) => {
   await openWizard(page, ['scene.jpg']);
-  await closeHotkeys(page);
   await page.click('#comparison-mode-group [data-mode="slider"]');
   await expect(page.locator('#slider-tools')).toBeVisible();
   await expect(page).toHaveScreenshot('wizard-jpeg-slider.png', shot);
@@ -106,7 +97,6 @@ test('wizard, JPEG, slider mode', async ({ page }) => {
 
 test('wizard, PNG with transparency, slider mode', async ({ page }) => {
   await openWizard(page, ['alpha_scene.png']);
-  await closeHotkeys(page);
   await page.click('#comparison-mode-group [data-mode="slider"]');
   await expect(page.locator('#slider-tools')).toBeVisible();
   await expect(page).toHaveScreenshot('wizard-png-alpha-slider.png', shot);
@@ -114,7 +104,6 @@ test('wizard, PNG with transparency, slider mode', async ({ page }) => {
 
 test('wizard, JPEG, difference mode', async ({ page }) => {
   await openWizard(page, ['scene.jpg']);
-  await closeHotkeys(page);
   await page.click('#comparison-mode-group [data-mode="difference"]');
   await expect(page.locator('#viewport-single')).toHaveAttribute('data-diff-key', /\d+:\d+/);
   await expect(page.locator('#diff-legend')).toBeVisible();
@@ -123,20 +112,17 @@ test('wizard, JPEG, difference mode', async ({ page }) => {
 
 test('wizard, PNG with transparency', async ({ page }) => {
   await openWizard(page, ['alpha_scene.png']);
-  await closeHotkeys(page);
   await expect(page).toHaveScreenshot('wizard-png-alpha.png', shot);
 });
 
 test('wizard, narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openWizard(page, ['scene.jpg']);
-  await closeHotkeys(page);
   await expect(page).toHaveScreenshot('wizard-narrow.png', shot);
 });
 
 test('summary view', async ({ page }) => {
   await openWizard(page, ['scene.jpg', 'alpha_scene.png']);
-  await closeHotkeys(page);
   await page.click('#accept-compressed-btn');
   await expect(page.locator('#wizard-step-index')).toHaveText('Image 2 of 2');
   await expect(page.locator('#size-compressed')).toHaveText(/(Bytes|KB|MB) \(/, { timeout: 20_000 });

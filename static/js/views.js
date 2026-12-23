@@ -35,11 +35,6 @@ export function switchView(viewName) {
     resetZoom();
     renderWizardItem();
     renderFilmstrip();
-    // Open the hotkey panel by default
-    // Delay opening slightly to avoid immediately closing due to event bubbling of the click that triggered the view switch
-    setTimeout(() => {
-      document.getElementById('hotkeys-drawer').classList.add('open');
-    }, 50);
   } else if (viewName === 'summary') {
     renderSummary();
     // Close the hotkey panel

@@ -338,6 +338,8 @@ function renderSelection() {
   const s = selection.summary(shownIds);
   openBtn.disabled = importing || s.count - s.unsupported === 0;
   scanBtn.disabled = !!scanController || s.count - s.unsupported === 0;
+  $('gallery-clear-selection-btn').disabled = !s.count;
+  $('gallery-deselect-unsupported-btn').hidden = !s.unsupported;
   if (!s.count) {
     selectionSummary.textContent = 'Nothing selected';
     return;

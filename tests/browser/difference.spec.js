@@ -22,8 +22,6 @@ const container = page => page.locator('#comparison-container');
 async function openDifference(page, paths) {
   await addFilesInOrder(page, paths);
   await page.click('#start-wizard-btn');
-  await expect(page.locator('#hotkeys-drawer')).toHaveClass(/open/);
-  await page.click('#wizard-file-name');
   await page.click('#comparison-mode-group [data-mode="difference"]');
   await expect(pane(page)).toHaveAttribute('data-diff-key', /^\d+:\d+$/, { timeout: 20_000 });
 }
@@ -136,8 +134,6 @@ test('Original toggle shows the original in place of the map; zoom is shared @co
 test('Next image: the previous map is not shown for it @compress', async ({ page }) => {
   await addFilesInOrder(page, [scene, alpha]);
   await page.click('#start-wizard-btn');
-  await expect(page.locator('#hotkeys-drawer')).toHaveClass(/open/);
-  await page.click('#wizard-file-name');
   await page.click('#comparison-mode-group [data-mode="difference"]');
   await expect(pane(page)).toHaveAttribute('data-diff-key', /^\d+:\d+$/, { timeout: 20_000 });
   const firstKey = await pane(page).getAttribute('data-diff-key');
