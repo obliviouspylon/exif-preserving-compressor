@@ -2,7 +2,7 @@
 
 A phone that still has a photo may upload the original again after Immich has emptied its trash. Immich refuses the file while it is in the trash, and the app cannot make it refuse the file later. So the app finds such originals afterwards and moves them to the trash when the user confirms it.
 
-This has run against the mock of Immich v4.0.0 only, not on a real server yet.
+It passed on a real Immich 4.0.0 server on 2026-12-23, with a test user who has seven photos. A returned original was found, left out while it was in an album, and moved to the trash afterwards. The check for an original that is found without this browser's records, or a day later, passed too. The search took less than half a second. It has not been timed on a large library.
 
 ## Files
 

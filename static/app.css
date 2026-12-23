@@ -246,6 +246,10 @@ body[data-view="gallery"] .container {
   transition: background-color 0.15s;
 }
 
+.nav-btn[hidden] {
+  display: none;
+}
+
 .nav-btn:hover {
   background: #404040;
 }

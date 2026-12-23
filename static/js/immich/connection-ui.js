@@ -202,8 +202,25 @@ form.addEventListener('submit', async e => {
 });
 
 $('immich-open-library-btn').addEventListener('click', () => {
+  libraryFrom = 'wizard';
   switchView('gallery');
   openGallery();
+});
+
+// From the compressor back to the library, to add more photos, and return.
+let libraryFrom = 'wizard';
+const libraryBtns = [$('wizard-library-btn'), $('summary-library-btn')];
+for (const button of libraryBtns) {
+  button.addEventListener('click', () => {
+    libraryFrom = state.currentView;
+    switchView('gallery');
+    openGallery();
+    $('gallery-title').focus();
+  });
+}
+$('gallery-return-btn').addEventListener('click', () => {
+  state.currentIndex = Math.min(state.currentIndex, state.files.length - 1);
+  switchView(libraryFrom);
 });
 
 function disconnect() {
@@ -217,6 +234,7 @@ $('gallery-back-btn').addEventListener('click', () => {
 });
 
 immich.onChange(s => {
+  for (const button of libraryBtns) button.hidden = !s.connected;
   if (s.connected) return;
   closeGallery();
   showForm(false);

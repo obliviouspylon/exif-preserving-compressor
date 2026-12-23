@@ -335,6 +335,9 @@ function renderStatus() {
 }
 
 function renderSelection() {
+  const open = appState.files.length;
+  $('gallery-return-btn').hidden = !open;
+  $('gallery-return-btn').textContent = `Return to compressor (${open.toLocaleString()})`;
   const s = selection.summary(shownIds);
   openBtn.disabled = importing || s.count - s.unsupported === 0;
   scanBtn.disabled = !!scanController || s.count - s.unsupported === 0;
@@ -437,6 +440,11 @@ openBtn.addEventListener('click', async () => {
     });
     const { added } = await handleUploadQueue(result.entries, { quiet: true });
     importFirstId = added[0] ?? null;
+    // Photos that are in the compressor now are not downloaded again when the
+    // user comes back for more.
+    const inCompressor = new Set(appState.files.map(f => f.source?.assetId));
+    selection.removeWhere(item => inCompressor.has(item.id));
+    renderGrid();
     for (const f of result.failed) {
       const li = document.createElement('li');
       li.textContent = `${f.name}: ${f.message}`;
@@ -878,6 +886,7 @@ export function openGallery() {
   if (!s.connected) return;
   $('gallery-connection').textContent = `Connected to ${s.server} as ${s.account.email} · Immich ${s.version} · Read only`;
   if (opened) {
+    renderSelection();
     scheduleRender();
     return;
   }

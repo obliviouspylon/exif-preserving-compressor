@@ -334,6 +334,44 @@ test.describe('download into the compressor', () => {
     await expect(page.locator('#queue-list .queue-source')).toHaveText(['Immich', 'Immich']);
   });
 
+  test('the library can be reached from the compressor and the summary, and the photos there stay @compress', async ({ page }) => {
+    await openLibrary(page);
+    await expect(page.getByRole('button', { name: /^Return to compressor/ })).toBeHidden();
+    await select(page, 'scene.jpg');
+    await page.getByRole('button', { name: 'Open in compressor' }).click();
+    await expect(page.locator('#wizard-file-name')).toHaveText('scene.jpg');
+    await page.getByRole('button', { name: 'Accept Original' }).click();
+    await page.locator('#complete-wizard-btn').click();
+    await expect(page.locator('#view-summary')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Back to library' }).click();
+    await expect(page.locator('#gallery-title')).toBeFocused();
+    await expect(page.locator('#gallery-selection-summary')).toHaveText('Nothing selected');
+    await page.getByRole('button', { name: 'Return to compressor (1)' }).click();
+    await expect(page.locator('#view-summary')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Back to library' }).click();
+    await select(page, 'png_icc.png');
+    await page.getByRole('button', { name: 'Open in compressor' }).click();
+    await expect(page.locator('#wizard-file-name')).toHaveText('png_icc.png');
+    await expect(page.locator('.filmstrip-item')).toHaveCount(2);
+
+    // On a narrow screen the button shows only its icon.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('button', { name: 'Return to compressor (2)' }).click();
+    await expect(page.locator('#wizard-file-name')).toHaveText('png_icc.png');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    // The first decision is kept. Without a connection there is no library.
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.locator('#gallery-disconnect-btn').click();
+    await page.locator('#source-tab-local').click();
+    await page.locator('#start-wizard-btn').click();
+    await expect(page.locator('#wizard-file-name')).toHaveText('scene.jpg');
+    await expect(page.locator('#wizard-library-btn')).toBeHidden();
+  });
+
   test('damaged downloads are refused and listed, and nothing reaches the queue @compress', async ({ page }) => {
     // On this mock orient_6.jpg drops the connection and p3_scene.jpg has a
     // flipped byte (playwright.config.js, --damage).

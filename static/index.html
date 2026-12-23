@@ -29,6 +29,12 @@
       </div>
 
       <div class="navigation-row">
+        <button type="button" id="wizard-library-btn" class="nav-btn" title="Back to the Immich library. The photos here stay." hidden>
+          <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"></path>
+          </svg>
+          <span>Library</span>
+        </button>
         <button id="width-toggle-btn" class="nav-btn" title="Toggle Page Width">
           <span id="width-toggle-icon" class="toggle-icon">
             <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -184,10 +190,11 @@
     <section id="view-gallery" class="view-section" aria-labelledby="gallery-title">
       <div class="gallery-header">
         <div>
-          <h2 id="gallery-title" class="immich-heading">Immich library</h2>
+          <h2 id="gallery-title" class="immich-heading" tabindex="-1">Immich library</h2>
           <p id="gallery-connection" class="muted"></p>
         </div>
         <div class="gallery-header-actions">
+          <button type="button" id="gallery-return-btn" class="immich-secondary-btn" hidden>Return to compressor</button>
           <button type="button" id="gallery-prepared-btn" class="immich-secondary-btn">Prepared photos</button>
           <button type="button" id="gallery-back-btn" class="immich-secondary-btn">Back</button>
           <button type="button" id="gallery-disconnect-btn" class="immich-secondary-btn">Disconnect</button>
@@ -700,6 +707,9 @@
             </button>
             <button id="download-report-btn" class="nav-btn">
               <span>Download report (CSV)</span>
+            </button>
+            <button type="button" id="summary-library-btn" class="nav-btn" hidden>
+              <span>Back to library</span>
             </button>
             <button id="restart-btn" class="nav-btn">
               <span>Start a new batch</span>

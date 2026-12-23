@@ -61,9 +61,8 @@ export function renderFilmstrip() {
 }
 
 function renderFilmstripItems() {
-  if (state.files.length > 0 && !state.files[0].filmstripDom) {
-    initFilmstripDOM();
-  }
+  // Also for photos added after the first visit. It skips the ones it has.
+  initFilmstripDOM();
 
   let pendingCount = 0;
   let acceptedCount = 0;
