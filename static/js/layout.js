@@ -63,7 +63,7 @@ function applyLayout(layoutMode) {
 applyLayout(currentLayout);
 
 export function scrollActiveItemIntoView() {
-  const activeItem = document.querySelector('.filmstrip-item.active');
+  const activeItem = document.querySelector('.filmstrip-item.active')?.closest('.filmstrip-cell');
   if (!activeItem) return;
   const container = activeItem.parentElement;
   if (!container) return;

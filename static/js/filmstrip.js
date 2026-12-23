@@ -7,6 +7,11 @@ import {
   completionToast, toastCloseBtn
 } from './dom.js';
 import { renderWizardItem, onCompleteWizard } from './wizard.js';
+import { removeFiles } from './upload.js';
+import { dropOptimization } from './optimizer-ui.js';
+import { switchView } from './views.js';
+import { immich } from './immich/client.js';
+import { openLibrary } from './immich/connection-ui.js';
 import { queueState, QUEUE_STATES } from './optimizer/batch.js';
 
 function initFilmstripDOM() {
@@ -40,9 +45,49 @@ function initFilmstripDOM() {
       }
     });
 
-    fileItem.filmstripDom = item;
+    // Beside the thumbnail, because a button cannot hold another one.
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'filmstrip-remove';
+    remove.title = 'Remove from this batch';
+    remove.setAttribute('aria-label', `Remove ${fileItem.name} from this batch`);
+    remove.innerHTML = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>';
+    remove.addEventListener('click', () => removePending(fileItem));
+
+    const cell = document.createElement('div');
+    cell.className = 'filmstrip-cell';
+    cell.append(item, remove);
+
+    fileItem.filmstripDom = cell;
+    fileItem.filmstripItemDom = item;
     fileItem.filmstripBadgeDom = badge;
   });
+}
+
+// Takes a photo that is not reviewed yet out of the batch. The file itself
+// and Immich are not touched, so it can be added again.
+function removePending(fileItem) {
+  const index = state.files.indexOf(fileItem);
+  if (index === -1 || fileItem.decision !== 'pending') return;
+  const wasShown = index === state.currentIndex;
+  dropOptimization(fileItem);
+  removeFiles(f => f === fileItem);
+  if (!state.files.length) {
+    if (immich.connected) openLibrary();
+    else switchView('upload');
+    return;
+  }
+  if (wasShown) {
+    // The next photo to review, or else the one that took its place.
+    const next = state.files.findIndex((f, i) => i >= index && f.decision === 'pending');
+    const any = next === -1 ? state.files.findIndex(f => f.decision === 'pending') : next;
+    state.currentIndex = any === -1 ? Math.min(index, state.files.length - 1) : any;
+  }
+  renderWizardItem();
+  renderFilmstrip();
+  const target = filmstripPending.querySelectorAll('.filmstrip-remove');
+  if (target.length) target[Math.min(index, target.length - 1)].focus();
+  else completeWizardBtn.focus();
 }
 
 // Called after every filmstrip render, so the batch summary (O05) follows
@@ -68,8 +113,10 @@ function renderFilmstripItems() {
   let acceptedCount = 0;
 
   state.files.forEach((fileItem, idx) => {
-    const item = fileItem.filmstripDom;
-    if (!item) return;
+    const cell = fileItem.filmstripDom;
+    const item = fileItem.filmstripItemDom;
+    if (!cell) return;
+    cell.querySelector('.filmstrip-remove').hidden = fileItem.decision !== 'pending';
 
     // Ensure index dataset is updated if files are spliced
     item.dataset.index = idx;
@@ -113,8 +160,8 @@ function renderFilmstripItems() {
     }
 
     const targetContainer = fileItem.decision === 'pending' ? filmstripPending : filmstripAccepted;
-    if (item.parentElement !== targetContainer) {
-      targetContainer.appendChild(item);
+    if (cell.parentElement !== targetContainer) {
+      targetContainer.appendChild(cell);
     }
 
     if (fileItem.decision === 'pending') {

@@ -30,9 +30,9 @@ const els = {
   summary: $('batch-summary'),
 };
 
-// An image the batch may optimize: not reviewed and not already running.
+// An image the batch may optimize: still in the queue, not reviewed and not already running.
 function eligible(fileItem) {
-  return fileItem.decision === 'pending' &&
+  return state.files.includes(fileItem) && fileItem.decision === 'pending' &&
     !(fileItem.optimizer && fileItem.optimizer.status === 'optimizing');
 }
 

@@ -196,7 +196,7 @@
         <div class="gallery-header-actions">
           <button type="button" id="gallery-return-btn" class="immich-secondary-btn" hidden>Return to compressor</button>
           <button type="button" id="gallery-returned-btn" class="immich-secondary-btn">Find returned originals</button>
-          <button type="button" id="gallery-prepared-btn" class="immich-secondary-btn">Replacement details</button>
+          <button type="button" id="gallery-history-btn" class="immich-secondary-btn">Replaced photos</button>
           <button type="button" id="gallery-back-btn" class="immich-secondary-btn">Back</button>
           <button type="button" id="gallery-disconnect-btn" class="immich-secondary-btn">Disconnect</button>
         </div>
@@ -645,16 +645,25 @@
          ========================================== -->
     <section id="view-summary" class="view-section">
       <div class="finish">
+        <div id="history-only" hidden>
+          <button type="button" id="history-back-btn" class="nav-btn">Back to library</button>
+        </div>
+
         <div id="run-card" class="card finish-card" hidden>
           <h2 id="run-title" class="finish-title" tabindex="-1"></h2>
           <progress id="run-progress" max="1" value="0" aria-label="Photos replaced"></progress>
           <p id="run-text" role="status" aria-live="polite"></p>
+          <div id="run-now" class="run-now" hidden>
+            <span id="run-now-thumb"></span>
+            <div>
+              <div id="run-now-name" class="run-now-name"></div>
+              <div id="run-now-step" class="muted"></div>
+            </div>
+          </div>
           <ul id="run-problems" class="finish-problems" hidden></ul>
           <div class="finish-buttons">
             <button type="button" id="run-more-btn" class="action-btn-large">Choose more photos</button>
             <button type="button" id="run-retry-btn" class="nav-btn">Try again</button>
-            <button type="button" id="run-restore-btn" class="nav-btn">Restore originals</button>
-            <button type="button" id="run-details-btn" class="nav-btn">Replacement details</button>
             <button type="button" id="run-stop-btn" class="nav-btn">Stop</button>
           </div>
         </div>
@@ -684,6 +693,54 @@
           </div>
         </div>
       </div>
+
+      <details id="history-card" class="card finish-card history-card" open hidden>
+        <summary id="history-title">Replaced photos</summary>
+        <p id="history-status" role="status" aria-live="polite" tabindex="-1"></p>
+        <form id="history-filter" class="history-filter" aria-label="Filter the replaced photos">
+          <label>Name <input type="search" id="history-text" autocomplete="off"></label>
+          <label>Show
+            <select id="history-state">
+              <option value="any">All</option>
+              <option value="replaced">Replaced</option>
+              <option value="restored">Original restored</option>
+              <option value="open">Not finished</option>
+            </select>
+          </label>
+          <label>Replaced
+            <select id="history-days">
+              <option value="0">At any time</option>
+              <option value="1">In the last day</option>
+              <option value="7">In the last 7 days</option>
+              <option value="30">In the last 30 days</option>
+            </select>
+          </label>
+        </form>
+        <p id="history-empty" class="muted" hidden></p>
+        <div id="history-list" class="history-list" role="region" aria-labelledby="history-title" tabindex="0">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col"><span class="sr-only">Picture</span></th>
+                <th scope="col">Photo</th>
+                <th scope="col">Taken</th>
+                <th scope="col">Replaced</th>
+                <th scope="col">Original</th>
+              </tr>
+            </thead>
+            <tbody id="history-rows"></tbody>
+          </table>
+        </div>
+        <div id="history-pages" class="history-pages" hidden>
+          <button type="button" id="history-prev" class="nav-btn">Previous</button>
+          <span id="history-page" aria-live="polite"></span>
+          <button type="button" id="history-next" class="nav-btn">Next</button>
+        </div>
+        <div class="finish-buttons">
+          <button type="button" id="history-clear-btn" class="nav-btn" hidden>Clear the list…</button>
+          <button type="button" id="history-details-btn" class="nav-btn">Replacement details</button>
+        </div>
+      </details>
 
       <details id="summary-details" class="finish-details">
         <summary>Details</summary>
@@ -969,6 +1026,19 @@
       <button type="button" id="returned-find-btn" class="nav-btn">Search the library</button>
       <button type="button" id="returned-move-btn" class="nav-btn convert-confirm" hidden>Move returned originals to the trash…</button>
     </div>
+  </dialog>
+
+  <dialog id="history-clear-dialog" class="convert-dialog" aria-labelledby="history-clear-title">
+    <form method="dialog" class="convert-form">
+      <h2 id="history-clear-title">Clear the list of replaced photos?</h2>
+      <p id="history-clear-text"></p>
+      <p>Afterwards you can restore these originals only in the trash of Immich itself, for as long as it keeps them. This cannot be undone.</p>
+      <p id="history-clear-rest" class="field-note" hidden></p>
+      <div class="convert-actions">
+        <button id="history-clear-cancel" type="button" class="nav-btn">Cancel</button>
+        <button id="history-clear-start" type="button" class="nav-btn convert-confirm">Clear the list</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- One confirmation for the whole replacement -->

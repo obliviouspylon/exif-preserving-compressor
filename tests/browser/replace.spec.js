@@ -50,6 +50,12 @@ async function toSummary(page) {
   await openSummaryDetails(page);
 }
 
+// The page with the separate steps, by way of the list of replaced photos.
+async function openDetailsPage(page) {
+  await page.getByRole('button', { name: /^Replaced photos/ }).click();
+  await page.getByRole('button', { name: 'Replacement details' }).click();
+}
+
 async function prepareScene(page, connection) {
   await openLibrary(page, connection);
   await importPhotos(page, ['scene.jpg']);
@@ -97,13 +103,15 @@ test('an approved photo is checked, stored and still there after a reload @compr
   expect(others, 'another account sees nothing').toBe(0);
 
   await openLibrary(page);
-  await page.getByRole('button', { name: 'Replacement details (1)' }).click();
+  await openDetailsPage(page);
   await expect(row).toContainText('scene.jpg');
   await page.getByRole('button', { name: 'Remove scene.jpg' }).click();
   await expect(page.locator('#replace-status')).toContainText('1 photo removed');
   await expect(row).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back' }).last().click();
-  await expect(page.locator('#gallery-prepared-btn')).toHaveText('Replacement details (0)');
+  await page.locator('#replace-back-btn').click();
+  await expect(page.locator('#history-empty')).toHaveText('No photos replaced yet.');
+  await page.locator('#history-back-btn').click();
+  await expect(page.locator('#view-gallery')).toBeVisible();
 });
 
 test('changing the decision drops the prepared file, and a blocked photo says why @compress', async ({ page }) => {
@@ -333,7 +341,7 @@ test.describe('upload', () => {
     expect(again.dto.isTrashed).toBe(true);
     await expect(page.locator('#returned-rows li')).toHaveCount(0);
     await page.locator('#returned-close-btn').click();
-    await page.getByRole('button', { name: 'Replacement details (1)' }).click();
+    await openDetailsPage(page);
 
     await page.getByText('Replaced (1)').click();
     await page.getByRole('button', { name: 'Restore original scene.jpg' }).click();
@@ -364,7 +372,7 @@ test.describe('upload', () => {
 
     await page.unrouteAll();
     await openLibrary(page, connection);
-    await page.getByRole('button', { name: 'Replacement details (1)' }).click();
+    await openDetailsPage(page);
     await page.getByRole('button', { name: 'Check again scene.jpg' }).click();
     await expect(page.locator('#replace-status')).toHaveText('scene.jpg: Uploaded and checked. The key cannot copy the Immich values.', { timeout: 30_000 });
     expect((await newAsset(page)).originalFileName).toBe('scene.jpg');
@@ -374,7 +382,7 @@ test.describe('upload', () => {
     // The same record with a key that may copy.
     connection.key = 'test-write-key';
     await openLibrary(page, connection);
-    await page.getByRole('button', { name: 'Replacement details (1)' }).click();
+    await openDetailsPage(page);
     await page.getByRole('button', { name: 'Copy values scene.jpg' }).click();
     await expect(page.locator('#replace-status')).toHaveText('scene.jpg: Uploaded, values copied, and checked.', { timeout: 30_000 });
     expect((await newAsset(page)).exifInfo.rating).toBe(4);
@@ -406,6 +414,9 @@ test.describe('upload', () => {
     await dialog.getByRole('button', { name: 'Replace 2 photos' }).click();
     await expect(page.locator('#run-title')).toHaveText('Replacing photos');
     await expect(page.locator('#ready-card')).toBeHidden();
+    await expect(page.locator('#run-now-name')).toHaveText('scene.jpg');
+    await expect(page.locator('#run-now-step')).toHaveText(/…$/);
+    await expect(page.locator('#run-now img')).toHaveAttribute('src', /./);
 
     // The run goes on while the user is on another page.
     await page.locator('#gallery-title').evaluate(async () => (await import('./js/immich/connection-ui.js')).openLibrary());
@@ -426,9 +437,31 @@ test.describe('upload', () => {
     expect(mock.writes.map(w => w.route)).toEqual(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}', 'PUT /assets/{id}/metadata', 'DELETE /assets']);
     expect(downloads, 'no journal is saved by itself').toEqual([]);
 
-    await page.getByRole('button', { name: 'Restore the original' }).click();
-    await expect(page.locator('#run-text')).toContainText('1 original restored. The compressed photo is still in Immich too.', { timeout: 30_000 });
+    // The list has the replaced photo, and restores just that one.
+    const row = page.locator('#history-rows tr');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('scene.jpg');
+    await expect(row).toContainText('2024-05-18 12:00');
+    await expect(row.locator('img')).toHaveAttribute('src', /^blob:/);
+    const listScan = await new AxeBuilder({ page }).include('#history-card').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(listScan.violations.map(v => v.id)).toEqual([]);
+    await page.locator('#history-text').fill('nothing');
+    await expect(page.locator('#history-empty')).toHaveText('No photo matches the filter.');
+    await page.locator('#history-text').fill('SCENE');
+    await page.getByRole('button', { name: 'Restore the original of scene.jpg' }).click();
+    await expect(page.locator('#history-status')).toHaveText('scene.jpg: The original is back from the trash. The new photo is still in Immich too.', { timeout: 30_000 });
     expect(original.isTrashed).toBe(false);
+    await expect(row).toContainText('Original restored');
+    await page.locator('#history-state').selectOption('replaced');
+    await expect(row).toHaveCount(0);
+    await page.locator('#history-state').selectOption('any');
+
+    await page.getByRole('button', { name: 'Clear the list…' }).click();
+    const clear = page.getByRole('dialog', { name: 'Clear the list of replaced photos?' });
+    await expect(clear).toContainText('This removes 1 photo from the list in this browser. Nothing changes in Immich.');
+    await clear.getByRole('button', { name: 'Clear the list' }).click();
+    await expect(page.locator('#history-status')).toHaveText('1 photo removed from the list.');
+    await expect(page.locator('#history-title')).toHaveText('Replaced photos (0)');
 
     await page.getByRole('button', { name: 'Choose more photos' }).click();
     await expect(page.locator('#view-gallery')).toBeVisible();
@@ -453,4 +486,39 @@ test.describe('upload', () => {
     await expect(page.locator('#run-title')).toHaveText('1 photo replaced', { timeout: 60_000 });
     expect(mock.writes.filter(w => w.route === 'POST /assets')).toHaveLength(1);
   });
+});
+
+test('the list of replaced photos opens from the library and shows fifteen on a page', async ({ page }) => {
+  await openLibrary(page);
+  await page.getByRole('button', { name: 'Replaced photos (0)' }).click();
+  await expect(page.locator('#history-empty')).toHaveText('No photos replaced yet.');
+  // Records of 32 replacements, as the journal would report them.
+  await page.evaluate(() => {
+    const id = n => `a0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const detail = Array.from({ length: 32 }, (_, i) => {
+      const at = new Date(Date.UTC(2026, 11, 1, 12, i)).toISOString();
+      return {
+        id: `job-${i}`, state: 'COMPLETE', updatedAt: at, source: { assetId: id(1), name: `photo_${i + 1}.jpg` },
+        snapshot: { localDateTime: '2024-05-18T12:00:00.000Z' },
+        events: [{ state: 'UPLOADED', at, assetId: id(1) }, { state: 'TRASHED', at }],
+      };
+    });
+    document.dispatchEvent(new CustomEvent('replacechange', { detail }));
+  });
+  const rows = page.locator('#history-rows tr');
+  await expect(rows).toHaveCount(15);
+  await expect(rows.first()).toContainText('photo_32.jpg');
+  await expect(page.locator('#history-page')).toHaveText('Page 1 of 3');
+  await expect(page.locator('#history-prev')).toBeDisabled();
+  await page.locator('#history-next').click();
+  await page.locator('#history-next').click();
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator('#history-next')).toBeDisabled();
+  await page.locator('#history-text').fill('photo_3');
+  await expect(rows).toHaveCount(4);
+  await expect(page.locator('#history-pages')).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'no sideways scroll on a phone').toBeLessThanOrEqual(0);
+  await page.locator('#history-back-btn').click();
+  await expect(page.locator('#view-gallery')).toBeVisible();
 });

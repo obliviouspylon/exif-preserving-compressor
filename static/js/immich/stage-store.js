@@ -5,6 +5,7 @@
 // never see each other's. No API key is ever part of a record. The files are
 // not encrypted: a key kept next to them would add nothing.
 import { isRemovable, sameScope } from './replace-plan.js';
+import { isClearable } from './history.js';
 
 const DB_NAME = 'immich-replace';
 const DB_VERSION = 1;
@@ -137,6 +138,15 @@ export const stageStore = {
       const job = await done(jobs.get(id));
       if (!job || !sameScope(job, scope) || !FINISHED.includes(job.state)) throw new Error('The files of this photo are still needed.');
       for (const kind of BLOB_KINDS) blobs.delete(blobKey(id, kind));
+    });
+  },
+
+  // Removes the finished records the history does not need. Returns how many.
+  async clearHistory(scope) {
+    return transact('readwrite', async (jobs, blobs) => {
+      const going = (await accountJobs(jobs, scope)).filter(isClearable);
+      for (const j of going) removeOne(jobs, blobs, j.id);
+      return going.length;
     });
   },
 

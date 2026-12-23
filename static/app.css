@@ -1432,6 +1432,53 @@ body[data-view="wizard"] .container {
   background: var(--bg-deep);
 }
 
+.filmstrip-cell {
+  position: relative;
+  flex-shrink: 0;
+}
+
+/* Shown on hover and keyboard focus, and always where nothing can hover. */
+.filmstrip-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: rgba(20, 20, 20, 0.85);
+  color: #ffffff;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.filmstrip-remove[hidden] {
+  display: none;
+}
+
+.filmstrip-remove svg {
+  width: 14px;
+  height: 14px;
+}
+
+.filmstrip-remove:hover {
+  color: var(--error);
+}
+
+.filmstrip-cell:hover .filmstrip-remove,
+.filmstrip-remove:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .filmstrip-remove {
+    opacity: 1;
+  }
+}
+
 .filmstrip-item:focus-visible {
   outline-offset: 0;
 }
@@ -1789,6 +1836,87 @@ body[data-view="wizard"] .container {
 
 .finish-problems {
   padding-left: 18px;
+}
+
+.run-now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.run-now img,
+.history-thumb {
+  display: block;
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: var(--r-sm);
+  background: var(--raised);
+}
+
+.run-now-name,
+.history-name {
+  font-weight: 500;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.history-card {
+  display: block;
+  max-width: 720px;
+  margin: 0 auto 16px;
+}
+
+.history-card > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.history-card > * + * {
+  margin-top: 12px;
+}
+
+.history-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: var(--fs-sm);
+}
+
+.history-filter[hidden],
+.history-pages[hidden] {
+  display: none;
+}
+
+.history-filter input,
+.history-filter select {
+  margin-left: 4px;
+  padding: 6px 8px;
+  background: var(--bg);
+  color: var(--text-main);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+}
+
+.history-list {
+  overflow-x: auto;
+}
+
+.history-list th,
+.history-list td {
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.history-when {
+  white-space: nowrap;
+}
+
+.history-pages {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--fs-sm);
 }
 
 .finish-details {

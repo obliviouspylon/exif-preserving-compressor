@@ -2,13 +2,13 @@
 // in Immich, its progress, and what came out. The steps are in replace-run.js.
 // Manual control over each step stays on the details page (replace-ui.js).
 import { immich } from './client.js';
-import { stageStore } from './stage-store.js';
 import { requestPersistence } from './browser-guards.js';
 import { isUnclear, isUnfinished } from './journal.js';
-import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, approvedBlob, missingPermissions, replacementChoice, scopeOf } from './replace-plan.js';
+import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, approvedBlob, missingPermissions, replacementChoice } from './replace-plan.js';
 import { itemFor, itemForJob, replaceItems } from './replace-run.js';
-import { isBusy, openDetails, reloadRecords, runTask, say } from './replace-ui.js';
-import { restoreOriginal, trashProblem } from './trash.js';
+import { onRestore, showThumb } from './history-ui.js';
+import { isBusy, reloadRecords, runTask, say } from './replace-ui.js';
+import { trashProblem } from './trash.js';
 import { openConnection, openLibrary } from './connection-ui.js';
 import { removeFiles } from '../upload.js';
 import { state } from '../state.js';
@@ -36,8 +36,7 @@ const dialog = $('run-dialog');
 const count = (n, one = 'photo') => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
 const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 
-// The replacement shown on the page: { items, active, value, stopped, saved,
-// note }. It is kept until the user starts another one.
+// The replacement shown on the page: { items, active, value, todo, stopped }. It is kept until the user starts another one.
 let run = null;
 let earlier = []; // records of earlier runs with something left to do
 let asked = []; // what the open dialog asks about
@@ -104,7 +103,7 @@ $('run-dialog-start').addEventListener('click', () => {
   const items = asked;
   // Photos of the last run that wait for Immich stay part of this one.
   const left = having('waiting').filter(w => !items.some(i => i.jobId === w.jobId));
-  run = { items: [...left, ...items], active: false, value: 0, stopped: null, note: '' };
+  run = { items: [...left, ...items], active: false, value: 0, stopped: null };
   switchView('summary');
   $('run-title').focus();
   start(items);
@@ -115,7 +114,6 @@ async function start(items, { quiet = false } = {}) {
   const mine = run;
   mine.active = !quiet;
   mine.stopped = null;
-  mine.note = '';
   mine.value = 0;
   mine.todo = items.length;
   seen = quiet ? seen : false;
@@ -129,6 +127,8 @@ async function start(items, { quiet = false } = {}) {
         mine.value = index + part;
         say(`Replacing photos: ${having('done').length} of ${mine.items.length} done…`);
         renderFinish();
+        // The photo moves to the list below.
+        if (part === 1) reloadRecords();
       },
     })));
   } catch (err) {
@@ -172,6 +172,8 @@ function renderRun() {
   runProgress.max = run.todo ?? 1;
   runProgress.value = run.value;
 
+  renderNow(run.active ? having('working')[0] : null);
+
   const parts = [];
   if (run.active) parts.push(`${done.length.toLocaleString()} of ${run.items.length.toLocaleString()} done. Keep this tab open.`);
   else {
@@ -179,7 +181,6 @@ function renderRun() {
     if (saved > 0) parts.push(`${formatBytes(saved)} is freed when Immich empties its trash.`);
     if (waiting) parts.push(`${count(waiting)} ${waiting === 1 ? 'waits' : 'wait'} for Immich to read the new ${waiting === 1 ? 'file' : 'files'}. The app goes on by itself while it is open.`);
     if (run.stopped) parts.push(`It stopped early: ${run.stopped}`);
-    if (run.note) parts.push(run.note);
   }
   put($('run-text'), parts.join(' '));
 
@@ -196,10 +197,24 @@ function renderRun() {
   $('run-more-btn').hidden = !idle;
   // What the checks turned down would be turned down again.
   $('run-retry-btn').hidden = !idle || (!having('queued').length && !having('attention').length && !(run.stopped && rest.length));
-  $('run-restore-btn').hidden = !idle || done.length === 0;
-  $('run-restore-btn').textContent = done.length === 1 ? 'Restore the original' : `Restore ${done.length.toLocaleString()} originals`;
-  $('run-details-btn').hidden = !idle;
-  for (const id of ['run-retry-btn', 'run-restore-btn']) $(id).disabled = isBusy();
+  $('run-retry-btn').disabled = isBusy();
+}
+
+// The photo that is worked on: its picture, its name and the step.
+let nowItem = null;
+function renderNow(item) {
+  $('run-now').hidden = !item;
+  if (item && item !== nowItem) {
+    const img = document.createElement('img');
+    img.alt = '';
+    const f = item.fileItem;
+    if (f) img.src = f.thumbnail || f.originalUrl;
+    else if (item.assetId) showThumb(img, item.assetId);
+    $('run-now-thumb').replaceChildren(img);
+    put($('run-now-name'), item.name);
+  }
+  nowItem = item;
+  if (item) put($('run-now-step'), item.doing ?? '');
 }
 
 function renderReady() {
@@ -266,6 +281,9 @@ export function renderFinish() {
   renderRun();
   renderReady();
   renderTray();
+  // Opened from the library, the page has only the list of replaced photos.
+  $('history-only').hidden = !!run || !readyCard.hidden;
+  $('summary-details').hidden = state.files.length === 0;
 }
 
 // --- Buttons -------------------------------------------------------------------------
@@ -288,7 +306,6 @@ $('run-retry-btn').addEventListener('click', () => {
   // The files are the ones the user confirmed. A changed one is left out.
   start(run.items.filter(i => !['done', 'waiting', 'restored'].includes(i.status)));
 });
-$('run-details-btn').addEventListener('click', () => openDetails('summary'));
 $('run-more-btn').addEventListener('click', () => {
   // Photos that are done leave the compressor, the others stay.
   removeFiles(f => f.source?.kind === 'immich' && (f.replaced || f.decision === 'accepted_original'));
@@ -296,34 +313,15 @@ $('run-more-btn').addEventListener('click', () => {
   openLibrary();
 });
 
-$('run-restore-btn').addEventListener('click', async () => {
-  if (isBusy()) return;
-  const mine = run;
-  const items = having('done');
-  let ok = 0;
-  let last = '';
-  try {
-    await runTask(async signal => {
-      const jobs = new Map((await stageStore.jobs(scopeOf(immich.state()))).map(j => [j.id, j]));
-      for (const item of items) {
-        if (signal.aborted) break;
-        put($('run-text'), `Restoring originals: ${ok} of ${items.length} done…`);
-        const r = await restoreOriginal(jobs.get(item.jobId), { signal });
-        if (r.ok) {
-          ok++;
-          item.status = 'restored';
-        } else last = `${item.name}: ${r.message}`;
-      }
-    });
-  } catch (err) {
-    last = err?.message || String(err);
-  }
-  await reloadRecords();
-  document.dispatchEvent(new Event('librarychange'));
-  if (run !== mine) return;
-  mine.note = `${count(ok, 'original')} restored. The compressed ${ok === 1 ? 'photo is' : 'photos are'} still in Immich too.${last ? ` ${last}` : ''}`;
-  renderFinish();
-  $('run-title').focus();
+onRestore(jobId => {
+  const item = run?.items.find(i => i.jobId === jobId);
+  if (item) item.status = 'restored';
+});
+$('history-back-btn').addEventListener('click', openLibrary);
+$('gallery-history-btn').addEventListener('click', () => {
+  switchView('summary');
+  $('history-card').open = true;
+  $('history-title').focus();
 });
 
 trayBtn.addEventListener('click', () => {

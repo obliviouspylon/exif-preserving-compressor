@@ -2,7 +2,7 @@
 
 The last page of the compressor has one main button. For photos from Immich it is "Replace in Immich", and otherwise "Download ZIP". Everything else is under "Details".
 
-The one-button replacement has run against the mock of Immich v4.0.0 only, not on a real server yet. The steps it runs passed there one by one (A09 to A11).
+The one-button replacement passed on a real Immich server with a test user (2026-12-23). That was before the list of replaced photos was added, which has run against the mock of Immich v4.0.0 only.
 
 ## Files
 
@@ -10,6 +10,7 @@ The one-button replacement has run against the mock of Immich v4.0.0 only, not o
 |---|---|
 | `static/js/immich/replace-run.js` | Runs all steps for each photo, one photo after the other |
 | `static/js/immich/finish-ui.js` | The page, the confirmation and the tray |
+| `static/js/immich/history.js`, `history-ui.js` | The list of replaced photos |
 | `static/js/immich/replace-ui.js` | "Replacement details", with separate buttons for each step |
 
 ## One confirmation
@@ -22,6 +23,8 @@ A photo whose file changed after the confirmation is left out.
 
 ## What the user sees
 
+During a run the page shows a bar for the whole batch. Below it are the picture and the name of the current photo, and the step it is in.
+
 | Result | Meaning |
 |---|---|
 | Replaced | The original is in the trash |
@@ -29,14 +32,25 @@ A photo whose file changed after the confirmation is left out.
 | Listed with "The original was not changed" | A check turned the photo down, or nothing was uploaded |
 | Listed without that note | The new file is in Immich, and the original stays until the photo is finished |
 
-"Try again" goes on where each photo stopped. It never uploads a file twice. "Restore originals" takes the originals of this run out of the trash. The compressed photos stay in Immich too.
+"Try again" goes on where each photo stopped. It never uploads a file twice.
 
 On every other page a tray at the bottom shows the progress. After a closed tab, it offers to finish the photos that were left behind, with a new confirmation.
+
+## Replaced photos
+
+The list below has every photo this browser started to replace for the connected account, the latest first. "Replaced photos" on the library page opens it too. Each row has a picture, the name, the date of the photo, the date of the replacement and a "Restore" button. Restoring takes that one original out of the Immich trash. The compressed photo stays in Immich too.
+
+- The list shows 15 photos on a page.
+- The filter takes a part of the name, the status and the time of the replacement.
+- "Clear the list" removes finished records after a confirmation, and changes nothing in Immich. Records stay when the photo is not finished, or when the checksum of its original is not saved in Immich yet. "Find returned originals" needs that checksum.
+- After clearing, the app cannot restore those originals any more. Immich can, from its own trash page.
+
+The list comes from the journal in this browser. It does not have photos replaced in another browser.
 
 ## Details
 
 "Details" on the finish page has the sizes, the scores, the table and the CSV report. "Always show the details" keeps it open, and the browser remembers that.
 
-"Prepare for Immich" under "Details", and "Replacement details" on the library page, open the page with the separate steps, the records and the journal. The one-button replacement does not save a journal file by itself. If the browser's data is deleted in the middle of a run, the app cannot finish or restore those photos. The originals are then still in Immich or in its trash.
+"Prepare for Immich" under "Details", and "Replacement details" below the list of replaced photos, open the page with the separate steps, the records and the journal. The one-button replacement does not save a journal file by itself. If the browser's data is deleted in the middle of a run, the app cannot finish or restore those photos. The originals are then still in Immich or in its trash.
 
 "Find returned originals" ([A11b](a11b-returned-originals.md)) is on the library page.

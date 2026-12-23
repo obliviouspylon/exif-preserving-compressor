@@ -1,6 +1,7 @@
 // An in-memory stand-in for static/js/immich/stage-store.js, with the same
 // rules, for Node tests. The real store is tested in the browsers.
 import { isRemovable, sameScope } from '../../static/js/immich/replace-plan.js';
+import { isClearable } from '../../static/js/immich/history.js';
 
 export function memoryStore() {
   const jobs = new Map();
@@ -37,6 +38,11 @@ export function memoryStore() {
       if (!job || !sameScope(job, scope) || !['POSTCHECK_PASSED', 'COMPLETE'].includes(job.state)) throw new Error('The files of this photo are still needed.');
       blobs.delete(`${id}:original`);
       blobs.delete(`${id}:candidate`);
+    },
+    async clearHistory(scope) {
+      const going = [...jobs.values()].filter(j => sameScope(j, scope) && isClearable(j)).map(j => j.id);
+      going.forEach(drop);
+      return going.length;
     },
     async remove(ids, scope) {
       const going = ids.filter(id => jobs.has(id) && sameScope(jobs.get(id), scope) && isRemovable(jobs.get(id).state));

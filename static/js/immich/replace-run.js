@@ -13,7 +13,7 @@ import { finishBatch, sentBefore, uploadBatch } from './upload.js';
 // A photo the user confirms: from the compressor with the file they approved,
 // or a record an earlier run left behind.
 export const itemFor = fileItem => ({ name: fileItem.name, fileItem, blob: approvedBlob(fileItem), jobId: null, status: 'queued', message: '' });
-export const itemForJob = job => ({ name: job.source.name, fileItem: null, blob: null, jobId: job.id, status: 'queued', message: '' });
+export const itemForJob = job => ({ name: job.source.name, fileItem: null, blob: null, jobId: job.id, assetId: job.source.assetId, status: 'queued', message: '' });
 
 // status:
 //   done      replaced, the original is in the trash
@@ -59,19 +59,42 @@ async function replaceOne(c, item, options, step) {
   return r ?? { ok: false, stop: true, job, message: 'Stopped.' };
 }
 
-// Runs the items and changes their status, message and jobId. onUpdate({
-// index, part }) reports the progress inside one photo as a fraction. Returns
+// What happens to the photo now, by the journal state it just reached.
+const DOING = {
+  UPLOAD_INTENT: 'Uploading…',
+  UPLOADED: 'Waiting for Immich to read the new file…',
+  MIGRATING: 'Copying albums, tags and people…',
+  VERIFYING: 'Comparing both photos…',
+  TRASH_INTENT: 'Moving the original to the trash…',
+  TRASHED: 'Checking the new photo once more…',
+};
+
+// Runs the items and changes their status, message, doing and jobId.
+// onUpdate({ index, part }) reports the progress inside one photo as a
+// fraction. Returns
 // { stopped }: why the rest was not started, or null.
 export async function replaceItems(items, options = {}) {
   const { onUpdate = () => {}, ...rest } = options;
   const c = context(rest);
+  let last = { index: 0, part: 0 };
+  const update = next => {
+    last = next;
+    onUpdate(next);
+  };
+  rest.onStage = job => {
+    const doing = DOING[job.state];
+    if (!doing) return;
+    items[last.index].doing = doing;
+    onUpdate(last);
+  };
   for (const [index, item] of items.entries()) {
     if (c.signal?.aborted) return { stopped: 'Stopped.' };
     item.status = 'working';
     item.message = '';
+    item.doing = 'Checking the photo…';
     let r;
     try {
-      r = await replaceOne(c, item, rest, part => onUpdate({ index, part }));
+      r = await replaceOne(c, item, rest, part => update({ index, part }));
     } catch (err) {
       r = { ok: false, stop: true, message: isAbort(err) ? 'Stopped.' : err?.message || String(err) };
     }
@@ -91,7 +114,7 @@ export async function replaceItems(items, options = {}) {
       r = { ...r, stop: true, message: r.message || err?.message || String(err) };
     }
     item.message = item.status === 'done' ? '' : r.message ?? '';
-    onUpdate({ index, part: 1 });
+    update({ index, part: 1 });
     if (r.stop && item.status !== 'waiting' && item.status !== 'done') return { stopped: r.message };
   }
   return { stopped: null };

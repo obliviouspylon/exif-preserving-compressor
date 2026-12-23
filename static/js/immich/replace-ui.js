@@ -23,7 +23,6 @@ import { runWorkerTask } from '../worker-client.js';
 
 const $ = id => document.getElementById(id);
 const openBtn = $('replace-open-btn');
-const preparedBtn = $('gallery-prepared-btn');
 const statusEl = $('replace-status');
 const progress = $('replace-progress');
 const cancelBtn = $('replace-cancel-btn');
@@ -80,7 +79,14 @@ const scope = () => scopeOf(immich.state());
 export const isBusy = () => !!controller;
 export const say = text => { statusEl.textContent = text; };
 export const reloadRecords = () => reload();
-export const openDetails = from => openPage(from);
+export async function openDetails(from) {
+  openPage(from);
+  if (controller) return;
+  choice = null;
+  blocked = [];
+  statusEl.textContent = '';
+  await reload();
+}
 
 export function saveBlob(blob, name) {
   const url = URL.createObjectURL(blob);
@@ -241,7 +247,6 @@ function render() {
   exportBtn.disabled = !!controller || !stored;
   removeAllBtn.disabled = !!controller || jobs.length === 0;
   document.dispatchEvent(new CustomEvent('replacechange', { detail: all }));
-  preparedBtn.textContent = `Replacement details (${all.length.toLocaleString()})`;
 }
 
 // Reads the account's prepared photos again. A disconnect during the read
@@ -360,18 +365,6 @@ async function prepare() {
 openBtn.addEventListener('click', () => {
   openPage('summary');
   if (!controller) prepare(); // an upload may still be running
-});
-
-preparedBtn.addEventListener('click', async () => {
-  if (controller) {
-    openPage('gallery');
-    return;
-  }
-  choice = null;
-  blocked = [];
-  statusEl.textContent = '';
-  openPage('gallery');
-  await reload();
 });
 
 $('replace-back-btn').addEventListener('click', () => {
@@ -712,5 +705,5 @@ immich.onChange(s => {
   blocked = [];
   statusEl.textContent = '';
   render();
-  if (state.currentView === 'replace') switchView(state.files.length ? 'summary' : 'upload');
+  if (state.currentView === 'replace' || (state.currentView === 'summary' && !state.files.length)) switchView(state.files.length ? 'summary' : 'upload');
 });
