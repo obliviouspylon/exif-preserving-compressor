@@ -2,7 +2,7 @@
 
 Once a photo is uploaded, copied and checked (`VERIFIED`), the user can move its original to the Immich trash. This is a separate step with its own confirmation. The app checks the new photo again afterwards and can bring the original back.
 
-The app never deletes a photo for good and never empties the trash. It has run against the mock of Immich v4.0.0 only, not on a real server yet.
+The app never deletes a photo for good and never empties the trash. The owner tried it on a real Immich 4.0.0 server on 2026-12-23, as a test user. One original, a restore, and a batch of three or more all worked. The new photo kept its album, cover, tag, shared link and person, and people still had their pictures after the originals were gone from the trash. A server with its trash off could not be tried, because that needs an admin. Only the automated tests cover it, and interrupted requests.
 
 ## Files
 
