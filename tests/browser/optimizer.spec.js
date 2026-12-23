@@ -6,17 +6,18 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder, openSummaryDetails } from '../helpers/browser.js';
+import { fixturePath, addFilesInOrder, openSummaryDetails } from '../helpers/browser.js';
 
 const scene = fixturePath('viewer', 'scene.jpg');       // 960 x 640
+// The sample at 800 x 490, about 5 times faster to search and also recommended.
+const gradient = fixturePath('viewer', 'gradient_800.jpg');
 const orient6 = fixturePath('phase0', 'jpeg_orient6_xmp_attr.jpg');
 const alpha = fixturePath('viewer', 'alpha_scene.png'); // 480 x 320, partial alpha
 // The app's sample photo, 2000 x 1225: scores about 84 at quality 82.
 const sample = fileURLToPath(new URL('../../static/samples/mesh-gradient-2000x1225.jpg', import.meta.url));
 
-test.beforeEach(async ({ page }, testInfo) => {
+test.beforeEach(({ page }) => {
   page.on('pageerror', err => console.log('[pageerror]', err.message));
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
 });
 
 // Runs `body` in the page with { makeRunner, policy, mod } and returns its
@@ -42,6 +43,7 @@ async function withRunner(page, path, mime, body, arg = {}) {
       trials.createTrialRunner({ ...item, ...itemOverrides }, policy);
     return (${body.toString()})({ makeRunner, trials, policyMod, item, arg, load });
   })(${JSON.stringify({ b64, mime, arg })})`;
+  await page.goto('/');
   return page.evaluate(script);
 }
 
@@ -77,8 +79,8 @@ test('a JPEG trial is encoded, checked and scored on full-resolution pixels @com
   expect(r.encodesAfter).toBe(r.encodesBefore);
 });
 
-test('trial bytes match a manual encode at the same quality @compress', async ({ page }) => {
-  const r = await withRunner(page, scene, 'image/jpeg', async ({ makeRunner, item, load }) => {
+test('trial bytes match a manual encode at the same quality, with EXIF and XMP kept @compress', async ({ page }) => {
+  const r = await withRunner(page, orient6, 'image/jpeg', async ({ makeRunner, item, load }) => {
     const { runWorkerTask } = await load('/js/worker-client.js');
     const { ensureDigest } = await load('/js/report.js');
     const runner = await makeRunner();
@@ -87,44 +89,32 @@ test('trial bytes match a manual encode at the same quality @compress', async ({
       file: item.fileObj, quality: 63, originalSegments: item.originalSegments, type: item.type,
     });
     runner.dispose();
-    return { trial: trial.candidateIdentity, manual: await ensureDigest(manual) };
+    return { trial: trial.candidateIdentity, manual: await ensureDigest(manual), formatOk: trial.formatOk, reasons: trial.reasons };
   });
+  expect(r.formatOk, r.reasons.join('; ')).toBe(true);
   expect(r.trial).toBe(r.manual);
 });
 
-test('EXIF and XMP survive: the format and metadata check passes @compress', async ({ page }) => {
-  const r = await withRunner(page, orient6, 'image/jpeg', async ({ makeRunner, load }) => {
-    const runner = await makeRunner();
-    const t = await runner.encode(70);
-    runner.dispose();
-    return { formatOk: t.formatOk, reasons: t.reasons };
+test('the colour shift limit is applied to full trials, and savings floors reject before scoring @compress', async ({ page }) => {
+  const r = await withRunner(page, scene, 'image/jpeg', async ({ makeRunner, policyMod }) => {
+    const colour = await makeRunner({ ...policyMod.DEFAULT_POLICY, minScore: 0, minSavedPct: 0, maxColourShift: 0.01 });
+    const a = await colour.full(await colour.encode(50));
+    colour.dispose();
+    const savings = await makeRunner({ ...policyMod.DEFAULT_POLICY, minSavedPct: 99 });
+    const b = await savings.full(await savings.encode(80));
+    savings.dispose();
+    return {
+      colour: { qualified: a.qualified, reasons: a.reasons, colourShift: a.full.colourShift },
+      savings: { rejected: b.rejected, full: b.full, fullChecks: savings.stats.fullChecks, reasons: b.reasons },
+    };
   });
-  expect(r.formatOk, r.reasons.join('; ')).toBe(true);
-});
-
-test('the colour shift limit is applied to full trials @compress', async ({ page }) => {
-  const r = await withRunner(page, scene, 'image/jpeg', async ({ makeRunner, policyMod, load }) => {
-    const runner = await makeRunner({ ...policyMod.DEFAULT_POLICY, minScore: 0, minSavedPct: 0, maxColourShift: 0.01 });
-    const t = await runner.full(await runner.encode(50));
-    runner.dispose();
-    return { qualified: t.qualified, reasons: t.reasons, colourShift: t.full.colourShift };
-  });
-  expect(r.colourShift).toBeGreaterThan(0.01);
-  expect(r.qualified).toBe(false);
-  expect(r.reasons.join(' ')).toMatch(/Colour shift .* is above the limit 0\.01/);
-});
-
-test('savings floors reject a candidate before scoring @compress', async ({ page }) => {
-  const r = await withRunner(page, scene, 'image/jpeg', async ({ makeRunner, policyMod, load }) => {
-    const runner = await makeRunner({ ...policyMod.DEFAULT_POLICY, minSavedPct: 99 });
-    const t = await runner.full(await runner.encode(80));
-    runner.dispose();
-    return { rejected: t.rejected, full: t.full, fullChecks: runner.stats.fullChecks, reasons: t.reasons };
-  });
-  expect(r.rejected).toBe(true);
-  expect(r.full).toBeNull();
-  expect(r.fullChecks).toBe(0);
-  expect(r.reasons.join(' ')).toMatch(/below the 99% minimum/);
+  expect(r.colour.colourShift).toBeGreaterThan(0.01);
+  expect(r.colour.qualified).toBe(false);
+  expect(r.colour.reasons.join(' ')).toMatch(/Colour shift .* is above the limit 0\.01/);
+  expect(r.savings.rejected).toBe(true);
+  expect(r.savings.full).toBeNull();
+  expect(r.savings.fullChecks).toBe(0);
+  expect(r.savings.reasons.join(' ')).toMatch(/below the 99% minimum/);
 });
 
 // The worker's oxipng output must be the same bytes the unit tests check in
@@ -188,7 +178,7 @@ test('cancel stops the runner @compress', async ({ page }) => {
 // ---- O03: the controller on real encodes ----
 
 test('Balanced optimization recommends a verified candidate within budget @compress', async ({ page }) => {
-  const r = await withRunner(page, sample, 'image/jpeg', async ({ item, policyMod, load }) => {
+  const r = await withRunner(page, gradient, 'image/jpeg', async ({ item, policyMod, load }) => {
     const { optimizeImage } = await load('/js/optimizer/controller.js');
     const { runWorkerTask } = await load('/js/worker-client.js');
     const { ensureDigest } = await load('/js/report.js');
@@ -223,30 +213,25 @@ test('Balanced optimization recommends a verified candidate within budget @compr
   expect(r.encoder).toMatch(/^canvas-convertToBlob\|/);
 });
 
-test('a detailed image that fails at the highest quality gets no recommendation @compress', async ({ page }) => {
+test('a detailed image that fails at the highest quality gets no recommendation, nor does a cancelled run @compress', async ({ page }) => {
   // scene.jpg scores about 72 at quality 85, so nothing up to 85 meets Balanced.
-  const r = await withRunner(page, scene, 'image/jpeg', async ({ item, policyMod, load }) => {
-    const { optimizeImage } = await load('/js/optimizer/controller.js');
-    const res = await optimizeImage({ ...item, quality: 82, generation: 0 }, policyMod.DEFAULT_POLICY).promise;
-    return { status: res.status, best: res.best, reasons: res.reasons, full: res.fullyCheckedSettings };
-  });
-  expect(r.status).toBe('no-qualifying-result');
-  expect(r.best).toBeNull();
-  expect(r.full).toEqual([82, 85]); // calibration, then the highest quality
-  expect(r.reasons[0]).toBe('No qualifying result');
-});
-
-test('cancelling an optimization gives no recommendation @compress', async ({ page }) => {
   const r = await withRunner(page, scene, 'image/jpeg', async ({ item, policyMod, load }) => {
     const { optimizeImage } = await load('/js/optimizer/controller.js');
     const run = optimizeImage({ ...item, quality: 82, generation: 0 }, policyMod.DEFAULT_POLICY, {
       onProgress: p => { if (p.stage === 'full') run.cancel(); },
     });
-    const res = await run.promise;
-    return { status: res.status, best: res.best };
+    const cancelled = await run.promise;
+    const res = await optimizeImage({ ...item, quality: 82, generation: 0 }, policyMod.DEFAULT_POLICY).promise;
+    return {
+      cancelled: { status: cancelled.status, best: cancelled.best },
+      status: res.status, best: res.best, reasons: res.reasons, full: res.fullyCheckedSettings,
+    };
   });
-  expect(r.status).toBe('cancelled');
+  expect(r.cancelled).toEqual({ status: 'cancelled', best: null });
+  expect(r.status).toBe('no-qualifying-result');
   expect(r.best).toBeNull();
+  expect(r.full).toEqual([82, 85]); // calibration, then the highest quality
+  expect(r.reasons[0]).toBe('No qualifying result');
 });
 
 // oxipng saves about 3.6% on this fixture at level 2 and 4.3% at level 4. The
@@ -290,9 +275,24 @@ test.describe('optimizer panel', () => {
     await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
   }
 
-  test('Optimize this image loads the verified candidate and approves nothing @compress', async ({ page }) => {
+  test('Optimize this image: the slider is locked meanwhile, cancel unlocks it, and a finished run loads its result and approves nothing @compress', async ({ page }) => {
     await openWizard(page, sample);
     await expect(page.locator('#optimizer-estimate')).toHaveText(/^Balanced: about \d+ s/);
+    const slider = page.locator('#wizard-quality-slider');
+    await expect(slider).toBeEnabled();
+    await page.click('#optimize-btn');
+    await expect(status(page)).toContainText('Testing quality');
+    await expect(slider).toBeDisabled();
+    await page.click('#optimize-cancel-btn');
+    await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'cancelled');
+    await expect(status(page)).toContainText('Optimization cancelled');
+    await expect(slider).toBeEnabled();
+    await slider.fill('60');
+    await expect(slider).toHaveValue('60');
+    await expect(page.locator('#wizard-quality-val')).toHaveText('60');
+    await expect(container(page)).toHaveAttribute('data-analysis-stale', 'false', { timeout: 30_000 });
+    await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
+
     const keyBefore = await container(page).getAttribute('data-analysis-key');
     await page.click('#optimize-btn');
     await expect(page.locator('#optimize-cancel-btn')).toBeVisible();
@@ -318,24 +318,8 @@ test.describe('optimizer panel', () => {
     expect(await page.locator('#optimizer-candidates-body tr').count()).toBeGreaterThan(2);
   });
 
-  test('the slider is locked while optimizing and unlocks after cancel @compress', async ({ page }) => {
-    await openWizard(page, sample);
-    const slider = page.locator('#wizard-quality-slider');
-    await expect(slider).toBeEnabled();
-    await page.click('#optimize-btn');
-    await expect(status(page)).toContainText('Testing quality');
-    await expect(slider).toBeDisabled();
-    await page.click('#optimize-cancel-btn');
-    await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'cancelled');
-    await expect(status(page)).toContainText('Optimization cancelled');
-    await expect(slider).toBeEnabled();
-    await slider.fill('60');
-    await expect(slider).toHaveValue('60');
-    await expect(page.locator('#wizard-quality-val')).toHaveText('60');
-  });
-
   test('an accepted compressed file is kept until the user loads the recommendation @compress', async ({ page }) => {
-    await openWizard(page, sample);
+    await openWizard(page, gradient);
     await expect(page.locator('#accept-compressed-btn')).toBeEnabled();
     await page.click('#accept-compressed-btn');
     await expect(page.locator('#accept-compressed-btn')).toHaveClass(/selected/);
@@ -350,31 +334,23 @@ test.describe('optimizer panel', () => {
     await expect(page.locator('#wizard-quality-slider')).not.toHaveValue('82');
   });
 
-  test('invalid settings are explained and nothing runs @compress', async ({ page }) => {
-    await openWizard(page, sample);
+  test('settings: an old colour limit is not used, a preset is saved for the next visit, and invalid values are explained @compress', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('optimizer-policy-v1', JSON.stringify({ minScore: 75, preset: 'custom', maxMeanRgbError: 3 })));
+    await openWizard(page, gradient);
     await page.click('#optimizer-settings summary');
+    await expect(page.locator('#opt-min-score')).toHaveValue('75');
+    await expect(page.locator('#opt-colour-shift')).toHaveValue('0.5');
+
+    await page.selectOption('#opt-preset', 'conservative');
+    await expect(page.locator('#optimizer-policy-summary')).toContainText('Conservative: SSIMULACRA 2 at least 90');
+    await expect(page.locator('#opt-min-score')).toHaveValue('90');
+    expect(JSON.parse(await page.evaluate(() => localStorage.getItem('optimizer-policy-v1'))).minScore).toBe(90);
+
     await page.fill('#opt-min-quality', '80');
     await page.fill('#opt-max-quality', '50');
     await page.locator('#opt-max-quality').dispatchEvent('change');
     await expect(page.locator('#optimizer-errors')).toBeVisible();
     await expect(page.locator('#optimizer-errors')).toContainText('Quality range');
-  });
-
-  test('a preset changes the policy summary and is saved for the next visit @compress', async ({ page }) => {
-    await openWizard(page, sample);
-    await page.click('#optimizer-settings summary');
-    await page.selectOption('#opt-preset', 'conservative');
-    await expect(page.locator('#optimizer-policy-summary')).toContainText('Conservative: SSIMULACRA 2 at least 90');
-    await expect(page.locator('#opt-min-score')).toHaveValue('90');
-    expect(JSON.parse(await page.evaluate(() => localStorage.getItem('optimizer-policy-v1'))).minScore).toBe(90);
-  });
-
-  test('a limit saved for the old colour check is not used for the new one @compress', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('optimizer-policy-v1', JSON.stringify({ minScore: 75, preset: 'custom', maxMeanRgbError: 3 })));
-    await openWizard(page, sample);
-    await page.click('#optimizer-settings summary');
-    await expect(page.locator('#opt-min-score')).toHaveValue('75');
-    await expect(page.locator('#opt-colour-shift')).toHaveValue('0.5');
   });
 
   test('no qualifying result keeps the current candidate @compress', async ({ page }) => {
@@ -403,13 +379,13 @@ test.describe('batch optimization', () => {
     await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
   }
 
-  test('optimizes every pending image, accepts none, and adds up bytes @compress', async ({ page }) => {
-    await openWizard(page, [scene, sample]);
+  test('optimizes every pending image, accepts none and adds up bytes; Accept All Optimal then takes them at once @compress', async ({ page }) => {
+    await openWizard(page, [scene, gradient]);
     await page.click('#batch-start-btn');
     await expect(page.locator('#batch-controls')).toBeVisible();
     await expect(batchStatus(page)).toContainText('Batch finished: 2 images', { timeout: 120_000 });
-    await expect(thumb(page, 'mesh-gradient-2000x1225.jpg')).toHaveAttribute('data-opt-state', 'recommended');
-    await expect(thumb(page, 'mesh-gradient-2000x1225.jpg')).toHaveAttribute('aria-label', /optimizer: recommended/);
+    await expect(thumb(page, 'gradient_800.jpg')).toHaveAttribute('data-opt-state', 'recommended');
+    await expect(thumb(page, 'gradient_800.jpg')).toHaveAttribute('aria-label', /optimizer: recommended/);
     await expect(thumb(page, 'scene.jpg')).toHaveAttribute('data-opt-state', 'no-qualifying-result');
     // Both stay in the review queue.
     await expect(page.locator('#filmstrip-pending .filmstrip-item')).toHaveCount(2);
@@ -421,19 +397,6 @@ test.describe('batch optimization', () => {
     expect(text).toMatch(/Not processed yet\s*0/);
     expect(text).toMatch(/Actual savings\s*0 Bytes/);
     expect(text).not.toMatch(/Projected savings\s*0 Bytes/);
-    // The recommendation is loaded into its image, waiting for review.
-    await thumb(page, 'mesh-gradient-2000x1225.jpg').click();
-    await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'recommended');
-    const q = Number(/Recommended: quality (\d+)/.exec(await page.locator('#optimizer-status').textContent())[1]);
-    await expect(page.locator('#wizard-quality-slider')).toHaveValue(String(q));
-    await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
-    await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
-  });
-
-  test('an optimized photo opens with its score, and Accept All Optimal takes it at once @compress', async ({ page }) => {
-    await openWizard(page, [scene, sample]);
-    await page.click('#batch-start-btn');
-    await expect(batchStatus(page)).toContainText('Batch finished: 2 images', { timeout: 120_000 });
     // Not scored again: the button is ready as soon as the photo shows.
     const states = await page.evaluate(async () => {
       const { state } = await import('./js/state.js');
@@ -441,10 +404,16 @@ test.describe('batch optimization', () => {
       return state.files.filter(f => f.optimizer.status === 'recommended').map(f => [f.analysis.status, f.analysis.full.scope, approvalState(f).allowed]);
     });
     expect(states).toEqual([['ready', 'full', true]]);
-    await thumb(page, 'mesh-gradient-2000x1225.jpg').click();
+    // The recommendation is loaded into its image, waiting for review.
+    await thumb(page, 'gradient_800.jpg').click();
     await expect(page.locator('#accept-compressed-btn')).toBeEnabled({ timeout: 2_000 });
     await expect(page.locator('#analysis-score')).toContainText('SSIMULACRA 2');
-    await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready');
+    await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'recommended');
+    const q = Number(/Recommended: quality (\d+)/.exec(await page.locator('#optimizer-status').textContent())[1]);
+    await expect(page.locator('#wizard-quality-slider')).toHaveValue(String(q));
+    await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
+    await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
+
     page.on('dialog', d => d.accept());
     await page.click('#accept-all-optimal-btn');
     await expect(page.locator('#accept-status')).toContainText('2 photos accepted.', { timeout: 60_000 });
@@ -453,7 +422,7 @@ test.describe('batch optimization', () => {
   });
 
   test('Accept All Optimal goes on after a photo that fails, and says so @compress', async ({ page }) => {
-    await openWizard(page, [scene, sample]);
+    await openWizard(page, [scene, gradient]);
     await page.evaluate(async () => {
       const { state } = await import('./js/state.js');
       const f = state.files[1];
@@ -464,11 +433,11 @@ test.describe('batch optimization', () => {
     });
     page.on('dialog', d => d.accept());
     await page.click('#accept-all-optimal-btn');
-    await expect(page.locator('#accept-status')).toContainText('1 photo accepted. Could not be compressed: mesh-gradient-2000x1225.jpg. 1 photo left to review.', { timeout: 60_000 });
+    await expect(page.locator('#accept-status')).toContainText('1 photo accepted. Could not be compressed: gradient_800.jpg. 1 photo left to review.', { timeout: 60_000 });
   });
 
   test('an image the user has decided is never queued @compress', async ({ page }) => {
-    await openWizard(page, [scene, sample]);
+    await openWizard(page, [scene, orient6]);
     await expect(page.locator('#accept-original-btn')).toBeEnabled();
     await page.click('#accept-original-btn');
     await expect(page.locator('#filmstrip-accepted .filmstrip-item')).toHaveCount(1);
@@ -481,18 +450,20 @@ test.describe('batch optimization', () => {
 
   test('several images at once give the same results as one at a time @compress', async ({ page }) => {
     const run = async images => {
-      await openWizard(page, [sample, scene, orient6]);
+      await openWizard(page, [gradient, scene, orient6]);
       await page.evaluate(n => {
         window.__batchOptimizer.limits.images = n;
         window.__most = 0;
+        window.__texts = [];
         document.addEventListener('optimizer-queue-change', () => {
           window.__most = Math.max(window.__most, window.__batchOptimizer.state().running.length);
+          window.__texts.push(document.getElementById('batch-status').textContent);
         });
       }, images);
       await page.click('#batch-start-btn');
-      if (images > 1) await expect(batchStatus(page)).toContainText(/and [12] more/);
       await expect(batchStatus(page)).toContainText('Batch finished: 3 images', { timeout: 120_000 });
       expect(await page.evaluate(() => window.__most)).toBe(images);
+      expect((await page.evaluate(() => window.__texts)).some(t => /and [12] more/.test(t))).toBe(images > 1);
       // A script passed as a string keeps a real import(), see withRunner.
       return page.evaluate(`import('/js/state.js').then(({ state }) => state.files.map(f => [
         f.name, f.optimizer.status, f.quality, f.optimizer.result.trials.map(t => t.candidateIdentity),
@@ -643,8 +614,8 @@ test('a trial whose file was dropped is encoded again before its full check @com
 });
 
 test('Thorough re-encodes an evicted winner and checks it is the same bytes @compress', async ({ page }) => {
-  test.setTimeout(240_000);
-  const r = await withRunner(page, sample, 'image/jpeg', async ({ item, trials, policyMod, load }) => {
+  test.setTimeout(120_000);
+  const r = await withRunner(page, gradient, 'image/jpeg', async ({ item, trials, policyMod, load }) => {
     trials.setMaxBlobs(4);
     const { optimizeImage } = await load('/js/optimizer/controller.js');
     const { sha256Hex } = await load('/js/report.js');

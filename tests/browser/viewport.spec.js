@@ -9,7 +9,7 @@
 // that need a compressed candidate carry the @compress tag.
 import { test, expect } from '@playwright/test';
 import {
-  fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder,
+  fixturePath, addFilesInOrder,
 } from '../helpers/browser.js';
 
 const scene = fixturePath('viewer', 'scene.jpg');       // 960 x 640
@@ -17,9 +17,8 @@ const alpha = fixturePath('viewer', 'alpha_scene.png'); // 480 x 320
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test.beforeEach(async ({ page }, testInfo) => {
+test.beforeEach(({ page }) => {
   page.on('pageerror', err => console.log('[pageerror]', err.message));
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
 });
 
 const container = page => page.locator('#comparison-container');
@@ -66,7 +65,7 @@ async function paneCentre(page, selector) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-test('Side by side is the default and the image starts fitted and centred', async ({ page }) => {
+test('The image starts side by side, fitted and centred; the zoom level button shows native pixels; Fit and double-click go back', async ({ page }) => {
   await openWizard(page, [scene]);
   const v = await readView(page);
   expect(v.mode).toBe('side');
@@ -77,21 +76,16 @@ test('Side by side is the default and the image starts fitted and centred', asyn
   expect(v.scale).toBeCloseTo(fit, 5);
   await expect(page.locator('#zoom-val')).toHaveText(`${Math.round(fit * 100)}%`);
   await expect(page.locator('#comparison-mode-group [data-mode="side"]')).toHaveAttribute('aria-pressed', 'true');
-});
 
-test('The zoom level button shows one image pixel per screen pixel', async ({ page }) => {
-  await openWizard(page, [scene]);
+  // One image pixel per screen pixel.
   await page.click('#zoom-val');
   await expect(page.locator('#zoom-val')).toHaveText('100%');
-  const v = await readView(page);
-  expect(v.scale).toBeCloseTo(1, 6);
+  expect((await readView(page)).scale).toBeCloseTo(1, 6);
   // The rendered image is 960 CSS pixels wide.
   const width = await page.locator('#img-original').evaluate(el => el.getBoundingClientRect().width);
   expect(width).toBeCloseTo(960, 0);
-});
 
-test('Fit and double-click return to the fitted, centred view', async ({ page }) => {
-  await openWizard(page, [scene]);
+  await page.click('#zoom-fit-btn');
   await page.click('#zoom-in-btn');
   await page.click('#zoom-in-btn');
   await expect(container(page)).toHaveAttribute('data-rel', '1.562500');
@@ -208,15 +202,7 @@ test('Moving to another image starts that image fitted', async ({ page }) => {
   await expect(container(page)).toHaveAttribute('data-center-y', '160.000');
 });
 
-test('The chosen mode is remembered after a reload', async ({ page }) => {
-  await openWizard(page, [scene]);
-  await page.click('#comparison-mode-group [data-mode="slider"]');
-  await page.reload();
-  await expect(container(page)).toHaveAttribute('data-mode', 'slider');
-  await expect(page.locator('#comparison-mode-group [data-mode="slider"]')).toHaveAttribute('aria-pressed', 'true');
-});
-
-test('Single-pane modes move the badges and show their own tools', async ({ page }) => {
+test('Single-pane modes move the badges, show their own tools and are remembered after a reload', async ({ page }) => {
   await openWizard(page, [scene]);
   const notice = page.locator('#comparison-mode-notice');
   await expect(notice).toBeHidden();
@@ -241,6 +227,11 @@ test('Single-pane modes move the badges and show their own tools', async ({ page
   await expect(notice).toBeHidden();
   await expect(page.locator('#viewport-left #size-original')).toBeVisible();
   await expect(page.locator('#viewport-right #size-compressed')).toBeVisible();
+
+  await page.click('#comparison-mode-group [data-mode="slider"]');
+  await page.reload();
+  await expect(container(page)).toHaveAttribute('data-mode', 'slider');
+  await expect(page.locator('#comparison-mode-group [data-mode="slider"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Mode, zoom and pan never start an encode or change the decision', { tag: '@compress' }, async ({ page }) => {

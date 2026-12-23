@@ -1,13 +1,12 @@
 // V08 release gate checks that do not fit an earlier ticket's spec.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder } from '../helpers/browser.js';
+import { fixturePath, addFilesInOrder } from '../helpers/browser.js';
 
 const scene = fixturePath('viewer', 'scene.jpg');
 
-test.beforeEach(async ({ page }, testInfo) => {
+test.beforeEach(({ page }) => {
   page.on('pageerror', err => console.log('[pageerror]', err.message));
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
 });
 
 test('Nothing loads from another origin, and the self-hosted font is used @compress', async ({ page, baseURL }) => {

@@ -1,15 +1,14 @@
 // V07: results row, Advanced statistics, candidate identity, batch report.
 import { test, expect } from '@playwright/test';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder, openSummaryDetails } from '../helpers/browser.js';
+import { fixturePath, addFilesInOrder, openSummaryDetails } from '../helpers/browser.js';
 
 const scene = fixturePath('viewer', 'scene.jpg');       // 960 x 640
 const alpha = fixturePath('viewer', 'alpha_scene.png'); // 480 x 320
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test.beforeEach(async ({ page }, testInfo) => {
+test.beforeEach(({ page }) => {
   page.on('pageerror', err => console.log('[pageerror]', err.message));
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
 });
 
 const container = page => page.locator('#comparison-container');
@@ -21,13 +20,7 @@ async function openScored(page, paths) {
   await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
 }
 
-test('Results row: sizes, saving and score for the current candidate @compress', async ({ page }) => {
-  await openScored(page, [scene]);
-  await expect(page.locator('#analysis-sizes')).toHaveText(/^Original [\d.]+ KB → Candidate [\d.]+ KB · Saved \d+\.\d%$/);
-  await expect(page.locator('#analysis-score')).toHaveText(/^SSIMULACRA 2 (>99\.9|\d+\.\d)\/100 [a-z ]+ · SSIM -?\d\.\d{4}$/);
-});
-
-test('Advanced statistics: values, identity, remembered open state, no new work @compress', async ({ page }) => {
+test('Results row and Advanced statistics: values, identity, remembered open state, no new work @compress', async ({ page }) => {
   await page.addInitScript(() => {
     const post = Worker.prototype.postMessage;
     window.__messages = { compress: 0, analyze: 0 };
@@ -38,6 +31,8 @@ test('Advanced statistics: values, identity, remembered open state, no new work 
     };
   });
   await openScored(page, [scene]);
+  await expect(page.locator('#analysis-sizes')).toHaveText(/^Original [\d.]+ KB → Candidate [\d.]+ KB · Saved \d+\.\d%$/);
+  await expect(page.locator('#analysis-score')).toHaveText(/^SSIMULACRA 2 (>99\.9|\d+\.\d)\/100 [a-z ]+ · SSIM -?\d\.\d{4}$/);
   await expect(stats(page)).toContainText('SHA-256', { timeout: 10_000 });
   const before = await page.evaluate(() => ({ ...window.__messages }));
 

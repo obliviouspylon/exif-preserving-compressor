@@ -4,16 +4,15 @@
 // candidate the map belongs to) and data-diff-gain. The map pixels are read
 // back from #diff-canvas.
 import { test, expect } from '@playwright/test';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder } from '../helpers/browser.js';
+import { fixturePath, addFilesInOrder } from '../helpers/browser.js';
 
 const scene = fixturePath('viewer', 'scene.jpg');       // 960 x 640
 const alpha = fixturePath('viewer', 'alpha_scene.png'); // 480 x 320
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test.beforeEach(async ({ page }, testInfo) => {
+test.beforeEach(({ page }) => {
   page.on('pageerror', err => console.log('[pageerror]', err.message));
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
 });
 
 const pane = page => page.locator('#viewport-single');
@@ -41,20 +40,7 @@ const mapSummary = page => page.evaluate(() => {
   return { width: c.width, height: c.height, min, max, nonZero, notGrey };
 });
 
-test('JPEG candidate: grey map at full size, legend and 8× label @compress', async ({ page }) => {
-  await openDifference(page, [scene]);
-  const m = await mapSummary(page);
-  expect([m.width, m.height]).toEqual([960, 640]);
-  expect(m.notGrey).toBe(0);
-  expect(m.max).toBeGreaterThan(0);
-  await expect(page.locator('#single-candidate-label')).toHaveText('Absolute RGB difference | 8×');
-  await expect(page.locator('#diff-legend')).toBeVisible();
-  await expect(page.locator('#diff-legend-text')).toHaveText('Black: no difference. White: raw difference of 32 or more at 8×.');
-  await expect(page.locator('#comparison-mode-notice')).toBeHidden();
-  await expect(page.locator('#gain-group [data-gain="8"]')).toHaveAttribute('aria-pressed', 'true');
-});
-
-test('Gain changes only the display: no encode, same candidate and score @compress', async ({ page }) => {
+test('JPEG candidate: grey map at full size with its legend; gain changes only the display: no encode, same candidate and score @compress', async ({ page }) => {
   await page.addInitScript(() => {
     const post = Worker.prototype.postMessage;
     window.__messages = { compress: 0, analyze: 0 };
@@ -69,6 +55,14 @@ test('Gain changes only the display: no encode, same candidate and score @compre
   const before = await page.evaluate(() => ({ ...window.__messages }));
   const score = await page.locator('#analysis-score').textContent();
   const at8 = await mapSummary(page);
+  expect([at8.width, at8.height]).toEqual([960, 640]);
+  expect(at8.notGrey).toBe(0);
+  expect(at8.max).toBeGreaterThan(0);
+  await expect(page.locator('#single-candidate-label')).toHaveText('Absolute RGB difference | 8×');
+  await expect(page.locator('#diff-legend')).toBeVisible();
+  await expect(page.locator('#diff-legend-text')).toHaveText('Black: no difference. White: raw difference of 32 or more at 8×.');
+  await expect(page.locator('#comparison-mode-notice')).toBeHidden();
+  await expect(page.locator('#gain-group [data-gain="8"]')).toHaveAttribute('aria-pressed', 'true');
 
   await page.click('#gain-group [data-gain="1"]');
   await expect(pane(page)).toHaveAttribute('data-diff-gain', '1');
@@ -99,20 +93,7 @@ test('Transparent PNG, lossless candidate: all-black map at 32× @compress', asy
   expect(m.notGrey).toBe(0);
 });
 
-test('Quality change: old map kept with an updating label, then replaced @compress', async ({ page }) => {
-  await openDifference(page, [scene]);
-  const firstKey = await pane(page).getAttribute('data-diff-key');
-  const first = await mapSummary(page);
-  await page.locator('#wizard-quality-slider').fill('20');
-  await expect(page.locator('#comparison-mode-notice')).toHaveText('Updating the difference map for the new quality…');
-  await expect(pane(page)).not.toHaveAttribute('data-diff-key', firstKey, { timeout: 20_000 });
-  await expect(page.locator('#comparison-mode-notice')).toBeHidden();
-  const second = await mapSummary(page);
-  // Quality 20 changes far more than quality 82.
-  expect(second.nonZero).toBeGreaterThan(first.nonZero);
-});
-
-test('Original toggle shows the original in place of the map; zoom is shared @compress', async ({ page }) => {
+test('Original toggle and shared zoom; a quality change keeps the old map with a label, then replaces it @compress', async ({ page }) => {
   await openDifference(page, [scene]);
   // The viewport needs the measured original before 100% means anything.
   await expect.poll(() => container(page).getAttribute('data-center-x').then(Number)).toBeGreaterThan(0);
@@ -129,6 +110,16 @@ test('Original toggle shows the original in place of the map; zoom is shared @co
   await expect(container(page)).toHaveAttribute('data-rel', rel);
   await page.click('#zoom-fit-btn');
   await expect(page.locator('#diff-canvas')).not.toHaveClass(/pixelated/);
+
+  const firstKey = await pane(page).getAttribute('data-diff-key');
+  const first = await mapSummary(page);
+  await page.locator('#wizard-quality-slider').fill('20');
+  await expect(page.locator('#comparison-mode-notice')).toHaveText('Updating the difference map for the new quality…');
+  await expect(pane(page)).not.toHaveAttribute('data-diff-key', firstKey, { timeout: 20_000 });
+  await expect(page.locator('#comparison-mode-notice')).toBeHidden();
+  const second = await mapSummary(page);
+  // Quality 20 changes far more than quality 82.
+  expect(second.nonZero).toBeGreaterThan(first.nonZero);
 });
 
 test('Next image: the previous map is not shown for it @compress', async ({ page }) => {

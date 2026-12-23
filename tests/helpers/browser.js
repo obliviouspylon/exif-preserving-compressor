@@ -1,29 +1,9 @@
 // Shared helpers for the Playwright browser tests.
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
 export const fixturePath = (folder, name) =>
   fileURLToPath(new URL(`../fixtures/${folder}/${name}`, import.meta.url));
-
-// The compressor draws in OffscreenCanvas inside its worker. Playwright's
-// Windows WebKit build has no OffscreenCanvas in workers, although Safari 16.4
-// and later has it. Tests tagged @compress skip there; Safari is tested by
-// hand in V08. Call from a beforeEach hook.
-export async function skipCompressTestsWithoutWorkerCanvas(page, testInfo) {
-  if (!testInfo.tags.includes('@compress')) return;
-  await page.goto('/');
-  // The page's security policy allows same-origin workers only, so this asks
-  // the analysis worker, which reports OffscreenCanvas support when it starts.
-  const hasWorkerCanvas = await page.evaluate(() => new Promise(resolve => {
-    const w = new Worker('js/analysis-worker.js', { type: 'module' });
-    w.onmessage = e => {
-      if (e.data.type !== 'ready') return;
-      resolve(e.data.canDecode);
-      w.terminate();
-    };
-  }));
-  test.skip(!hasWorkerCanvas, 'No OffscreenCanvas in workers in this browser build');
-}
 
 // The upload progress bar pushes the queue down while files load and hides when
 // the list is complete.

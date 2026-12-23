@@ -1,26 +1,18 @@
 // Sample image and the reason for SSIMULACRA 2: the gradient sample at low
 // quality bands visibly. Luma SSIM still rates it highly; SSIMULACRA 2 does not.
 import { test, expect } from '@playwright/test';
-import { skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
 
-test.beforeEach(async ({ page }, testInfo) => {
+test.beforeEach(({ page }) => {
   page.on('pageerror', err => console.log('[pageerror]', err.message));
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
 });
 
 const container = page => page.locator('#comparison-container');
 
-test('Try a sample image adds the gradient to the queue @compress', async ({ page }) => {
-  await page.goto('/');
-  await page.click('#sample-btn');
-  await expect(page.locator('#queue-list')).toContainText('mesh-gradient-2000x1225.jpg');
-  await expect(page.locator('#start-wizard-btn')).toBeEnabled();
-});
-
-test('Banded gradient: SSIMULACRA 2 is low where SSIM stays high @compress', async ({ page }) => {
+test('the sample image: at low quality SSIMULACRA 2 is low where SSIM stays high @compress', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/');
   await page.click('#sample-btn');
+  await expect(page.locator('#queue-list')).toContainText('mesh-gradient-2000x1225.jpg');
   await expect(page.locator('#start-wizard-btn')).toBeEnabled();
   await page.click('#start-wizard-btn');
   const state = async () => `${await container(page).getAttribute('data-analysis-status')}/${await container(page).getAttribute('data-analysis-stale')}`;

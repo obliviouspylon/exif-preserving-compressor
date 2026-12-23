@@ -2,15 +2,11 @@
 // thumbnail follow. The camera tags stay byte for byte. Browser-only mode.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { compressInWorker, fixturePath, imageDifference, skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
+import { compressInWorker, fixturePath, imageDifference } from '../helpers/browser.js';
 import { exifSegment, withSegments, xmpSizeSegment } from '../helpers/exif-writer.js';
 import { exifIfd0, jpegSegments, jpegSize } from '../helpers/image-meta.js';
 
 const scene = readFileSync(fixturePath('viewer', 'scene.jpg')); // 960 x 640
-
-test.beforeEach(async ({ page }, testInfo) => {
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
-});
 
 // The scene at 192 x 128, made by the browser under test.
 async function sceneThumbnail(page) {

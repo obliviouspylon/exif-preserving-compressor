@@ -3,7 +3,7 @@
 // All tests carry @compress: they need OffscreenCanvas in a worker.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas, waitForQueueReady, openSummaryDetails } from '../helpers/browser.js';
+import { fixturePath, waitForQueueReady, openSummaryDetails } from '../helpers/browser.js';
 import { chunk, makePng, rowsOf } from '../helpers/png-writer.js';
 import { jpegSegments, exifIfd0, xmpText } from '../helpers/image-meta.js';
 import { readZip } from '../helpers/zip.js';
@@ -13,9 +13,8 @@ test.describe.configure({ timeout: 120_000 });
 const alphaScene = fixturePath('viewer', 'alpha_scene.png'); // 480 x 320, partial alpha
 const iccPng = readFileSync(fixturePath('phase0', 'png_icc.png'));
 
-test.beforeEach(async ({ page }, testInfo) => {
+test.beforeEach(({ page }) => {
   page.on('pageerror', err => console.log('[pageerror]', err.message));
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
 });
 
 // A big-endian TIFF with IFD0 Orientation 1 and Make "TestCam".

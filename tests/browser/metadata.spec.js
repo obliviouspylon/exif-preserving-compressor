@@ -7,7 +7,7 @@
 import { test, expect } from '../helpers/tagged-user-agent.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { fixturePath, imageDifference, skipCompressTestsWithoutWorkerCanvas, openSummaryDetails } from '../helpers/browser.js';
+import { fixturePath, imageDifference, openSummaryDetails } from '../helpers/browser.js';
 import { readZip } from '../helpers/zip.js';
 import { mpfImages } from '../helpers/ultra-hdr.js';
 
@@ -20,8 +20,6 @@ const row = (scope, field) => scope.locator(`.metadata-table tr[data-field="${fi
 const cells = (scope, field) => row(scope, field).locator('td');
 
 test.beforeEach(async ({ page, request }, testInfo) => {
-  // JPEG candidates need a canvas in workers, which some WebKit builds lack.
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
   if (!testInfo.title.startsWith('server mode')) return;
   const status = await (await request.get(`${SERVER}api/status`)).json();
   test.skip(!status.exiftool.available, `No ExifTool for this server: ${status.exiftool.message}`);
@@ -68,6 +66,13 @@ test('browser-only mode and a server without ExifTool show no metadata section',
   }
 });
 
+// Problems axe finds in the current view.
+async function axeProblems(page) {
+  const { default: AxeBuilder } = await import('@axe-core/playwright');
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  return violations.map(v => `${v.id} ${v.help} ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(', ')}`);
+}
+
 async function openLibrary(page) {
   await page.goto(SERVER);
   await page.getByRole('tab', { name: 'Immich library' }).click();
@@ -83,7 +88,7 @@ async function writes(request) {
   return (await (await request.get(`${MOCK}/__mock/log`)).json()).writes;
 }
 
-test('server mode: the details drawer compares the original with Immich, field by field', async ({ page, request }) => {
+test('server mode: the details drawer compares the original with Immich, field by field, without axe problems', async ({ page, request }) => {
   await openLibrary(page);
   await page.getByRole('button', { name: /^Details: scene\.jpg / }).click();
   const drawer = page.locator('#gallery-details');
@@ -101,6 +106,7 @@ test('server mode: the details drawer compares the original with Immich, field b
   for (const field of ['date', 'gps', 'description', 'rating']) await expect(row(drawer, field)).toHaveAttribute('data-status', 'missing-file');
   await expect(row(drawer, 'colour')).toHaveAttribute('data-status', 'unknown');
   await expect(drawer.locator('.metadata-note-row').first()).toContainText('may have taken this one from the file\'s timestamps');
+  expect(await axeProblems(page)).toEqual([]);
   expect(await writes(request)).toEqual([]);
 });
 
@@ -150,34 +156,6 @@ test('server mode: a photo opened in the compressor from Immich shows both colum
   await expect(row(panel, 'description')).toHaveAttribute('data-status', 'missing-file');
   await expect(row(panel, 'description').locator('td').nth(1)).toContainText('Harbour at dusk');
   expect(await writes(request)).toEqual([]);
-});
-
-test('server mode: axe finds no WCAG A or AA problems in the metadata views', async ({ page }) => {
-  // Two views, a write and two scans: more than the default 30 s under a full run.
-  test.setTimeout(60_000);
-  const { default: AxeBuilder } = await import('@axe-core/playwright');
-  const scan = async label => (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze())
-    .violations.map(v => `${label}: ${v.id} ${v.help} ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(', ')}`);
-  const problems = [];
-  await openLibrary(page);
-  await page.getByRole('button', { name: /^Details: scene\.jpg / }).click();
-  await page.locator('#gallery-details').getByRole('button', { name: 'Inspect embedded metadata' }).click();
-  await expect(page.locator('#gallery-details .metadata-table')).toBeVisible();
-  problems.push(...await scan('drawer'));
-  // A PNG: its candidate needs no canvas, so this runs in every browser.
-  await openInCompressor(page, SERVER, fixturePath('phase0', 'png_icc.png'));
-  await page.locator('#metadata-panel summary').click();
-  await page.locator('#metadata-panel .metadata-raw summary').click();
-  await expect(page.locator('#metadata-panel .metadata-table')).toBeVisible();
-  const panel = page.locator('#metadata-panel');
-  await change(panel, 'Capture date and time', '2019-06-12T14:30:00');
-  await panel.getByRole('button', { name: 'Apply changes' }).click();
-  await expect(panel.locator('.metadata-write-status.is-ok')).toBeVisible({ timeout: 30_000 });
-  await panel.getByLabel('Latitude and longitude', { exact: true }).selectOption('manual');
-  await panel.getByRole('button', { name: 'Apply changes' }).click();
-  await expect(panel.locator('#metadata-error-gps')).toBeVisible();
-  problems.push(...await scan('compressor panel'));
-  expect(problems, problems.join('\n')).toEqual([]);
 });
 
 // --- M03: changes written into the compressed photo ---------------------------
@@ -270,12 +248,12 @@ test('server mode: a kept original stays byte for byte, and bad values are refus
 
 // M05: the optimizer's trials carry the metadata changes.
 test('server mode: the optimizer writes the changes once, and its recommendation equals a direct write @compress', async ({ page, request }) => {
-  test.setTimeout(150_000); // An optimization and three checked writes: about 60 s beside other tests.
+  test.setTimeout(90_000); // An optimization and three checked writes.
   const writes = [];
   page.on('request', r => { if (r.url().endsWith('/api/metadata/write')) writes.push(r); });
   // An Ultra HDR photo with a trailer: the index has to follow the new header.
   const { ultraHdr, gainMapJpeg } = await import('../helpers/ultra-hdr.js');
-  const scene = readFileSync(new URL('../../static/samples/mesh-gradient-2000x1225.jpg', import.meta.url));
+  const scene = readFileSync(fixturePath('viewer', 'gradient_800.jpg'));
   const gain = gainMapJpeg(readFileSync(fixturePath('viewer', 'p3_scene.jpg')));
   const buffer = ultraHdr(scene, gain, { trailer: Buffer.from('SEFH some phone data SEFT'), padding: false });
   await openInCompressor(page, SERVER, { name: 'hdr.jpg', mimeType: 'image/jpeg', buffer });
@@ -386,7 +364,8 @@ for (const [name, compressTag, field, value, tag, expected] of [
   });
 }
 
-test('server mode: a plan this format cannot hold fails with the reason, and discarding it brings the candidate back', async ({ page }) => {
+test('server mode: a plan this format cannot hold fails with the reason, and discarding it brings the candidate back; axe finds no problems in the panel', async ({ page }) => {
+  test.setTimeout(60_000);
   await openInCompressor(page, SERVER, fixturePath('phase0', 'png_icc.png'));
   const panel = page.locator('#metadata-panel');
   if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
@@ -400,6 +379,16 @@ test('server mode: a plan this format cannot hold fails with the reason, and dis
   await expect(page.locator('#metadata-panel-badge')).toBeHidden();
   await expect(status).toBeHidden();
   await expect(page.locator('#size-compressed')).not.toHaveText(/Metadata not written|Sizing/, { timeout: 30_000 });
+
+  // The panel with everything it can show: raw tags, a written change, an error.
+  await panel.locator('.metadata-raw summary').click();
+  await change(panel, 'Capture date and time', '2019-06-12T14:30:00');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(panel.locator('.metadata-write-status.is-ok')).toBeVisible({ timeout: 30_000 });
+  await panel.getByLabel('Latitude and longitude', { exact: true }).selectOption('manual');
+  await panel.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(panel.locator('#metadata-error-gps')).toBeVisible();
+  expect(await axeProblems(page)).toEqual([]);
 });
 
 test('server mode: Immich\'s values can be written into a photo opened from Immich, without writing to Immich @compress', async ({ page, request }) => {

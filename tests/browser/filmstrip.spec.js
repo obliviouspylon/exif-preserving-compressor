@@ -1,12 +1,8 @@
 // Removing a photo from the pending strip of the compressor.
 import { test, expect } from '@playwright/test';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder } from '../helpers/browser.js';
+import { fixturePath, addFilesInOrder } from '../helpers/browser.js';
 
 const paths = [fixturePath('viewer', 'scene.jpg'), fixturePath('viewer', 'alpha_scene.png'), fixturePath('../../static/samples', 'mesh-gradient-2000x1225.jpg')];
-
-test.beforeEach(async ({ page }, testInfo) => {
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
-});
 
 test('a pending photo can be removed from the strip, and a click on the picture still opens it @compress', async ({ page }) => {
   await addFilesInOrder(page, paths);

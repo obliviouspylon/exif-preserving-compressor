@@ -1,5 +1,5 @@
 // V01 screenshot baseline of the current UI, before Phase 1 changes the
-// viewer. Chromium only: screenshots differ between browser engines and
+// viewer. Chromium only (playwright.config.js): screenshots differ between browser engines and
 // operating systems, and one engine is enough to catch layout regressions.
 //
 // Update the stored images only when a UI change is intended:
@@ -15,10 +15,6 @@ const fixture = name => fileURLToPath(new URL(`../fixtures/viewer/${name}`, impo
 const shot = { animations: 'disabled', maxDiffPixelRatio: 0.01, fullPage: true };
 
 test.use({ viewport: { width: 1440, height: 900 } });
-
-test.beforeEach(async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Screenshot baseline runs in Chromium only');
-});
 
 // The app reads the files of one selection concurrently and queues each file
 // when its metadata is ready, so the queue order varies between runs. Adding
@@ -56,30 +52,15 @@ test('upload view with a queue', async ({ page }) => {
   await expect(page).toHaveScreenshot('upload-queue.png', shot);
 });
 
-test('wizard, JPEG, filmstrip layout, hotkey drawer open', async ({ page }) => {
+test('wizard, two photos: filmstrip, hotkey drawer, then the wide sidebar layout', async ({ page }) => {
   await openWizard(page, ['scene.jpg', 'alpha_scene.png']);
   await expect(page.locator('#hotkeys-drawer')).toBeHidden();
+  await expect(page).toHaveScreenshot('wizard-jpeg-filmstrip.png', shot);
   await page.click('#hotkeys-toggle');
   await expect(page.locator('#hotkeys-drawer')).toBeVisible();
   await expect(page).toHaveScreenshot('wizard-jpeg-hotkeys.png', shot);
-});
-
-test('wizard, JPEG, filmstrip layout', async ({ page }) => {
-  await openWizard(page, ['scene.jpg', 'alpha_scene.png']);
-  await expect(page).toHaveScreenshot('wizard-jpeg-filmstrip.png', shot);
-});
-
-test('wizard, JPEG, zoomed in three steps', async ({ page }) => {
-  await openWizard(page, ['scene.jpg']);
-  for (let i = 0; i < 3; i++) await page.click('#zoom-in-btn');
-  // Three steps of 1.25 from the fitted size. Since V02 the label shows
-  // native pixels, so the test reads the relative zoom instead.
-  await expect(page.locator('#comparison-container')).toHaveAttribute('data-rel', '1.953125');
-  await expect(page).toHaveScreenshot('wizard-jpeg-zoom-195.png', shot);
-});
-
-test('wizard, JPEG, sidebar layout, wide width', async ({ page }) => {
-  await openWizard(page, ['scene.jpg', 'alpha_scene.png']);
+  await page.click('#hotkeys-toggle');
+  await expect(page.locator('#hotkeys-drawer')).toBeHidden();
   await page.click('#layout-toggle-btn');
   await page.click('#width-toggle-btn');
   await expect(page.locator('#width-toggle-text')).toHaveText('Width: Wide');
@@ -88,31 +69,29 @@ test('wizard, JPEG, sidebar layout, wide width', async ({ page }) => {
   await expect(page).toHaveScreenshot('wizard-jpeg-sidebar-wide.png', shot);
 });
 
-test('wizard, JPEG, slider mode', async ({ page }) => {
+test('wizard, one JPEG: slider, difference, then side by side zoomed in three steps', async ({ page }) => {
   await openWizard(page, ['scene.jpg']);
   await page.click('#comparison-mode-group [data-mode="slider"]');
   await expect(page.locator('#slider-tools')).toBeVisible();
   await expect(page).toHaveScreenshot('wizard-jpeg-slider.png', shot);
-});
-
-test('wizard, PNG with transparency, slider mode', async ({ page }) => {
-  await openWizard(page, ['alpha_scene.png']);
-  await page.click('#comparison-mode-group [data-mode="slider"]');
-  await expect(page.locator('#slider-tools')).toBeVisible();
-  await expect(page).toHaveScreenshot('wizard-png-alpha-slider.png', shot);
-});
-
-test('wizard, JPEG, difference mode', async ({ page }) => {
-  await openWizard(page, ['scene.jpg']);
   await page.click('#comparison-mode-group [data-mode="difference"]');
   await expect(page.locator('#viewport-single')).toHaveAttribute('data-diff-key', /\d+:\d+/);
   await expect(page.locator('#diff-legend')).toBeVisible();
   await expect(page).toHaveScreenshot('wizard-jpeg-difference.png', shot);
+  await page.click('#comparison-mode-group [data-mode="side"]');
+  for (let i = 0; i < 3; i++) await page.click('#zoom-in-btn');
+  // Three steps of 1.25 from the fitted size. Since V02 the label shows
+  // native pixels, so the test reads the relative zoom instead.
+  await expect(page.locator('#comparison-container')).toHaveAttribute('data-rel', '1.953125');
+  await expect(page).toHaveScreenshot('wizard-jpeg-zoom-195.png', shot);
 });
 
-test('wizard, PNG with transparency', async ({ page }) => {
+test('wizard, PNG with transparency: side by side, then slider', async ({ page }) => {
   await openWizard(page, ['alpha_scene.png']);
   await expect(page).toHaveScreenshot('wizard-png-alpha.png', shot);
+  await page.click('#comparison-mode-group [data-mode="slider"]');
+  await expect(page.locator('#slider-tools')).toBeVisible();
+  await expect(page).toHaveScreenshot('wizard-png-alpha-slider.png', shot);
 });
 
 test('wizard, narrow screen', async ({ page }) => {

@@ -9,7 +9,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import {
-  fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder,
+  fixturePath, addFilesInOrder,
 } from '../helpers/browser.js';
 
 const scene = fixturePath('viewer', 'scene.jpg');       // 960 x 640, no ICC
@@ -22,9 +22,8 @@ const adobe = fixturePath('viewer', 'adobe_rgb_scene.jpg'); // 320 x 200, Adobe 
 const upright = fixturePath('viewer', 'orient_upright.png');
 const orient = k => fixturePath('viewer', `orient_${k}.jpg`);
 
-test.beforeEach(async ({ page }, testInfo) => {
+test.beforeEach(({ page }) => {
   page.on('pageerror', err => console.log('[pageerror]', err.message));
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
 });
 
 // Sends one analyze request to a fresh analysis worker and returns the result.
@@ -53,6 +52,8 @@ async function analyze(page, originalPath, candidatePath, extra = {}) {
 }
 
 test.describe('decode adapter', () => {
+  test.beforeEach(({ page }) => page.goto('/'));
+
   test('identical files: ready, 100% exact pixels, no error @compress', async ({ page }) => {
     const r = await analyze(page, scene, scene);
     expect(r.status).toBe('ready');
@@ -115,16 +116,16 @@ test.describe('decode adapter', () => {
     }
   });
 
-  for (let k = 1; k <= 8; k++) {
-    test(`EXIF orientation ${k} decodes upright, applied once @compress`, async ({ page }) => {
+  test('all eight EXIF orientations decode upright, applied once @compress', async ({ page }) => {
+    for (let k = 1; k <= 8; k++) {
       const r = await analyze(page, orient(k), upright);
-      expect(r.status).toBe('ready');
-      expect([r.width, r.height]).toEqual([96, 64]);
+      expect(r.status, `orientation ${k}`).toBe('ready');
+      expect([r.width, r.height], `orientation ${k}`).toEqual([96, 64]);
       // JPEG error alone stays below 3 on average. A missing or doubled
       // transform moves whole colour quadrants and gives a mean error above 40.
-      expect(r.stats.meanAbsError).toBeLessThan(3);
-    });
-  }
+      expect(r.stats.meanAbsError, `orientation ${k}`).toBeLessThan(3);
+    }
+  });
 
   test('transparent PNG: alpha detected, black composite policy @compress', async ({ page }) => {
     const r = await analyze(page, alpha, alpha);
@@ -158,17 +159,12 @@ test.describe('in the app', () => {
     await expect(page.locator('#view-wizard')).toHaveClass(/active/);
   }
 
-  test('candidate is analysed against the original @compress', async ({ page }) => {
-    await openWizard(page, [scene]);
-    await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 20_000 });
-    await expect(container(page)).toHaveAttribute('data-analysis-key', /^\d+:1$/);
-  });
-
   test('EXIF orientation 6 original and its upright candidate align @compress', async ({ page }) => {
     // The candidate has upright pixels and orientation 1. If either decode
     // rotated twice or not at all, the sizes would differ.
     await openWizard(page, [orient6]);
     await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 20_000 });
+    await expect(container(page)).toHaveAttribute('data-analysis-key', /^\d+:1$/);
   });
 
   test('EXIF orientations 1, 3, 5 and 8: each candidate scores like the upright one @compress', async ({ page }) => {

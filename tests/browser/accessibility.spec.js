@@ -3,14 +3,10 @@
 // scans cover what axe cannot: keyboard reach, visible focus and reduced motion.
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder } from '../helpers/browser.js';
+import { fixturePath, addFilesInOrder } from '../helpers/browser.js';
 
 const scene = fixturePath('viewer', 'scene.jpg');
 const alpha = fixturePath('viewer', 'alpha_scene.png');
-
-test.beforeEach(async ({ page }, testInfo) => {
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
-});
 
 async function scan(page, label) {
   const result = await new AxeBuilder({ page })
@@ -57,29 +53,8 @@ test('axe finds no WCAG A or AA problems in any view @compress', async ({ page }
   expect(problems, problems.join('\n')).toEqual([]);
 });
 
-test('Enter on a focused button activates that button, not the Enter hotkey @compress', async ({ page }) => {
-  await openWizard(page);
-  await page.click('#wizard-file-name');
-  // scene.jpg compresses smaller, so the Enter hotkey would accept the
-  // compressed file. The focused button must win.
-  await page.focus('#accept-original-btn');
-  await page.keyboard.press('Enter');
-  await expect(page.locator('.filmstrip-item[aria-label^="scene.jpg"]')).toHaveAttribute('aria-label', /original accepted/);
-});
-
-test('Filmstrip thumbnails are buttons the keyboard can open @compress', async ({ page }) => {
-  await openWizard(page);
-  await page.click('#wizard-file-name');
-  const second = page.locator('.filmstrip-item[aria-label^="alpha_scene.png"]');
-  await expect(second).toHaveAttribute('aria-label', 'alpha_scene.png, photo 2 of 2');
-  await second.focus();
-  await page.keyboard.press('Enter');
-  await expect(page.locator('#wizard-file-name')).toHaveText('alpha_scene.png');
-  await expect(second).toHaveAttribute('aria-current', 'true');
-});
-
-test('Keyboard focus is visible on every control in the wizard @compress', async ({ page }) => {
-  test.setTimeout(60_000); // Firefox needs over 30 s in a full run.
+test('Keyboard: focus is visible on every control, thumbnails open with Enter, and Enter on a focused button activates that button @compress', async ({ page }) => {
+  test.setTimeout(60_000);
   await openWizard(page);
   await page.click('#wizard-file-name');
   const missing = [];
@@ -95,6 +70,23 @@ test('Keyboard focus is visible on every control in the wizard @compress', async
     if (info && !info.visible) missing.push(info.id);
   }
   expect([...new Set(missing)]).toEqual([]);
+
+  // Thumbnails are buttons the keyboard can open.
+  const second = page.locator('.filmstrip-item[aria-label^="alpha_scene.png"]');
+  await expect(second).toHaveAttribute('aria-label', 'alpha_scene.png, photo 2 of 2');
+  await second.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#wizard-file-name')).toHaveText('alpha_scene.png');
+  await expect(second).toHaveAttribute('aria-current', 'true');
+
+  await page.locator('.filmstrip-item[aria-label^="scene.jpg"]').click();
+  await expect(page.locator('#wizard-file-name')).toHaveText('scene.jpg');
+  await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
+  // scene.jpg compresses smaller, so the Enter hotkey would accept the
+  // compressed file. The focused button must win.
+  await page.focus('#accept-original-btn');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.filmstrip-item[aria-label^="scene.jpg"]')).toHaveAttribute('aria-label', /original accepted/);
 });
 
 test('Reduced motion turns off transitions and smooth scrolling', async ({ page }) => {

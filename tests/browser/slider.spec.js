@@ -4,16 +4,15 @@
 // and as the --split CSS variable. Most tests need only the original image,
 // so they also run in WebKit.
 import { test, expect } from '@playwright/test';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder } from '../helpers/browser.js';
+import { fixturePath, addFilesInOrder } from '../helpers/browser.js';
 
 const scene = fixturePath('viewer', 'scene.jpg');       // 960 x 640
 const alpha = fixturePath('viewer', 'alpha_scene.png'); // 480 x 320
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test.beforeEach(async ({ page }, testInfo) => {
+test.beforeEach(({ page }) => {
   page.on('pageerror', err => console.log('[pageerror]', err.message));
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
 });
 
 const pane = page => page.locator('#viewport-single');
@@ -35,20 +34,49 @@ const view = page => page.evaluate(() => {
   return { rel: d.rel, cx: d.centerX, cy: d.centerY };
 });
 
-test('Defaults to 50% with an accessible range control', async ({ page }) => {
+test('Range control: label, 50% at first, keyboard without a decision shortcut, both ends, Center, and remembered after a reload', async ({ page }) => {
   await openSlider(page, [scene]);
   await expect(pane(page)).toHaveAttribute('data-split', '50');
   await expect(range(page)).toHaveAttribute('aria-label', 'Original image reveal');
   await expect(range(page)).toHaveValue('50');
   await expect(page.locator('#split-value')).toHaveText('50%');
   await expect(page.locator('#slider-tools')).toBeVisible();
+
+  await range(page).focus();
+  await page.keyboard.press('End');
+  await expect(pane(page)).toHaveAttribute('data-split', '100');
+  await page.keyboard.press('ArrowLeft');
+  await expect(pane(page)).toHaveAttribute('data-split', '99');
+  await page.keyboard.press('Home');
+  await expect(pane(page)).toHaveAttribute('data-split', '0');
+  await expect(range(page)).toHaveAttribute('aria-valuetext', '0% original');
+  // ArrowLeft would otherwise accept the original (V01 audit F1).
+  await expect(page.locator('#accept-original-btn')).not.toHaveClass(/selected/);
+  await expect(page.locator('#wizard-step-index')).toHaveText('Image 1 of 1');
+
+  // 0% shows all candidate, 100% all original.
+  const clip = () => candidateLayer(page).evaluate(el => getComputedStyle(el).clipPath);
+  await range(page).fill('0');
+  await expect.poll(clip).toMatch(/inset\(0(px)? 0(px)? 0(px)? 0(px|%)?\)|inset\(0px\)/);
+  await range(page).fill('100');
+  await expect.poll(clip).toContain('100%');
+  await page.click('#split-center-btn');
+  await expect(pane(page)).toHaveAttribute('data-split', '50');
+  await expect.poll(clip).toContain('50%');
+
+  await range(page).fill('30');
+  await expect(pane(page)).toHaveAttribute('data-split', '30');
   // The tools belong to the slider only.
   await page.click('#comparison-mode-group [data-mode="side"]');
   await expect(page.locator('#slider-tools')).toBeHidden();
+  await page.reload();
+  await expect(pane(page)).toHaveAttribute('data-split', '30');
 });
 
-test('Dragging the divider moves the split, not the image', async ({ page }) => {
+test('Dragging the divider moves the split, not the image, and dragging elsewhere pans', async ({ page }) => {
   await openSlider(page, [scene]);
+  await page.click('#zoom-val'); // 100%, so there is room to pan
+  await expect(page.locator('#zoom-val')).toHaveText('100%');
   const before = await view(page);
   const box = await pane(page).boundingBox();
   const grip = await page.locator('#viewport-single .split-grip').boundingBox();
@@ -69,14 +97,8 @@ test('Dragging the divider moves the split, not the image', async ({ page }) => 
   await page.mouse.move(box.x + box.width + 40, g2.y, { steps: 3 });
   await page.mouse.up();
   await expect(pane(page)).toHaveAttribute('data-split', '100');
-});
 
-test('Dragging elsewhere in the pane still pans', async ({ page }) => {
-  await openSlider(page, [scene]);
-  await page.click('#zoom-val'); // 100%, so there is room to pan
-  await expect(page.locator('#zoom-val')).toHaveText('100%');
-  const before = await view(page);
-  const box = await pane(page).boundingBox();
+  await page.click('#split-center-btn');
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.3);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.2 + 80, box.y + box.height * 0.3 + 40, { steps: 4 });
@@ -84,41 +106,6 @@ test('Dragging elsewhere in the pane still pans', async ({ page }) => {
   const after = await view(page);
   expect(after.cx).not.toBe(before.cx);
   await expect(pane(page)).toHaveAttribute('data-split', '50');
-});
-
-test('Keyboard: arrows, Home and End; no decision shortcut fires', async ({ page }) => {
-  await openSlider(page, [scene]);
-  await range(page).focus();
-  await page.keyboard.press('End');
-  await expect(pane(page)).toHaveAttribute('data-split', '100');
-  await page.keyboard.press('ArrowLeft');
-  await expect(pane(page)).toHaveAttribute('data-split', '99');
-  await page.keyboard.press('Home');
-  await expect(pane(page)).toHaveAttribute('data-split', '0');
-  await expect(range(page)).toHaveAttribute('aria-valuetext', '0% original');
-  // ArrowLeft would otherwise accept the original (V01 audit F1).
-  await expect(page.locator('#accept-original-btn')).not.toHaveClass(/selected/);
-  await expect(page.locator('#wizard-step-index')).toHaveText('Image 1 of 1');
-});
-
-test('0% shows all candidate, 100% all original; Center returns to 50%', async ({ page }) => {
-  await openSlider(page, [scene]);
-  const clip = () => candidateLayer(page).evaluate(el => getComputedStyle(el).clipPath);
-  await range(page).fill('0');
-  await expect.poll(clip).toMatch(/inset\(0(px)? 0(px)? 0(px)? 0(px|%)?\)|inset\(0px\)/);
-  await range(page).fill('100');
-  await expect.poll(clip).toContain('100%');
-  await page.click('#split-center-btn');
-  await expect(pane(page)).toHaveAttribute('data-split', '50');
-  await expect.poll(clip).toContain('50%');
-});
-
-test('The split is remembered after a reload', async ({ page }) => {
-  await openSlider(page, [scene]);
-  await range(page).fill('30');
-  await expect(pane(page)).toHaveAttribute('data-split', '30');
-  await page.reload();
-  await expect(pane(page)).toHaveAttribute('data-split', '30');
 });
 
 test('Transparent PNG: the candidate layer has its own opaque background', async ({ page }) => {

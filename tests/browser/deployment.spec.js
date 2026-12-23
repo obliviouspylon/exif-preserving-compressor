@@ -8,7 +8,7 @@
 // - http://127.0.0.1:4178/ is a photo server without IMMICH_URL.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { compressInWorker, fixturePath, skipCompressTestsWithoutWorkerCanvas, waitForQueueReady } from '../helpers/browser.js';
+import { compressInWorker, fixturePath, waitForQueueReady } from '../helpers/browser.js';
 import { jpegSize } from '../helpers/image-meta.js';
 
 const STATIC = 'http://127.0.0.1:4173/';
@@ -138,9 +138,6 @@ test('server mode: the header policy, and no policy errors while the app loads',
 });
 
 test.describe('server mode, compression', () => {
-  test.beforeEach(async ({ page }, testInfo) => {
-    await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
-  });
 
   // The worker takes its policy from the server's header, not the page's
   // meta tag, so this fails if the header lacks 'wasm-unsafe-eval'.

@@ -4,7 +4,7 @@
 // v4.0.0 server on 4174 (S02, playwright.config.js). The large library is
 // behind the photo server on 4177.
 import { test, expect } from '../helpers/tagged-user-agent.js';
-import { skipCompressTestsWithoutWorkerCanvas, databaseText } from '../helpers/browser.js';
+import { databaseText } from '../helpers/browser.js';
 
 const MOCK = 'http://127.0.0.1:4174';
 const APP = 'http://127.0.0.1:4176/';
@@ -47,7 +47,18 @@ test('local files stay the default source', async ({ page }) => {
   await expect(page.locator('#immich-connect-form')).toBeHidden();
 });
 
-test('connect: version, account and permissions are shown, and the key is cleared from the field', async ({ page }) => {
+test('a wrong key is reported and nothing connects', async ({ page }) => {
+  await connect(page, 'wrong-key');
+  await expect(page.locator('#immich-connect-result')).toContainText('API key not accepted');
+  await expect(page.locator('#immich-connected')).toBeHidden();
+});
+
+test('connect: version, account and permissions are shown, and the key is in no field or browser storage, also after disconnecting', async ({ page }) => {
+  const logs = [];
+  page.on('console', m => logs.push(m.text()));
+  // An address remembered by an earlier version is removed.
+  await page.goto(APP);
+  await page.evaluate(() => localStorage.setItem('immich.serverUrl', 'https://old.example'));
   await connect(page);
   await expect(page.locator('#immich-connected')).toBeVisible();
   await expect(page.locator('#immich-fact-server')).toHaveText(MOCK);
@@ -58,22 +69,6 @@ test('connect: version, account and permissions are shown, and the key is cleare
   await expect(page.locator('#immich-warnings li')).toHaveCount(0);
   await expect(page.locator('#immich-api-key')).toHaveValue('');
   await expect(page.locator('#immich-connect-form')).toBeHidden();
-});
-
-test('a wrong key is reported and nothing connects', async ({ page }) => {
-  await connect(page, 'wrong-key');
-  await expect(page.locator('#immich-connect-result')).toContainText('API key not accepted');
-  await expect(page.locator('#immich-connected')).toBeHidden();
-});
-
-test('the key is in no browser storage after connecting and disconnecting', async ({ page }) => {
-  const logs = [];
-  page.on('console', m => logs.push(m.text()));
-  // An address remembered by an earlier version is removed.
-  await page.goto(APP);
-  await page.evaluate(() => localStorage.setItem('immich.serverUrl', 'https://old.example'));
-  await connect(page);
-  await expect(page.locator('#immich-connected')).toBeVisible();
   const stored = await page.evaluate(async () => {
     const all = [];
     for (const s of [localStorage, sessionStorage]) for (let i = 0; i < s.length; i++) all.push(s.key(i), s.getItem(s.key(i)));
@@ -107,7 +102,7 @@ test('a login cookie on the page never reaches Immich', async ({ page, request }
 });
 
 test.describe('gallery', () => {
-  test('loads JPEG and PNG photos, largest first, with thumbnails and badges', async ({ page }) => {
+  test('loads JPEG and PNG photos, largest first, with thumbnails and badges, and sorts by file name', async ({ page }) => {
     await openLibrary(page);
     await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '11');
     const names = await cardNames(page);
@@ -120,6 +115,9 @@ test.describe('gallery', () => {
     await expect(edited.locator('.gallery-badge')).toHaveText(['Edited']);
     const shared = page.locator('.gallery-card', { hasText: 'shared-album-photo.jpg' });
     await expect(shared.locator('.gallery-badge')).toHaveText(['Shared']);
+
+    await page.locator('#gallery-sort').selectOption('name-asc');
+    await expect(page.locator('#gallery-grid .gallery-card-name').first()).toHaveText('alpha_scene.png');
   });
 
   test('server and local filters', async ({ page }) => {
@@ -143,12 +141,6 @@ test.describe('gallery', () => {
     await page.getByLabel('Include archived').check();
     await page.getByRole('button', { name: 'Apply' }).click();
     await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '13');
-  });
-
-  test('sort by file name reorders the loaded assets', async ({ page }) => {
-    await openLibrary(page);
-    await page.locator('#gallery-sort').selectOption('name-asc');
-    await expect(page.locator('#gallery-grid .gallery-card-name').first()).toHaveText('alpha_scene.png');
   });
 
   test('selection: shift-click range, totals, hidden selections, deselect unsupported', async ({ page }) => {
@@ -219,7 +211,8 @@ test.describe('gallery', () => {
     await expect(page.locator('.gallery-filters')).toBeVisible();
   });
 
-  test('details drawer shows Immich values, albums and tags', async ({ page }) => {
+  test('details drawer shows Immich values, albums and tags; browsing sends only reads, with the key and without cookies', async ({ page, request }) => {
+    const started = Date.now();
     await openLibrary(page);
     await page.getByRole('button', { name: /^Details: scene\.jpg / }).click();
     const drawer = page.locator('#gallery-details');
@@ -235,13 +228,7 @@ test.describe('gallery', () => {
     await expect(drawer).toContainText('Has edits in Immich');
     await page.getByRole('button', { name: 'Close details' }).click();
     await expect(drawer).toBeHidden();
-  });
 
-  test('browsing sends only reads, with the key and without cookies', async ({ page, request }) => {
-    const started = Date.now();
-    await openLibrary(page);
-    await page.getByRole('button', { name: /^Details: scene\.jpg / }).click();
-    await expect(page.locator('#gallery-details')).toContainText('Harbour at dusk');
     const { requests, writes } = await requestsSince(page, request, started);
     expect(writes).toEqual([]);
     const api = requests.filter(r => r.route);
@@ -309,9 +296,6 @@ test.describe('gallery', () => {
 // A04. The thumbnail step of reading a file needs OffscreenCanvas in a worker,
 // so these skip in Windows WebKit like the other @compress tests.
 test.describe('download into the compressor', () => {
-  test.beforeEach(async ({ page }, testInfo) => {
-    await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
-  });
 
   const select = (page, name) => page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
 

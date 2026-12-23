@@ -3,7 +3,7 @@
 // its EXIF orientation is not upright. Browser-only mode.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { compressInWorker, fixturePath, imageDifference, skipCompressTestsWithoutWorkerCanvas, waitForQueueReady } from '../helpers/browser.js';
+import { compressInWorker, fixturePath, imageDifference, waitForQueueReady } from '../helpers/browser.js';
 import { exifOrientation, jpegSize, xmpText } from '../helpers/image-meta.js';
 import { gainMapJpeg, mpfImages, ultraHdr } from '../helpers/ultra-hdr.js';
 import { readZip } from '../helpers/zip.js';
@@ -11,10 +11,6 @@ import { readZip } from '../helpers/zip.js';
 const scene = readFileSync(fixturePath('viewer', 'scene.jpg')); // 960 x 640
 const gain = gainMapJpeg(scene);
 const trailer = Buffer.from('SEFH some phone data SEFT', 'latin1');
-
-test.beforeEach(async ({ page }, testInfo) => {
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
-});
 
 const gainOf = buf => {
   const [, g] = mpfImages(buf);

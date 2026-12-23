@@ -4,17 +4,13 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readZip } from '../helpers/zip.js';
-import { addFilesInOrder, skipCompressTestsWithoutWorkerCanvas, waitForQueueReady } from '../helpers/browser.js';
+import { addFilesInOrder, waitForQueueReady } from '../helpers/browser.js';
 import { exifOrientation, xmpOrientation, exifIfd0, jpegSize, hasIccProfile, pngChunks } from '../helpers/image-meta.js';
 
 // Print page errors so a failing run shows the cause in the test log.
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", err => console.log("[pageerror]", err.message));
   page.on("console", msg => { if (msg.type() === "error") console.log("[console.error]", msg.text()); });
-});
-
-test.beforeEach(async ({ page }, testInfo) => {
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
 });
 
 const fixturePath = name => fileURLToPath(new URL(`../fixtures/phase0/${name}`, import.meta.url));
@@ -64,20 +60,16 @@ test('JPEG: compressed output keeps EXIF and resets EXIF and XMP orientation', {
   expect(jpegSize(out)).toEqual({ width: 32, height: 64 });
 });
 
-test('JPEG: ICC profile survives compression', { tag: '@compress' }, async ({ page }) => {
-  await upload(page, ['jpeg_srgb_icc.jpg']);
-  await openWizard(page, 1);
-  await waitForCompressedSize(page);
-  await page.click('#accept-compressed-btn');
-  const [entry] = await finishAndDownload(page);
-  expect(hasIccProfile(entry.data)).toBe(true);
-});
-
-test('Accept original: ZIP holds the original bytes unchanged', { tag: '@compress' }, async ({ page }) => {
+test('Accept original: a quality change keeps the decision, and the ZIP holds the original bytes unchanged', { tag: '@compress' }, async ({ page }) => {
   await upload(page, ['jpeg_xmp_only_orient6.jpg']);
   await openWizard(page, 1);
   await waitForCompressedSize(page);
   await page.click('#accept-original-btn');
+  await expect(page.locator('#accept-original-btn')).toHaveClass(/selected/);
+  await page.locator('#wizard-quality-slider').fill('40');
+  await waitForCompressedSize(page);
+  await expect(page.locator('#accept-original-btn')).toHaveClass(/selected/);
+  await expect(page.locator('#complete-wizard-btn')).toBeVisible();
   const [entry] = await finishAndDownload(page);
   expect(entry.data.equals(readFileSync(fixturePath('jpeg_xmp_only_orient6.jpg')))).toBe(true);
 });
@@ -158,7 +150,7 @@ test('Remove from queue and restart clear state', { tag: '@compress' }, async ({
   await expect(page.locator('#queue-box')).toBeHidden();
 });
 
-test('No console errors during a normal session', { tag: '@compress' }, async ({ page }) => {
+test('One JPEG from upload to ZIP: a quality change resets the approval, the ICC profile and savings are there, no console errors', { tag: '@compress' }, async ({ page }) => {
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
@@ -166,7 +158,31 @@ test('No console errors during a normal session', { tag: '@compress' }, async ({
   await openWizard(page, 1);
   await waitForCompressedSize(page);
   await page.click('#accept-compressed-btn');
-  await finishAndDownload(page);
+  await expect(page.locator('#accept-compressed-btn')).toHaveClass(/selected/);
+  await expect(page.locator('#complete-wizard-btn')).toBeVisible();
+
+  // F2 from the V01 audit: approving the compressed file approves those exact
+  // bytes. A quality change makes new bytes, so the decision must reset.
+  await page.locator('#wizard-quality-slider').fill('40');
+  await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
+  await expect(page.locator('#complete-wizard-btn')).toBeHidden();
+
+  // Accepting again after the new encode records the new bytes.
+  await waitForCompressedSize(page);
+  await page.click('#accept-compressed-btn');
+  await expect(page.locator('#accept-compressed-btn')).toHaveClass(/selected/);
+  const [entry] = await finishAndDownload(page);
+  expect(hasIccProfile(entry.data)).toBe(true);
+
+  // F4 from the V01 audit: the savings percentage on the summary was drawn
+  // with a transparent fill over an undefined gradient, so it never showed.
+  const pct = page.locator('#stats-percentage');
+  await expect(pct).toHaveText(/^-?\d+(\.\d)?%$/);
+  const fill = await pct.evaluate(el => {
+    const style = getComputedStyle(el);
+    return style.webkitTextFillColor || style.color;
+  });
+  expect(fill).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
   expect(errors).toEqual([]);
 });
 
@@ -190,8 +206,6 @@ test('Arrow keys on the quality slider change quality only', { tag: '@compress' 
   await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
 });
 
-// F2 from the V01 audit: approving the compressed file approves those exact
-// bytes. A quality change makes new bytes, so the decision must reset.
 test('Going back to an undecided photo shows its result without compressing it again', { tag: '@compress' }, async ({ page }) => {
   await addFilesInOrder(page, ['jpeg_srgb_icc.jpg', 'png_icc.png', 'jpeg_orient6_xmp_attr.jpg', 'jpeg_xmp_only_orient6.jpg'].map(fixturePath));
   await openWizard(page, 4);
@@ -230,36 +244,6 @@ test('Going back to an undecided photo shows its result without compressing it a
   await expect(accept).toBeEnabled({ timeout: 20_000 });
 });
 
-test('Changing quality after Accept Compressed resets the decision', { tag: '@compress' }, async ({ page }) => {
-  await upload(page, ['jpeg_srgb_icc.jpg']);
-  await openWizard(page, 1);
-  await waitForCompressedSize(page);
-  await page.click('#accept-compressed-btn');
-  await expect(page.locator('#accept-compressed-btn')).toHaveClass(/selected/);
-  await expect(page.locator('#complete-wizard-btn')).toBeVisible();
-
-  await page.locator('#wizard-quality-slider').fill('40');
-  await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
-  await expect(page.locator('#complete-wizard-btn')).toBeHidden();
-
-  // Accepting again after the new encode records the new bytes.
-  await waitForCompressedSize(page);
-  await page.click('#accept-compressed-btn');
-  await expect(page.locator('#accept-compressed-btn')).toHaveClass(/selected/);
-});
-
-test('Changing quality after Accept Original keeps the decision', { tag: '@compress' }, async ({ page }) => {
-  await upload(page, ['jpeg_srgb_icc.jpg']);
-  await openWizard(page, 1);
-  await waitForCompressedSize(page);
-  await page.click('#accept-original-btn');
-  await expect(page.locator('#accept-original-btn')).toHaveClass(/selected/);
-  await page.locator('#wizard-quality-slider').fill('40');
-  await waitForCompressedSize(page);
-  await expect(page.locator('#accept-original-btn')).toHaveClass(/selected/);
-  await expect(page.locator('#complete-wizard-btn')).toBeVisible();
-});
-
 // F3 from the V01 audit: all three views must sit inside the page container,
 // so the summary follows the Width setting like the other views.
 test('All views sit inside the page container', async ({ page }) => {
@@ -267,22 +251,4 @@ test('All views sit inside the page container', async ({ page }) => {
   const parents = await page.evaluate(() =>
     ['view-upload', 'view-wizard', 'view-summary'].map(id => document.getElementById(id).parentElement.className));
   expect(parents).toEqual(['container', 'container', 'container']);
-});
-
-// F4 from the V01 audit: the savings percentage on the summary was drawn with
-// a transparent fill over an undefined gradient, so it never showed.
-test('Summary shows the savings percentage in a visible colour', { tag: '@compress' }, async ({ page }) => {
-  await upload(page, ['jpeg_srgb_icc.jpg']);
-  await openWizard(page, 1);
-  await waitForCompressedSize(page);
-  await page.click('#accept-compressed-btn');
-  await page.click('#complete-wizard-btn');
-  await expect(page.locator('#view-summary')).toHaveClass(/active/);
-  const pct = page.locator('#stats-percentage');
-  await expect(pct).toHaveText(/^-?\d+(\.\d)?%$/);
-  const fill = await pct.evaluate(el => {
-    const style = getComputedStyle(el);
-    return style.webkitTextFillColor || style.color;
-  });
-  expect(fill).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
 });

@@ -2,7 +2,7 @@
 // happens when it cannot load.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { addFilesInOrder, compressInWorker, fixturePath, imageDifference, skipCompressTestsWithoutWorkerCanvas, openSummaryDetails } from '../helpers/browser.js';
+import { addFilesInOrder, compressInWorker, fixturePath, imageDifference, openSummaryDetails } from '../helpers/browser.js';
 import { jpegSegments } from '../helpers/image-meta.js';
 import { readZip } from '../helpers/zip.js';
 
@@ -12,10 +12,6 @@ const png = fixturePath('viewer', 'alpha_scene.png');
 const container = page => page.locator('#comparison-container');
 const box = page => page.locator('#use-mozjpeg');
 const ready = page => expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
-
-test.beforeEach(async ({ page }, testInfo) => {
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
-});
 
 // MozJPEG writes progressive files (SOF2), the canvas encoders do not.
 function isProgressive(buf) {
@@ -89,18 +85,9 @@ test('the setting is off at first, covers undecided photos, spares accepted ones
   await expect(box(page)).toBeChecked();
 });
 
-test('switching back discards the approval of a MozJPEG file on screen @compress', async ({ page }) => {
-  await open(page, [scene]);
-  await toggle(page, true);
-  await page.click('#accept-compressed-btn');
-  await expect(page.locator('#accept-compressed-btn')).toHaveClass(/active|selected/);
-  await toggle(page, false);
-  await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/active|selected/);
-});
-
 test('the optimizer searches with MozJPEG and its file is the one shown @compress', async ({ page }) => {
   test.setTimeout(120_000);
-  await open(page, [fixturePath('../../static/samples', 'mesh-gradient-2000x1225.jpg')]);
+  await open(page, [fixturePath('viewer', 'gradient_800.jpg')]);
   await toggle(page, true);
   await page.click('#optimize-btn');
   await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'recommended', { timeout: 90_000 });
@@ -110,10 +97,13 @@ test('the optimizer searches with MozJPEG and its file is the one shown @compres
   expect(csv).toContain('mozjpeg|jsquash-jpeg-1.6.0|4:2:0');
 });
 
-test('MozJPEG has its own quality limit, and the browser encoder keeps its own @compress', async ({ page }) => {
+test('switching the encoder drops the optimizer result and the approval, and each encoder keeps its own quality limit @compress', async ({ page }) => {
   await open(page, [scene]);
   const slider = page.locator('#wizard-quality-slider');
+  await page.click('#optimize-btn');
+  await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'no-qualifying-result', { timeout: 60_000 });
   await toggle(page, true);
+  await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'none');
   await expect(page.locator('#quality-cap')).toHaveText('90');
   await expect(slider).toHaveAttribute('max', '90');
   await expect(page.locator('#optimizer-policy-summary')).toContainText('quality 40 to 90');
@@ -121,23 +111,20 @@ test('MozJPEG has its own quality limit, and the browser encoder keeps its own @
   await page.fill('#opt-max-quality', '88');
   await page.locator('#opt-max-quality').dispatchEvent('change');
   await expect(page.locator('#optimizer-policy-summary')).toContainText('quality 40 to 88');
+  const before = await container(page).getAttribute('data-analysis-key');
   await slider.fill('89');
+  await expect(container(page)).not.toHaveAttribute('data-analysis-key', before, { timeout: 30_000 });
   await ready(page);
+  await page.click('#accept-compressed-btn');
+  await expect(page.locator('#accept-compressed-btn')).toHaveClass(/active|selected/);
   await toggle(page, false);
+  await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/active|selected/);
   await expect(page.locator('#optimizer-policy-summary')).toContainText('quality 40 to 85');
   await expect(slider).toHaveAttribute('max', '85');
   await expect(slider).toHaveValue('85');
   await expect(page.locator('#allow-above-85')).not.toBeChecked();
   await toggle(page, true);
   await expect(page.locator('#optimizer-policy-summary')).toContainText('quality 40 to 88');
-});
-
-test('a changed encoder drops the optimizer result @compress', async ({ page }) => {
-  await open(page, [scene]);
-  await page.click('#optimize-btn');
-  await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'no-qualifying-result', { timeout: 60_000 });
-  await toggle(page, true);
-  await expect(page.locator('#optimizer-group')).toHaveAttribute('data-status', 'none');
 });
 
 test('a PNG shows the setting only when converted to JPEG, and then uses it @compress', async ({ page }) => {

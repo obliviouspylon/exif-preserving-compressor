@@ -6,14 +6,11 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../helpers/tagged-user-agent.js';
 import { startMockImmich, defaultLibrary, READ_ONLY_PERMISSIONS } from '../helpers/mock-immich.js';
 import { startPhotoServer } from '../helpers/photo-server.js';
-import { skipCompressTestsWithoutWorkerCanvas, databaseText, openSummaryDetails } from '../helpers/browser.js';
+import { databaseText, openSummaryDetails } from '../helpers/browser.js';
 
 const MOCK = 'http://127.0.0.1:4174';
 const APP = 'http://127.0.0.1:4176/';
 
-test.beforeEach(async ({ page }, testInfo) => {
-  await skipCompressTestsWithoutWorkerCanvas(page, testInfo);
-});
 test.afterEach(async ({ request }) => {
   const log = await (await request.get(`${MOCK}/__mock/log`)).json();
   expect(log.writes).toEqual([]);

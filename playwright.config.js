@@ -2,6 +2,7 @@
 // repo-local cache and browser paths (scripts/local-env.mjs).
 import { defineConfig, devices } from '@playwright/test';
 import { existsSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 // Browser-only mode: static/ served as plain files, as on GitHub Pages.
@@ -33,11 +34,17 @@ const photoServer = (port, immichPort) => ({
   timeout: 30_000,
 });
 
+// Screenshots differ between browser engines, so one engine is compared.
+const SCREENSHOTS = /ux-baseline/;
+
 export default defineConfig({
   testDir: 'tests/browser',
   outputDir: 'test-results',
   fullyParallel: true,
   retries: 0,
+  // Each photo test already runs several threads. More tests at once take as
+  // long in total and only bring each one closer to its time limit.
+  workers: Math.min(3, Math.max(1, Math.floor(availableParallelism() / 2))),
   reporter: [['list']],
   use: {
     baseURL: `http://127.0.0.1:${PORT}/`,
@@ -48,6 +55,7 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     {
       name: 'firefox',
+      testIgnore: SCREENSHOTS,
       use: {
         ...devices['Desktop Firefox'],
         // The repository sits under %APPDATA%. Firefox's content sandbox blocks
@@ -56,7 +64,14 @@ export default defineConfig({
         launchOptions: { env: { ...process.env, MOZ_DISABLE_CONTENT_SANDBOX: '1' } },
       },
     },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+    {
+      name: 'webkit',
+      testIgnore: SCREENSHOTS,
+      // The compressor draws in OffscreenCanvas inside its worker, which
+      // Playwright's Windows WebKit build does not have.
+      grepInvert: /@compress/,
+      use: { ...devices['Desktop Safari'] },
+    },
   ],
   webServer: [
     {
