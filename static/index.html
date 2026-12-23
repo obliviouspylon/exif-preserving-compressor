@@ -195,7 +195,8 @@
         </div>
         <div class="gallery-header-actions">
           <button type="button" id="gallery-return-btn" class="immich-secondary-btn" hidden>Return to compressor</button>
-          <button type="button" id="gallery-prepared-btn" class="immich-secondary-btn">Prepared photos</button>
+          <button type="button" id="gallery-returned-btn" class="immich-secondary-btn">Find returned originals</button>
+          <button type="button" id="gallery-prepared-btn" class="immich-secondary-btn">Replacement details</button>
           <button type="button" id="gallery-back-btn" class="immich-secondary-btn">Back</button>
           <button type="button" id="gallery-disconnect-btn" class="immich-secondary-btn">Disconnect</button>
         </div>
@@ -643,6 +644,50 @@
          STEP 3: SUMMARY & DOWNLOAD
          ========================================== -->
     <section id="view-summary" class="view-section">
+      <div class="finish">
+        <div id="run-card" class="card finish-card" hidden>
+          <h2 id="run-title" class="finish-title" tabindex="-1"></h2>
+          <progress id="run-progress" max="1" value="0" aria-label="Photos replaced"></progress>
+          <p id="run-text" role="status" aria-live="polite"></p>
+          <ul id="run-problems" class="finish-problems" hidden></ul>
+          <div class="finish-buttons">
+            <button type="button" id="run-more-btn" class="action-btn-large">Choose more photos</button>
+            <button type="button" id="run-retry-btn" class="nav-btn">Try again</button>
+            <button type="button" id="run-restore-btn" class="nav-btn">Restore originals</button>
+            <button type="button" id="run-details-btn" class="nav-btn">Replacement details</button>
+            <button type="button" id="run-stop-btn" class="nav-btn">Stop</button>
+          </div>
+        </div>
+
+        <div id="ready-card" class="card finish-card">
+          <h2 id="ready-title" class="finish-title"></h2>
+          <p id="ready-text"></p>
+          <div id="ready-thumbs" class="finish-thumbs"></div>
+          <p id="ready-problem" class="finish-problem" tabindex="-1" hidden></p>
+          <div class="finish-buttons">
+            <button type="button" id="ready-connect-btn" class="nav-btn" hidden>Change the connection</button>
+            <button type="button" id="replace-now-btn" class="action-btn-large" hidden>Replace in Immich</button>
+            <button id="download-zip-btn" class="action-btn-large">
+              <span>Download ZIP</span>
+              <svg viewBox="0 0 24 24"
+                xmlns="http://www.w3.org/2000/svg">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+              </svg>
+            </button>
+            <button type="button" id="summary-library-btn" class="nav-btn" hidden>
+              <span>Back to library</span>
+            </button>
+            <button id="restart-btn" class="nav-btn">
+              <span>Start a new batch</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <details id="summary-details" class="finish-details">
+        <summary>Details</summary>
+        <label class="finish-always"><input type="checkbox" id="summary-details-always"> Always show the details</label>
       <div class="summary-grid">
         <!-- Stats Sidebar -->
         <div class="card stats-card">
@@ -694,25 +739,11 @@
           </div>
 
           <div class="summary-buttons">
-            <button id="download-zip-btn" class="action-btn-large">
-              <span>Download ZIP</span>
-              <svg viewBox="0 0 24 24"
-                xmlns="http://www.w3.org/2000/svg">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
-              </svg>
-            </button>
             <button type="button" id="replace-open-btn" class="nav-btn" hidden>
               <span>Prepare for Immich</span>
             </button>
             <button id="download-report-btn" class="nav-btn">
               <span>Download report (CSV)</span>
-            </button>
-            <button type="button" id="summary-library-btn" class="nav-btn" hidden>
-              <span>Back to library</span>
-            </button>
-            <button id="restart-btn" class="nav-btn">
-              <span>Start a new batch</span>
             </button>
           </div>
         </div>
@@ -739,6 +770,7 @@
         </div>
       </div>
 
+      </details>
       <div id="status-banner" class="status-banner"></div>
     </section>
 
@@ -748,7 +780,7 @@
     <section id="view-replace" class="view-section" aria-labelledby="replace-title">
       <div class="gallery-header">
         <div>
-          <h2 id="replace-title" class="immich-heading" tabindex="-1">Photos prepared for Immich</h2>
+          <h2 id="replace-title" class="immich-heading" tabindex="-1">Replacement details</h2>
           <p class="muted">Preparing photos only reads from Immich. Immich changes when you confirm an upload: the new files are added and get the albums, tags and other values of their originals. The originals go to the Immich trash only when you confirm that separately.</p>
         </div>
         <div class="gallery-header-actions">
@@ -801,13 +833,6 @@
           <ul id="replace-done-rows" class="replace-started"></ul>
         </details>
 
-        <h3>Returned originals</h3>
-        <p class="field-note">A phone that still has a photo may upload the original again after Immich has emptied its trash. This search goes through your library and lists such originals next to their compressed photo. It may be needed again as long as the photo is on the phone.</p>
-        <button type="button" id="returned-find-btn" class="immich-secondary-btn">Find returned originals</button>
-        <button type="button" id="returned-move-btn" class="immich-secondary-btn" hidden>Move returned originals to the trash…</button>
-        <p id="returned-note" class="field-note" hidden></p>
-        <ul id="returned-rows" class="replace-started" aria-label="Returned originals"></ul>
-
         <h3>Before an upload can start</h3>
         <ul id="replace-readiness" class="replace-readiness"></ul>
 
@@ -833,6 +858,14 @@
 
   </div>
 
+  <!-- Shown on every page but the summary while photos are replaced -->
+  <div id="replace-tray" class="replace-tray" role="region" aria-label="Replacement in Immich" hidden>
+    <span id="replace-tray-text"></span>
+    <progress id="replace-tray-progress" max="1" value="0" aria-label="Photos replaced" hidden></progress>
+    <button type="button" id="replace-tray-btn" class="nav-btn">Show</button>
+    <button type="button" id="replace-tray-close" class="nav-btn" hidden>Not now</button>
+  </div>
+
   <!-- Toast Notification for Wizard Completion -->
   <div id="completion-toast" class="toast-notification">
     <div class="toast-icon">
@@ -842,7 +875,7 @@
     </div>
     <div class="toast-content">
       <div class="toast-title">All photos reviewed</div>
-      <div class="toast-desc">Open the summary to download them.</div>
+      <div class="toast-desc">Open the summary to finish.</div>
     </div>
     <button class="toast-close" id="toast-close-btn" aria-label="Close notification">
       <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -919,6 +952,46 @@
       <div class="convert-actions">
         <button id="trash-dialog-cancel" type="button" class="nav-btn">Cancel</button>
         <button id="trash-dialog-start" type="button" class="nav-btn convert-confirm" disabled>Move originals</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="returned-page" class="convert-dialog replace-card" aria-labelledby="returned-title">
+    <h2 id="returned-title">Find returned originals</h2>
+    <p class="field-note">A phone that still has a photo may upload the original again after Immich has emptied its trash. This finds such originals.</p>
+    <p id="returned-status" role="status" aria-live="polite" tabindex="-1"></p>
+    <progress id="returned-progress" max="1" value="0" aria-label="Search progress" hidden></progress>
+    <ul id="returned-rows" class="replace-started" aria-label="Returned originals"></ul>
+    <p id="returned-note" class="field-note" hidden></p>
+    <div class="convert-actions">
+      <button type="button" id="returned-close-btn" class="nav-btn">Close</button>
+      <button type="button" id="returned-stop-btn" class="nav-btn" hidden>Stop</button>
+      <button type="button" id="returned-find-btn" class="nav-btn">Search the library</button>
+      <button type="button" id="returned-move-btn" class="nav-btn convert-confirm" hidden>Move returned originals to the trash…</button>
+    </div>
+  </dialog>
+
+  <!-- One confirmation for the whole replacement -->
+  <dialog id="run-dialog" class="convert-dialog" aria-labelledby="run-dialog-title">
+    <form method="dialog" class="convert-form">
+      <h2 id="run-dialog-title">Replace photos in Immich?</h2>
+      <p id="run-dialog-text"></p>
+      <p id="run-dialog-version" class="finish-problem" hidden></p>
+      <p class="finish-problem">Still on your phone? Its backup may upload an original again after the trash is emptied.</p>
+      <details>
+        <summary>What happens exactly</summary>
+        <ul class="upload-notice">
+          <li id="run-dialog-account"></li>
+          <li>Each new file is uploaded and gets the original's albums, tags, people, shared links and other values. The app compares both photos, and only then moves the original to the trash. If anything differs, the original stays.</li>
+          <li>The new photo has a new ID. A memory may lose the photo later, and Immich may choose another picture for a person.</li>
+          <li>The app removes its own copy of an original once that original is in the trash.</li>
+          <li>To keep originals from coming back, delete the photos from the phone or turn off backup for their album. "Find returned originals" on the library page cleans up later.</li>
+          <li>Until this ends, do not change these photos in Immich.</li>
+        </ul>
+      </details>
+      <div class="convert-actions">
+        <button id="run-dialog-cancel" type="button" class="nav-btn">Cancel</button>
+        <button id="run-dialog-start" type="button" class="nav-btn convert-confirm">Replace</button>
       </div>
     </form>
   </dialog>

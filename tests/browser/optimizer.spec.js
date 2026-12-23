@@ -6,7 +6,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder } from '../helpers/browser.js';
+import { fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder, openSummaryDetails } from '../helpers/browser.js';
 
 const scene = fixturePath('viewer', 'scene.jpg');       // 960 x 640
 const orient6 = fixturePath('phase0', 'jpeg_orient6_xmp_attr.jpg');
@@ -548,6 +548,7 @@ test('a run finishes into its own image after navigation, and the report records
   await page.click('#complete-wizard-btn');
   await expect(page.locator('#view-summary')).toHaveClass(/active/);
   await expect(page.locator('#stats-from-optimizer')).toHaveText('1 of 1');
+  await openSummaryDetails(page);
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download-report-btn')]);
   const csv = await (await download.createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8'));
   const [header, first, second] = csv.trim().split('\r\n').map(csvLine);

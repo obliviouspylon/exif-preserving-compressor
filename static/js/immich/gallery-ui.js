@@ -884,7 +884,8 @@ async function openDetails(item) {
 export function openGallery() {
   const s = immich.state();
   if (!s.connected) return;
-  $('gallery-connection').textContent = `Connected to ${s.server} as ${s.account.email} · Immich ${s.version} · Read only`;
+  $('gallery-connection').textContent = `Connected to ${s.server} as ${s.account.email} · Immich ${s.version} · ${s.mode === 'replace' ? 'Can replace originals' : 'Read only'}`;
+  $('gallery-connection').title = $('gallery-connection').textContent;
   if (opened) {
     renderSelection();
     scheduleRender();
@@ -901,6 +902,11 @@ export function openGallery() {
   loadAlbums();
   renderSelection();
 }
+
+// Photos were added to Immich or moved to its trash by the app.
+document.addEventListener('librarychange', () => {
+  if (opened && view === 'library') startQuery();
+});
 
 // Drops every piece of library data this page holds.
 export function closeGallery() {

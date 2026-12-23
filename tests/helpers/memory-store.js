@@ -31,6 +31,7 @@ export function memoryStore() {
       return next;
     },
     async blob(id, kind) { return blobs.get(`${id}:${kind}`) ?? null; },
+    async withFiles(ids) { return new Set(ids.filter(id => blobs.has(`${id}:original`) && blobs.has(`${id}:candidate`))); },
     async dropFiles(id, scope) {
       const job = jobs.get(id);
       if (!job || !sameScope(job, scope) || !['POSTCHECK_PASSED', 'COMPLETE'].includes(job.state)) throw new Error('The files of this photo are still needed.');

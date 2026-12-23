@@ -10,7 +10,7 @@ It passed on a real Immich 4.0.0 server on 2026-12-23, with a test user who has 
 |---|---|
 | `static/js/immich/origin-mark.js` | The note on each compressed photo that says which original it came from |
 | `static/js/immich/returned.js` | The search, the comparison of a pair, and the move to the trash |
-| `static/js/immich/returned-ui.js` | "Returned originals" on the page for prepared photos |
+| `static/js/immich/returned-ui.js` | The "Find returned originals" window of the library page |
 
 It needs no permission beyond the ones of A11.
 

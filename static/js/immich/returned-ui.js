@@ -1,4 +1,4 @@
-// The "Returned originals" part of the page for prepared photos (A11b).
+// The "Returned originals" window of the library page (A11b).
 import { immich } from './client.js';
 import { findReturned, trashReturned } from './returned.js';
 import { trashProblem } from './trash.js';
@@ -121,6 +121,7 @@ export function initReturned({ run, say, progress, focusStatus }) {
       const moved = new Set(results.filter(r => r.ok).map(r => r.pair.returnedId));
       const failed = new Map(results.filter(r => !r.ok).map(r => [r.pair.returnedId, r.message]));
       show(pairs.filter(p => !moved.has(p.returnedId)).map(p => (failed.has(p.returnedId) ? { ...p, reasons: [failed.get(p.returnedId)] } : p)));
+      document.dispatchEvent(new Event('librarychange'));
       end = `${count(moved.size, 'returned original')} moved to the Immich trash. You can restore ${moved.size === 1 ? 'it' : 'them'} in Immich.`;
       if (moved.size < list.length) end += ` ${(list.length - moved.size).toLocaleString()} not moved.`;
       if (results.at(-1)?.stop) end += ` It stopped: ${results.at(-1).message}`;
@@ -139,6 +140,8 @@ export function initReturned({ run, say, progress, focusStatus }) {
     },
     // After a new connection or a disconnect: the list belongs to one account.
     clear() {
+      $('returned-status').textContent = '';
+      if ($('returned-page').open) $('returned-page').close();
       if (dialog.open) dialog.close();
       show([]);
     },

@@ -25,7 +25,7 @@ class Blocked extends Error {}
 
 // An earlier try of this same record sent the file, so a copy found in Immich
 // is the app's own.
-const sentBefore = job => job.events.some(e => e.state === 'UPLOAD_INTENT');
+export const sentBefore = job => job.events.some(e => e.state === 'UPLOAD_INTENT');
 
 async function readSource(c, job) {
   const { assetId } = job.source;
@@ -86,7 +86,7 @@ async function verify(c, job, assetId) {
     problem = assetProblem(await c.client.asset(assetId, { signal: c.signal }), job, c.scope);
     if (!problem?.wait) break;
   }
-  if (problem?.wait) return { ok: false, stop: true, job, message: 'Uploaded, but Immich has not finished reading the file. Check it again later.' };
+  if (problem?.wait) return { ok: false, stop: true, wait: true, job, message: 'Uploaded, but Immich has not finished reading the file. Check it again later.' };
   if (!problem) {
     // The stored bytes, not only the checksum Immich reports.
     const r = await c.client.original(assetId, { checksum: job.candidate.sha1, bytes: job.candidate.bytes, mime: job.candidate.mime }, { signal: c.signal });

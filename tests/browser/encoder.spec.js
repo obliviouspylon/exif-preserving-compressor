@@ -2,7 +2,7 @@
 // happens when it cannot load.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { addFilesInOrder, compressInWorker, fixturePath, imageDifference, skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
+import { addFilesInOrder, compressInWorker, fixturePath, imageDifference, skipCompressTestsWithoutWorkerCanvas, openSummaryDetails } from '../helpers/browser.js';
 import { jpegSegments } from '../helpers/image-meta.js';
 import { readZip } from '../helpers/zip.js';
 
@@ -46,6 +46,7 @@ async function finish(page) {
     const [download] = await Promise.all([page.waitForEvent('download'), page.click(button)]);
     return readFileSync(await download.path());
   };
+  await openSummaryDetails(page);
   return { zip: readZip(await save('#download-zip-btn')), csv: (await save('#download-report-btn')).toString('utf8') };
 }
 

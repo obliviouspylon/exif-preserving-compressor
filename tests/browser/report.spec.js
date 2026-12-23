@@ -1,6 +1,6 @@
 // V07: results row, Advanced statistics, candidate identity, batch report.
 import { test, expect } from '@playwright/test';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder } from '../helpers/browser.js';
+import { fixturePath, skipCompressTestsWithoutWorkerCanvas, addFilesInOrder, openSummaryDetails } from '../helpers/browser.js';
 
 const scene = fixturePath('viewer', 'scene.jpg');       // 960 x 640
 const alpha = fixturePath('viewer', 'alpha_scene.png'); // 480 x 320
@@ -85,6 +85,7 @@ test('Summary: similarity per image, score totals and a CSV report @compress', a
   await expect(rows.nth(1).locator('td').nth(4)).toHaveText('N/A');
   await expect(page.locator('#stats-mean-score')).toHaveText(/^-?\d+\.\d \(1 image\)$/);
 
+  await openSummaryDetails(page);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.click('#download-report-btn'),
@@ -115,6 +116,7 @@ test('Accept All Optimal waits for full-resolution scores @compress', async ({ p
   await page.click('#complete-wizard-btn');
   await expect(page.locator('#view-summary')).toHaveClass(/active/);
 
+  await openSummaryDetails(page);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.click('#download-report-btn'),

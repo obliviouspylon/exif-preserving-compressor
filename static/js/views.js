@@ -43,4 +43,5 @@ export function switchView(viewName) {
     // Close the hotkey panel
     document.getElementById('hotkeys-drawer').classList.remove('open');
   }
+  document.dispatchEvent(new Event('viewchange'));
 }

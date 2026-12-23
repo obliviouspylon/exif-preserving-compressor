@@ -219,6 +219,13 @@ queueList.addEventListener('click', e => {
   if (button) removeQueueItem(Number(button.dataset.removeIndex));
 });
 
+// Takes every photo the test says yes to out of the queue.
+export function removeFiles(test) {
+  const current = state.files[state.currentIndex];
+  for (let i = state.files.length - 1; i >= 0; i--) if (test(state.files[i])) removeQueueItem(i);
+  state.currentIndex = Math.max(0, state.files.indexOf(current));
+}
+
 function removeQueueItem(idx) {
   const fileItem = state.files[idx];
   if (fileItem.originalUrl) {

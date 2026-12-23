@@ -17,6 +17,7 @@ import { renderQueue } from './upload.js';
 import { reportRows, reportSummary, toCsv, zipNames } from './report.js';
 import { outputType, formatLabel, outputName } from './output-format.js';
 import { renderReplaceButton } from './immich/replace-ui.js';
+import { renderFinish } from './immich/finish-ui.js';
 
 const statsScored = document.getElementById('stats-scored');
 const statsMeanScore = document.getElementById('stats-mean-score');
@@ -42,6 +43,7 @@ function similarityCell(row) {
 export function renderSummary() {
   summaryTableBody.innerHTML = '';
   renderReplaceButton();
+  renderFinish();
 
   let totalOriginalSize = 0;
   let totalFinalSize = 0;

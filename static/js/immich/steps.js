@@ -39,12 +39,13 @@ export const isRefusal = err => err?.status >= 400 && err.status < 500;
 export const isGone = err => err?.status === 400 || err?.status === 404;
 
 // Ends the run for this photo without losing anything. stop: whether the rest
-// of the batch should stop too.
+// of the batch should stop too. wait: Immich only needs more time.
 export class Halt extends Error {
-  constructor(state, message, { stop = true } = {}) {
+  constructor(state, message, { stop = true, wait = false } = {}) {
     super(message);
     this.state = state;
     this.stop = stop;
+    this.wait = wait;
   }
 }
 
@@ -56,7 +57,7 @@ export async function halting(c, job, fn) {
     if (!(err instanceof Halt)) throw err;
     // fn may have written steps this copy of the record does not have. c.step
     // reads the stored one, so only the ID counts.
-    return { ok: false, stop: err.stop, job: await c.step(job, err.state, { message: err.message }), message: err.message };
+    return { ok: false, stop: err.stop, wait: err.wait, job: await c.step(job, err.state, { message: err.message }), message: err.message };
   }
 }
 

@@ -14,3 +14,4 @@ import './layout.js';
 import './views.js';
 import './immich/connection-ui.js';
 import './immich/replace-ui.js';
+import './immich/finish-ui.js';

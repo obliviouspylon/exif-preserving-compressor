@@ -76,6 +76,12 @@ const el = (tag, text, className) => {
 const photos = n => `${n.toLocaleString()} ${n === 1 ? 'photo' : 'photos'}`;
 const scope = () => scopeOf(immich.state());
 
+// For the finish page (finish-ui.js), which runs its tasks through this page.
+export const isBusy = () => !!controller;
+export const say = text => { statusEl.textContent = text; };
+export const reloadRecords = () => reload();
+export const openDetails = from => openPage(from);
+
 export function saveBlob(blob, name) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -234,7 +240,8 @@ function render() {
   blockedRows.replaceChildren(...blocked.map(b => el('li', `${b.name}: ${b.blockers.join(' ')}`)));
   exportBtn.disabled = !!controller || !stored;
   removeAllBtn.disabled = !!controller || jobs.length === 0;
-  preparedBtn.textContent = `Prepared photos (${all.length.toLocaleString()})`;
+  document.dispatchEvent(new CustomEvent('replacechange', { detail: all }));
+  preparedBtn.textContent = `Replacement details (${all.length.toLocaleString()})`;
 }
 
 // Reads the account's prepared photos again. A disconnect during the read
@@ -435,7 +442,7 @@ window.addEventListener('beforeunload', e => {
 });
 
 // Runs fn as the one task of this page that sends something to Immich.
-async function runTask(fn) {
+export async function runTask(fn) {
   controller = new AbortController();
   uploading = true;
   render();
@@ -570,17 +577,29 @@ trashStart.addEventListener('click', async () => {
 
 const returned = initReturned({
   run: fn => {
-    progress.hidden = false;
-    progress.value = 0;
-    cancelBtn.hidden = false;
-    return runTask(fn).finally(reload);
+    $('returned-progress').hidden = false;
+    $('returned-progress').value = 0;
+    $('returned-stop-btn').hidden = false;
+    return runTask(fn).finally(() => {
+      $('returned-progress').hidden = true;
+      $('returned-stop-btn').hidden = true;
+      return reload();
+    });
   },
-  say: text => { statusEl.textContent = text; },
+  say: text => { $('returned-status').textContent = text; },
   progress: (done, total) => {
-    progress.max = total;
-    progress.value = done;
+    $('returned-progress').max = total;
+    $('returned-progress').value = done;
   },
-  focusStatus: () => statusEl.focus(),
+  focusStatus: () => $('returned-status').focus(),
+});
+
+$('gallery-returned-btn').addEventListener('click', () => $('returned-page').showModal());
+$('returned-close-btn').addEventListener('click', () => $('returned-page').close());
+$('returned-stop-btn').addEventListener('click', () => controller?.abort());
+// Only this dialog's own task runs while it is open.
+$('returned-page').addEventListener('close', () => {
+  if (!$('returned-stop-btn').hidden) controller?.abort();
 });
 
 async function restore(job) {

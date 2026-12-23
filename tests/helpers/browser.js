@@ -106,3 +106,6 @@ export function databaseText(page) {
     return parts.join('\n');
   });
 }
+
+// The table, the scores and the report on the summary are folded away.
+export const openSummaryDetails = page => page.evaluate(() => { document.getElementById('summary-details').open = true; });

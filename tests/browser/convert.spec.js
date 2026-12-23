@@ -3,7 +3,7 @@
 // All tests carry @compress: they need OffscreenCanvas in a worker.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { fixturePath, skipCompressTestsWithoutWorkerCanvas, waitForQueueReady } from '../helpers/browser.js';
+import { fixturePath, skipCompressTestsWithoutWorkerCanvas, waitForQueueReady, openSummaryDetails } from '../helpers/browser.js';
 import { chunk, makePng, rowsOf } from '../helpers/png-writer.js';
 import { jpegSegments, exifIfd0, xmpText } from '../helpers/image-meta.js';
 import { readZip } from '../helpers/zip.js';
@@ -136,6 +136,7 @@ test('a PNG converted to JPEG keeps its EXIF, XMP, ICC profile and density, and 
   expect(xmpText(jpg)).toBe(XMP);
   expect(segs.filter(s => s.marker === 0xe2).length).toBe(1);
 
+  await openSummaryDetails(page);
   const [row] = parseCsv((await readDownload(page, '#download-report-btn')).toString('utf8'));
   expect(row.zipName).toBe('shot.jpg');
 });
@@ -237,6 +238,7 @@ test('the optimizer searches JPEG qualities for a converted PNG and the report s
   await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
   await page.click('#accept-compressed-btn');
   await page.click('#complete-wizard-btn');
+  await openSummaryDetails(page);
   const [row] = parseCsv((await readDownload(page, '#download-report-btn')).toString('utf8'));
   expect([row.format, row.outputFormat, row.zipName]).toEqual(['PNG', 'JPEG', 'gradient.jpg']);
   expect(row.candidateFromOptimizer).toBe('true');

@@ -204,6 +204,11 @@ test.describe('gallery', () => {
       await page.setViewportSize({ width, height: 720 });
       await check(width, `${width} px`);
     }
+    // With photos in the compressor there is one more button.
+    await page.evaluate(() => { document.getElementById('gallery-return-btn').hidden = false; });
+    await page.setViewportSize({ width: 920, height: 720 });
+    await check(920, '920 px with the button back');
+
     // The details take the place of the filters while they are open.
     await page.setViewportSize({ width: 920, height: 720 });
     await page.getByRole('button', { name: /^Details: scene\.jpg / }).click();

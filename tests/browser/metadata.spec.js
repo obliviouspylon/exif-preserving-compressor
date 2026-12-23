@@ -7,7 +7,7 @@
 import { test, expect } from '../helpers/tagged-user-agent.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { fixturePath, imageDifference, skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
+import { fixturePath, imageDifference, skipCompressTestsWithoutWorkerCanvas, openSummaryDetails } from '../helpers/browser.js';
 import { readZip } from '../helpers/zip.js';
 import { mpfImages } from '../helpers/ultra-hdr.js';
 
@@ -378,6 +378,7 @@ for (const [name, compressTag, field, value, tag, expected] of [
     expect(after.tags[tag]).toBe(expected);
     expect(after.tags['XMP-dc:Description'] ?? after.tags['IFD0:ImageDescription']).toBe('Second version');
     expect(await imageDifference(page, original, entry.data)).toBe(0);
+    await openSummaryDetails(page);
     const csv = (await readDownload(page, '#download-report-btn')).toString('utf8').trim().split('\r\n');
     expect(csv[1]).toContain('accepted_metadata');
     // The last column, the JPEG encoder, is empty: nothing was encoded.

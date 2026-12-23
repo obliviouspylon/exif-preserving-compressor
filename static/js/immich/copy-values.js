@@ -236,7 +236,7 @@ async function sendPeople(c, job, assetId, memo) {
   // any, so the wait above has to do for it.
   const uploadedAt = Date.parse(job.events.findLast(e => e.state === 'UPLOADED').at);
   if (faces.expected && !faces.searched && c.now() - uploadedAt < FACES_OVERDUE_MS) {
-    throw new Halt('PAUSED', 'Everything except the people is copied. Immich has not looked for faces on the new photo yet. Check it again later.', { stop: false });
+    throw new Halt('PAUSED', 'Everything except the people is copied. Immich has not looked for faces on the new photo yet. Check it again later.', { stop: false, wait: true });
   }
   for (const face of faces.add) at = await sendOne(c, at, 'face', () => c.client.addFace(assetId, face));
   return at;

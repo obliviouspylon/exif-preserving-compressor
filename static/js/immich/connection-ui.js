@@ -213,10 +213,17 @@ const libraryBtns = [$('wizard-library-btn'), $('summary-library-btn')];
 for (const button of libraryBtns) {
   button.addEventListener('click', () => {
     libraryFrom = state.currentView;
-    switchView('gallery');
-    openGallery();
-    $('gallery-title').focus();
+    openLibrary();
   });
+}
+export function openLibrary() {
+  switchView('gallery');
+  openGallery();
+  $('gallery-title').focus();
+}
+export function openConnection() {
+  switchView('upload');
+  selectSource('immich');
 }
 $('gallery-return-btn').addEventListener('click', () => {
   state.currentIndex = Math.min(state.currentIndex, state.files.length - 1);
@@ -228,10 +235,7 @@ function disconnect() {
 }
 $('immich-disconnect-btn').addEventListener('click', disconnect);
 $('gallery-disconnect-btn').addEventListener('click', disconnect);
-$('gallery-back-btn').addEventListener('click', () => {
-  switchView('upload');
-  selectSource('immich');
-});
+$('gallery-back-btn').addEventListener('click', openConnection);
 
 immich.onChange(s => {
   for (const button of libraryBtns) button.hidden = !s.connected;

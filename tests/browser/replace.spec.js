@@ -6,7 +6,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../helpers/tagged-user-agent.js';
 import { startMockImmich, defaultLibrary, READ_ONLY_PERMISSIONS } from '../helpers/mock-immich.js';
 import { startPhotoServer } from '../helpers/photo-server.js';
-import { skipCompressTestsWithoutWorkerCanvas, databaseText } from '../helpers/browser.js';
+import { skipCompressTestsWithoutWorkerCanvas, databaseText, openSummaryDetails } from '../helpers/browser.js';
 
 const MOCK = 'http://127.0.0.1:4174';
 const APP = 'http://127.0.0.1:4176/';
@@ -47,6 +47,7 @@ async function approve(page) {
 async function toSummary(page) {
   await page.click('#complete-wizard-btn');
   await expect(page.locator('#view-summary')).toBeVisible();
+  await openSummaryDetails(page);
 }
 
 async function prepareScene(page, connection) {
@@ -96,13 +97,13 @@ test('an approved photo is checked, stored and still there after a reload @compr
   expect(others, 'another account sees nothing').toBe(0);
 
   await openLibrary(page);
-  await page.getByRole('button', { name: 'Prepared photos (1)' }).click();
+  await page.getByRole('button', { name: 'Replacement details (1)' }).click();
   await expect(row).toContainText('scene.jpg');
   await page.getByRole('button', { name: 'Remove scene.jpg' }).click();
   await expect(page.locator('#replace-status')).toContainText('1 photo removed');
   await expect(row).toHaveCount(0);
   await page.getByRole('button', { name: 'Back' }).last().click();
-  await expect(page.locator('#gallery-prepared-btn')).toHaveText('Prepared photos (0)');
+  await expect(page.locator('#gallery-prepared-btn')).toHaveText('Replacement details (0)');
 });
 
 test('changing the decision drops the prepared file, and a blocked photo says why @compress', async ({ page }) => {
@@ -207,6 +208,23 @@ test('the store keeps files byte for byte, and a failed step writes nothing @com
   });
 });
 
+test('a read-only connection says why it cannot replace, and the details can stay open @compress', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openLibrary(page);
+  await importPhotos(page, ['scene.jpg']);
+  await approve(page);
+  await page.click('#complete-wizard-btn');
+  await page.getByRole('button', { name: 'Replace in Immich' }).click();
+  await expect(page.locator('#ready-problem')).toHaveText('You are connected read only. Connect again and choose "Replace originals".');
+  await expect(page.locator('#run-dialog')).toBeHidden();
+  await page.locator('#summary-details > summary').click();
+  await page.getByRole('checkbox', { name: 'Always show the details' }).check();
+  await page.getByRole('button', { name: 'Change the connection' }).click();
+  await expect(page.locator('#immich-connected')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('#summary-details')).toHaveAttribute('open', '');
+});
+
 test('disconnecting closes the page and hides the list @compress', async ({ page }) => {
   test.setTimeout(120_000);
   await prepareScene(page);
@@ -298,19 +316,24 @@ test.describe('upload', () => {
     const earlier = mock.state.assets.find(a => a.dto.id === originalAsset().id);
     const again = { ...structuredClone({ ...earlier, dto: { ...earlier.dto, id: 'a0000000-0000-4000-8000-0000000abcde', isTrashed: false, isFavorite: false, tags: [], exifInfo: { ...earlier.dto.exifInfo, rating: null, description: '' } } }), albumIds: [], bytes: earlier.bytes, thumbnail: earlier.thumbnail };
     mock.state.assets.push(again);
+    await page.locator('#replace-back-btn').click();
+    await page.getByRole('button', { name: 'Back to library' }).click();
     await page.getByRole('button', { name: 'Find returned originals' }).click();
-    await expect(page.locator('#replace-status')).toContainText('1 returned original found in', { timeout: 30_000 });
+    await page.getByRole('button', { name: 'Search the library' }).click();
+    await expect(page.locator('#returned-status')).toContainText('1 returned original found in', { timeout: 30_000 });
     await expect(page.locator('#returned-rows li')).toContainText('scene.jpg: original');
-    const pageScan = await new AxeBuilder({ page }).include('#view-replace').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    const pageScan = await new AxeBuilder({ page }).include('#returned-page').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(pageScan.violations.map(v => v.id)).toEqual([]);
     await page.getByRole('checkbox', { name: /^scene\.jpg/ }).uncheck();
     await expect(page.getByRole('button', { name: 'Move 0 returned originals to the trash…' })).toBeDisabled();
     await page.getByRole('checkbox', { name: /^scene\.jpg/ }).check();
     await page.getByRole('button', { name: 'Move 1 returned original to the trash…' }).click();
     await page.getByRole('dialog', { name: 'Move returned originals to the trash' }).getByRole('button', { name: 'Move 1 original' }).click();
-    await expect(page.locator('#replace-status')).toHaveText('1 returned original moved to the Immich trash. You can restore it in Immich.', { timeout: 30_000 });
+    await expect(page.locator('#returned-status')).toHaveText('1 returned original moved to the Immich trash. You can restore it in Immich.', { timeout: 30_000 });
     expect(again.dto.isTrashed).toBe(true);
     await expect(page.locator('#returned-rows li')).toHaveCount(0);
+    await page.locator('#returned-close-btn').click();
+    await page.getByRole('button', { name: 'Replacement details (1)' }).click();
 
     await page.getByText('Replaced (1)').click();
     await page.getByRole('button', { name: 'Restore original scene.jpg' }).click();
@@ -341,7 +364,7 @@ test.describe('upload', () => {
 
     await page.unrouteAll();
     await openLibrary(page, connection);
-    await page.getByRole('button', { name: 'Prepared photos (1)' }).click();
+    await page.getByRole('button', { name: 'Replacement details (1)' }).click();
     await page.getByRole('button', { name: 'Check again scene.jpg' }).click();
     await expect(page.locator('#replace-status')).toHaveText('scene.jpg: Uploaded and checked. The key cannot copy the Immich values.', { timeout: 30_000 });
     expect((await newAsset(page)).originalFileName).toBe('scene.jpg');
@@ -351,10 +374,83 @@ test.describe('upload', () => {
     // The same record with a key that may copy.
     connection.key = 'test-write-key';
     await openLibrary(page, connection);
-    await page.getByRole('button', { name: 'Prepared photos (1)' }).click();
+    await page.getByRole('button', { name: 'Replacement details (1)' }).click();
     await page.getByRole('button', { name: 'Copy values scene.jpg' }).click();
     await expect(page.locator('#replace-status')).toHaveText('scene.jpg: Uploaded, values copied, and checked.', { timeout: 30_000 });
     expect((await newAsset(page)).exifInfo.rating).toBe(4);
     expect(sent).toBe(1);
+  });
+
+  test('one button replaces the photos, the tray follows on other pages, and the originals can be restored @compress', async ({ page }) => {
+    test.setTimeout(180_000);
+    const downloads = [];
+    page.on('download', d => downloads.push(d.suggestedFilename()));
+    await openLibrary(page, connection);
+    await importPhotos(page, ['scene.jpg', 'orient_6.jpg']);
+    await approve(page);
+    await expect(page.locator('#wizard-step-index')).toContainText('2 of 2');
+    await approve(page);
+    await page.click('#complete-wizard-btn');
+    await expect(page.locator('#ready-title')).toHaveText('2 photos ready');
+    await expect(page.locator('#summary-details')).not.toHaveAttribute('open', '');
+    await expect(page.locator('#download-report-btn')).toBeHidden();
+    const pageScan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(pageScan.violations.map(v => v.id)).toEqual([]);
+
+    await page.getByRole('button', { name: 'Replace in Immich' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Replace 2 photos in Immich?' });
+    await expect(dialog).toContainText('You can restore them for 30 days.');
+    const dialogScan = await new AxeBuilder({ page }).include('#run-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(dialogScan.violations.map(v => v.id)).toEqual([]);
+    expect(mock.writes).toEqual([]);
+    await dialog.getByRole('button', { name: 'Replace 2 photos' }).click();
+    await expect(page.locator('#run-title')).toHaveText('Replacing photos');
+    await expect(page.locator('#ready-card')).toBeHidden();
+
+    // The run goes on while the user is on another page.
+    await page.locator('#gallery-title').evaluate(async () => (await import('./js/immich/connection-ui.js')).openLibrary());
+    const tray = page.getByRole('region', { name: 'Replacement in Immich' });
+    await expect(tray).toContainText(/Replacing photos: \d of 2 done/);
+    const trayScan = await new AxeBuilder({ page }).include('#replace-tray').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(trayScan.violations.map(v => v.id)).toEqual([]);
+    await expect(tray).toContainText('1 of 2 photos replaced', { timeout: 60_000 });
+    await tray.getByRole('button', { name: 'Show' }).click();
+    await expect(tray).toBeHidden();
+    await expect(page.locator('#run-title')).toHaveText('1 of 2 photos replaced');
+    await expect(page.locator('#run-problems li')).toHaveText('orient_6.jpg: The new file is not smaller than the original. The original was not changed.');
+    await page.setViewportSize({ width: 390, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'no sideways scroll on a phone').toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const original = mock.state.assets.find(a => a.dto.id === 'a0000000-0000-4000-8000-000000000001').dto;
+    expect(original.isTrashed).toBe(true);
+    expect(mock.writes.map(w => w.route)).toEqual(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}', 'PUT /assets/{id}/metadata', 'DELETE /assets']);
+    expect(downloads, 'no journal is saved by itself').toEqual([]);
+
+    await page.getByRole('button', { name: 'Restore the original' }).click();
+    await expect(page.locator('#run-text')).toContainText('1 original restored. The compressed photo is still in Immich too.', { timeout: 30_000 });
+    expect(original.isTrashed).toBe(false);
+
+    await page.getByRole('button', { name: 'Choose more photos' }).click();
+    await expect(page.locator('#view-gallery')).toBeVisible();
+    await expect(page.locator('#gallery-return-btn')).toHaveText('Return to compressor (1)');
+  });
+
+  test('a photo left behind by a closed tab is offered in the tray and finished @compress', async ({ page }) => {
+    test.setTimeout(150_000);
+    await prepareScene(page, connection);
+    mock.setFault('PUT /assets/copy', { status: 500 });
+    await page.locator('#replace-back-btn').click();
+    await page.getByRole('button', { name: 'Replace in Immich' }).click();
+    await page.getByRole('button', { name: 'Replace 1 photo' }).click();
+    await expect(page.locator('#run-title')).toHaveText('0 of 1 photo replaced', { timeout: 60_000 });
+    await expect(page.locator('#run-text')).toContainText('It stopped early:');
+    mock.clearFaults();
+    await openLibrary(page, connection);
+    const tray = page.getByRole('region', { name: 'Replacement in Immich' });
+    await expect(tray).toContainText('1 photo from earlier is not finished');
+    await tray.getByRole('button', { name: 'Finish' }).click();
+    await page.getByRole('dialog', { name: 'Finish replacing 1 photo?' }).getByRole('button', { name: 'Finish 1 photo' }).click();
+    await expect(page.locator('#run-title')).toHaveText('1 photo replaced', { timeout: 60_000 });
+    expect(mock.writes.filter(w => w.route === 'POST /assets')).toHaveLength(1);
   });
 });
