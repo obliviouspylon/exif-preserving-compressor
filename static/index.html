@@ -791,6 +791,13 @@
           <ul id="replace-done-rows" class="replace-started"></ul>
         </details>
 
+        <h3>Returned originals</h3>
+        <p class="field-note">A phone that still has a photo may upload the original again after Immich has emptied its trash. This search goes through your library and lists such originals next to their compressed photo. It may be needed again as long as the photo is on the phone.</p>
+        <button type="button" id="returned-find-btn" class="immich-secondary-btn">Find returned originals</button>
+        <button type="button" id="returned-move-btn" class="immich-secondary-btn" hidden>Move returned originals to the trash…</button>
+        <p id="returned-note" class="field-note" hidden></p>
+        <ul id="returned-rows" class="replace-started" aria-label="Returned originals"></ul>
+
         <h3>Before an upload can start</h3>
         <ul id="replace-readiness" class="replace-readiness"></ul>
 
@@ -892,6 +899,7 @@
         <li id="trash-dialog-days"></li>
         <li id="trash-dialog-backup"></li>
         <li>Right before each move the app compares both photos again. If anything differs, that original stays.</li>
+        <li>The app saves the checksum of each original on its new photo in Immich, where it is not shown. "Find returned originals" uses it later.</li>
         <li>A phone that still has a photo and backs up to Immich uploads the original again once Immich empties it from the trash. To avoid that, delete the photo from the phone or turn off backup for its album first.</li>
         <li>If Immich took a person's picture from one of these originals, it may choose another one after the trash is emptied.</li>
         <li>Do not change these photos in Immich until this ends.</li>
@@ -901,6 +909,22 @@
       <div class="convert-actions">
         <button id="trash-dialog-cancel" type="button" class="nav-btn">Cancel</button>
         <button id="trash-dialog-start" type="button" class="nav-btn convert-confirm" disabled>Move originals</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="returned-dialog" class="convert-dialog" aria-labelledby="returned-dialog-title">
+    <form method="dialog" class="convert-form">
+      <h2 id="returned-dialog-title">Move returned originals to the trash</h2>
+      <p id="returned-dialog-summary"></p>
+      <ul class="upload-notice">
+        <li>The compressed photos stay. Right before each move the app compares both photos again.</li>
+        <li>If the photo is still on the phone, the original may come back once Immich empties its trash. To stop that, delete the photo from the phone or turn off backup for its album.</li>
+      </ul>
+      <p>Keep this tab open until it ends.</p>
+      <div class="convert-actions">
+        <button id="returned-dialog-cancel" type="button" class="nav-btn">Cancel</button>
+        <button id="returned-dialog-start" type="button" class="nav-btn convert-confirm">Move originals</button>
       </div>
     </form>
   </dialog>

@@ -31,6 +31,8 @@ For each photo, right before its original is moved, the app checks that:
 5. albums, covers, shared links, tags, people and all other values still match;
 6. Immich can show a preview of the new photo.
 
+It then saves a note about the original on the new photo, which [A11b](a11b-returned-originals.md) uses.
+
 If check 3, 4, 5 or 6 fails, that original stays and the batch goes on. If check 1 or 2 fails, the batch stops.
 
 Immich has no request that checks and moves a photo in one step. A change made in Immich between the last check and the request is not noticed until the check after it.

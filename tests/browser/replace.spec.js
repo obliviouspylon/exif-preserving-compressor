@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../helpers/tagged-user-agent.js';
-import { startMockImmich, READ_ONLY_PERMISSIONS } from '../helpers/mock-immich.js';
+import { startMockImmich, defaultLibrary, READ_ONLY_PERMISSIONS } from '../helpers/mock-immich.js';
 import { startPhotoServer } from '../helpers/photo-server.js';
 import { skipCompressTestsWithoutWorkerCanvas, databaseText } from '../helpers/browser.js';
 
@@ -223,6 +223,8 @@ test.describe('upload', () => {
   test.beforeEach(async () => {
     mock = await startMockImmich({
       uploads: true, extractMs: 300,
+      // Without the assets that hold the same file as scene.jpg.
+      library: { ...defaultLibrary(), assets: defaultLibrary().assets.filter(a => a.n < 9) },
       keys: {
         'test-write-key': { name: 'Full', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload', 'asset.copy', 'asset.update', 'tag.asset', 'album.update', 'sharedLink.read', 'face.update', 'face.create', 'asset.delete'] },
         'test-upload-key': { name: 'Upload', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload'] },
@@ -291,6 +293,24 @@ test.describe('upload', () => {
       const [job] = await stageStore.jobs(scopeOf(immich.state()));
       return [job.state, await stageStore.blob(job.id, 'original'), await stageStore.blob(job.id, 'candidate'), await stageStore.dropFiles(job.id, { server: 'x', accountId: 'y' }).catch(e => e.message)];
     })).toEqual(['COMPLETE', null, null, 'The files of this photo are still needed.']);
+
+    // A phone uploads the original again.
+    const earlier = mock.state.assets.find(a => a.dto.id === originalAsset().id);
+    const again = { ...structuredClone({ ...earlier, dto: { ...earlier.dto, id: 'a0000000-0000-4000-8000-0000000abcde', isTrashed: false, isFavorite: false, tags: [], exifInfo: { ...earlier.dto.exifInfo, rating: null, description: '' } } }), albumIds: [], bytes: earlier.bytes, thumbnail: earlier.thumbnail };
+    mock.state.assets.push(again);
+    await page.getByRole('button', { name: 'Find returned originals' }).click();
+    await expect(page.locator('#replace-status')).toContainText('1 returned original found in', { timeout: 30_000 });
+    await expect(page.locator('#returned-rows li')).toContainText('scene.jpg: original');
+    const pageScan = await new AxeBuilder({ page }).include('#view-replace').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(pageScan.violations.map(v => v.id)).toEqual([]);
+    await page.getByRole('checkbox', { name: /^scene\.jpg/ }).uncheck();
+    await expect(page.getByRole('button', { name: 'Move 0 returned originals to the trash…' })).toBeDisabled();
+    await page.getByRole('checkbox', { name: /^scene\.jpg/ }).check();
+    await page.getByRole('button', { name: 'Move 1 returned original to the trash…' }).click();
+    await page.getByRole('dialog', { name: 'Move returned originals to the trash' }).getByRole('button', { name: 'Move 1 original' }).click();
+    await expect(page.locator('#replace-status')).toHaveText('1 returned original moved to the Immich trash. You can restore it in Immich.', { timeout: 30_000 });
+    expect(again.dto.isTrashed).toBe(true);
+    await expect(page.locator('#returned-rows li')).toHaveCount(0);
 
     await page.getByText('Replaced (1)').click();
     await page.getByRole('button', { name: 'Restore original scene.jpg' }).click();

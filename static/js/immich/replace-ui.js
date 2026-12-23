@@ -11,6 +11,7 @@ import {
 import { MAX_JOURNAL_BYTES, exportJournal, isUnclear, newAssetId, readJournal, shouldImport } from './journal.js';
 import { hasRoomFor, isPersistent, requestPersistence, withBatchLock } from './browser-guards.js';
 import { canFinish, finishBatch, uploadBatch } from './upload.js';
+import { initReturned } from './returned-ui.js';
 import { canRestore, restoreOriginal, trashBatch, trashProblem } from './trash.js';
 import { sha1Hex } from './verify-original.js';
 import { onApprovalChange } from '../approval.js';
@@ -211,6 +212,7 @@ function render() {
   startedEl.hidden = going.length === 0;
   startedRows.replaceChildren(...going.map(startedRow));
   renderTrash();
+  returned.setBusy(!!controller);
   doneEl.hidden = finished.length === 0;
   if (finished.length) {
     const t = manifestTotals(finished);
@@ -566,6 +568,21 @@ trashStart.addEventListener('click', async () => {
   statusEl.focus();
 });
 
+const returned = initReturned({
+  run: fn => {
+    progress.hidden = false;
+    progress.value = 0;
+    cancelBtn.hidden = false;
+    return runTask(fn).finally(reload);
+  },
+  say: text => { statusEl.textContent = text; },
+  progress: (done, total) => {
+    progress.max = total;
+    progress.value = done;
+  },
+  focusStatus: () => statusEl.focus(),
+});
+
 async function restore(job) {
   if (controller) return;
   let end;
@@ -662,12 +679,13 @@ onApprovalChange(async fileItem => {
 
 immich.onChange(s => {
   renderReplaceButton();
+  returned.clear();
   if (s.connected) {
     reload();
     return;
   }
   controller?.abort();
-  if (dialog.open) dialog.close();
+  for (const d of [dialog, trashDialog]) if (d.open) d.close();
   all = [];
   jobs = [];
   withFiles = new Set();

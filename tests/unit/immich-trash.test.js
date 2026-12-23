@@ -45,7 +45,9 @@ const stored = async job => (await store.jobs(scopeOf(client.state()))).find(j =
 const inMock = id => mock.state.assets.find(a => a.dto.id === id);
 const original = n => inMock(uuid('asset', n));
 const files = async job => Promise.all(['original', 'candidate'].map(async k => !!(await store.blob(job.id, k))));
-const routes = () => mock.writes.map(w => w.route);
+const MARK = 'PUT /assets/{id}/metadata';
+// The note about the original has its own tests in immich-returned.test.js.
+const routes = () => mock.writes.map(w => w.route).filter(r => r !== MARK);
 
 // Photos that are uploaded, copied and checked. Forgets the requests so far.
 async function verified(...numbers) {

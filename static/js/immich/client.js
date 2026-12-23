@@ -1,6 +1,6 @@
 // Browser client for the Immich REST API (A02, S02). It only reads, unless the
-// user connected to replace photos. Then upload() and the eight writes after
-// it are the only changes (A09 to A11).
+// user connected to replace photos. Then upload() and the nine writes after
+// it are the only changes (A09 to A11b).
 //
 // - Requests go to the photo server's pass-through, `api/immich/` on the
 //   page's own origin, which forwards them to the Immich server it was set up
@@ -396,6 +396,13 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
         x: face.boundingBoxX1, y: face.boundingBoxY1,
         width: face.boundingBoxX2 - face.boundingBoxX1, height: face.boundingBoxY2 - face.boundingBoxY1,
       } });
+    },
+    // Values other programs keep on an asset, as [{ key, value }].
+    async metadata(id, { signal } = {}) {
+      return requestJson(current(), 'metadata', { params: { id }, signal });
+    },
+    async setMetadata(id, key, value) {
+      await write('setMetadata', { params: { id }, body: { items: [{ key, value }] } });
     },
     // Moves one asset to the trash. force: true would delete it for good, and
     // the photo server refuses that too.

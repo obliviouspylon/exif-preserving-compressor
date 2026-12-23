@@ -7,6 +7,7 @@
 import { compareAssets, compareNow, explain, readTarget, settle, targetProblem } from './copy-values.js';
 import { TRASH_PERMISSIONS, missingPermissions } from './permissions.js';
 import { newAssetId } from './journal.js';
+import { ensureMark } from './origin-mark.js';
 import { Halt, context, guarded, halting, inTurn, isAbort, isGone } from './steps.js';
 
 // How often to look whether a request with a lost answer has worked.
@@ -33,7 +34,7 @@ async function whereIs(c, assetId) {
     throw err;
   }
 }
-async function waitFor(c, assetId, wanted) {
+export async function waitFor(c, assetId, wanted) {
   let where;
   for (const ms of [0, ...READ_WAITS]) {
     if (ms) await c.wait(ms, c.signal);
@@ -132,6 +133,11 @@ async function trashLocked(c, id) {
     } catch (err) {
       if (isAbort(err)) throw err;
       throw new Halt('PAUSED', `Immich shows no preview of the new photo, so the original stays. ${err.message}`, { stop: false });
+    }
+
+    // The original's checksum, to recognise it when a phone uploads it again.
+    if (await ensureMark(c.client, assetId, job, { signal: c.signal })) {
+      await c.store.update(job.id, c.scope, j => ({ ...j, markedAt: new Date(c.now()).toISOString() }));
     }
 
     if (c.signal?.aborted) throw new DOMException('Stopped', 'AbortError');

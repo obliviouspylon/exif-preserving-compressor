@@ -388,7 +388,7 @@ function routeTable(spec) {
 }
 
 // What an account with uploads allowed may change. Every other write is 501.
-const WRITES = new Set(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}', 'PUT /faces/{id}', 'POST /faces', 'DELETE /assets', 'POST /trash/restore/assets']);
+const WRITES = new Set(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}', 'PUT /faces/{id}', 'POST /faces', 'PUT /assets/{id}/metadata', 'DELETE /assets', 'POST /trash/restore/assets']);
 const READ_POSTS = new Set(['POST /search/metadata', 'POST /assets/bulk-upload-check']);
 const CHECKSUM_HEX = /^[0-9a-f]{40}$/i;
 const toBase64 = sha1 => (CHECKSUM_HEX.test(sha1) ? Buffer.from(sha1, 'hex').toString('base64') : sha1);
@@ -575,6 +575,18 @@ export function createMockImmich({
         }
       }
       return { count };
+    },
+    'GET /assets/{id}/metadata': ({ params, auth }) => {
+      const asset = assetFor(params.id, auth.user);
+      if (!asset) throw new MockError(400, 'Not found or no asset.read access');
+      return asset.metadata ?? [];
+    },
+    'PUT /assets/{id}/metadata': ({ body, params, auth }) => {
+      check('/assets/{id}/metadata', 'put', body);
+      const asset = own(params.id, auth);
+      const items = body.items.map(i => ({ ...i, updatedAt: new Date().toISOString() }));
+      asset.metadata = [...(asset.metadata ?? []).filter(m => !items.some(i => i.key === m.key)), ...items];
+      return items;
     },
     'DELETE /assets': ({ body, auth }) => {
       check('/assets', 'delete', body);

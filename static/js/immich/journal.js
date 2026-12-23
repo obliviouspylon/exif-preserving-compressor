@@ -83,7 +83,7 @@ const VERSION = 1;
 export const MAX_JOURNAL_BYTES = 50 * 1024 * 1024;
 
 const FIELDS = {
-  job: ['id', 'server', 'accountId', 'state', 'createdAt', 'updatedAt', 'snapshot', 'fingerprint', 'immichVersion', 'backupOfferedAt'],
+  job: ['id', 'server', 'accountId', 'state', 'createdAt', 'updatedAt', 'snapshot', 'fingerprint', 'immichVersion', 'backupOfferedAt', 'markedAt'],
   source: ['assetId', 'name', 'mime', 'bytes', 'sha1', 'checksum'],
   candidate: ['name', 'mime', 'bytes', 'sha1', 'sha256', 'kind', 'quality', 'encoder', 'score', 'algorithm', 'scope'],
 };
@@ -124,7 +124,7 @@ const isFieldValue = ({ id, value }) => {
 
 async function validJob(j) {
   const shape = j && UUID.test(String(j.id)) && isText(j.server) && UUID.test(String(j.accountId))
-    && Object.hasOwn(NEXT, j.state) && isTime(j.createdAt) && isTime(j.updatedAt)
+    && Object.hasOwn(NEXT, j.state) && isTime(j.createdAt) && isTime(j.updatedAt) && (j.markedAt === undefined || isTime(j.markedAt))
     && j.source && UUID.test(String(j.source.assetId)) && isText(j.source.name) && isMime(j.source.mime)
     && isSize(j.source.bytes) && hex(40)(j.source.sha1) && isText(j.source.checksum)
     && j.candidate && isText(j.candidate.name) && isMime(j.candidate.mime) && isSize(j.candidate.bytes)
