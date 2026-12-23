@@ -717,3 +717,104 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
+
+/* Desktop: the library fills the window and the page itself does not scroll.
+   The filters, the thumbnails and the details each scroll on their own. If
+   several panels are open in a short window, the page scrolls again. */
+@media (min-width: 901px) {
+  body[data-view="gallery"] {
+    height: 100vh;
+    min-height: 620px;
+  }
+
+  body[data-view="gallery"] .container {
+    min-height: 0;
+    padding-block: 16px;
+  }
+
+  #view-gallery.active {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  #view-gallery > * {
+    flex-shrink: 0;
+    margin-block: 0;
+  }
+
+  #view-gallery > .gallery-layout {
+    flex: 1 1 0;
+    min-height: 260px;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  /* Still positioned: the screen-reader text inside must scroll with them. */
+  .gallery-filters,
+  .gallery-details {
+    position: relative;
+    top: auto;
+    max-height: none;
+    scrollbar-width: thin;
+  }
+
+  /* The view buttons and the toolbar share a row, to leave the height to the
+     thumbnails. */
+  .gallery-main {
+    min-height: 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .gallery-views {
+    margin: 0 20px 6px 0;
+    align-items: flex-start;
+  }
+
+  .gallery-toolbar {
+    grid-column: 2;
+    margin-bottom: 6px;
+  }
+
+  .gallery-status,
+  #gallery-local-note,
+  .gallery-grid {
+    grid-column: 1 / -1;
+  }
+
+  .gallery-status {
+    margin-bottom: 6px;
+  }
+
+  .gallery-grid {
+    grid-row: 4;
+    height: auto;
+    min-height: 0;
+  }
+
+  .gallery-selection-bar {
+    position: static;
+    padding-block: 8px;
+  }
+
+  #view-gallery .immich-primary-btn,
+  #view-gallery .immich-secondary-btn {
+    padding: 6px 14px;
+  }
+
+  .gallery-measure {
+    padding-block: 8px;
+  }
+
+  .gallery-import,
+  .gallery-measure {
+    position: relative;
+    max-height: 40vh;
+    overflow-y: auto;
+  }
+}

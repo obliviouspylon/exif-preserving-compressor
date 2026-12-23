@@ -228,6 +228,24 @@ test.describe('gallery', () => {
     await expect(page.locator('#gallery-selection-summary')).toHaveText('Nothing selected');
   });
 
+  test('the library fits the window: the filters, thumbnails and details scroll, not the page', async ({ page }) => {
+    for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 680 }]) {
+      await page.setViewportSize(size);
+      await openLibrary(page, LARGE_APP);
+      await page.locator('.gallery-card-open').first().click();
+      await expect(page.locator('#gallery-details')).toBeVisible();
+      const pageScroll = await page.evaluate(() => document.scrollingElement.scrollHeight - window.innerHeight);
+      expect(pageScroll, `page scroll at ${size.width} x ${size.height}`).toBeLessThanOrEqual(0);
+      const grid = await page.locator('#gallery-grid').evaluate(g => ({ height: g.clientHeight, scrolls: g.scrollHeight > g.clientHeight }));
+      expect(grid.scrolls).toBe(true);
+      expect(grid.height, 'at least one row of thumbnails is visible').toBeGreaterThan(222);
+      // The last filter control is reachable inside the filters column.
+      const reset = page.locator('#gallery-filter-form button[type="reset"]');
+      await reset.scrollIntoViewIfNeeded();
+      await expect(reset).toBeInViewport();
+    }
+  });
+
   test('paging: pages load as the grid scrolls, and Load all fetches the rest', async ({ page }) => {
     await openLibrary(page, LARGE_APP);
     await expect(page.locator('#gallery-status')).toContainText('250 assets loaded so far');
