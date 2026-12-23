@@ -53,6 +53,7 @@ test('the validator rejects a body that breaks the document', () => {
 test('every P0 route used by the browser client exists in v4.0.0 with the expected permission', () => {
   const expected = [
     ['/server/ping', 'get', null], ['/server/version', 'get', null], ['/server/about', 'get', 'server.about'],
+    ['/server/features', 'get', null], ['/server/config', 'get', null],
     ['/users/me', 'get', 'user.read'], ['/api-keys/me', 'get', null], ['/search/metadata', 'post', 'asset.read'],
     ['/assets/{id}', 'get', 'asset.read'], ['/assets/{id}/thumbnail', 'get', 'asset.view'],
     ['/assets/{id}/original', 'get', 'asset.download'], ['/albums', 'get', 'album.read'],
@@ -75,6 +76,11 @@ test('server routes match the document and ping needs no key', async () => {
   const about = await api('/server/about');
   assertMatches('/server/about', 'get', about.data);
   assert.equal(about.data.version, 'v4.0.0');
+  for (const path of ['/server/features', '/server/config']) {
+    const r = await api(path, { key: null });
+    assert.equal(r.status, 200);
+    assertMatches(path, 'get', r.data);
+  }
 });
 
 test('account and key routes match the document', async () => {

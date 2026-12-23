@@ -1,10 +1,15 @@
-// The "Prepare for Immich" page (A07): what would be replaced, what is
-// blocked and why, and the prepared files as a download. Nothing on this page
-// changes Immich. Server text is only ever set with textContent.
+// The "Prepare for Immich" page (A07, A08): what would be replaced, what is
+// blocked and why, the files and the journal as downloads, and what is still
+// missing before a replacement may start. Nothing on this page changes Immich. Server text is only ever set with textContent.
 import { immich } from './client.js';
 import { stageStore } from './stage-store.js';
 import { preparePhotos } from './staging.js';
-import { approvedBlob, manifestTotals, replacementChoice, restoreList, scopeOf } from './replace-plan.js';
+import {
+  approvedBlob, isUncommitted, manifestTotals, readiness, replacementChoice, restoreList, scopeOf,
+} from './replace-plan.js';
+import { MAX_JOURNAL_BYTES, exportJournal, isUnfinished, readJournal, shouldImport } from './journal.js';
+import { hasRoomFor, isPersistent, requestPersistence, withBatchLock } from './browser-guards.js';
+import { sha1Hex } from './verify-original.js';
 import { onApprovalChange } from '../approval.js';
 import { state } from '../state.js';
 import { switchView } from '../views.js';
@@ -25,8 +30,19 @@ const blockedEl = $('replace-blocked');
 const blockedRows = $('replace-blocked-rows');
 const exportBtn = $('replace-export-btn');
 const removeAllBtn = $('replace-remove-all-btn');
+const backupBtn = $('replace-backup-btn');
+const journalExportBtn = $('replace-journal-export-btn');
+const journalImportBtn = $('replace-journal-import-btn');
+const journalFile = $('replace-journal-file');
+const readinessEl = $('replace-readiness');
+const startedEl = $('replace-started');
+const startedRows = $('replace-started-rows');
 
-let jobs = [];
+let all = []; // every record of this account
+let jobs = []; // the ones no replacement has started for
+let withFiles = new Set(); // IDs whose files are stored
+let trash = null; // Immich's trash settings
+let persistent = false;
 let blocked = []; // from the last preparation, kept until the next one
 let choice = null; // { kept, undecided } of the queue, or null from the gallery
 let controller = null;
@@ -86,7 +102,7 @@ function jobRow(job) {
     name,
     el('td', formatBytes(job.source.bytes)),
     el('td', formatBytes(c.bytes)),
-    el('td', c.score === null ? change : `${change}, score ${c.score.toFixed(1)}`),
+    el('td', !withFiles.has(job.id) ? 'Files missing: prepare it again' : c.score === null ? change : `${change}, score ${c.score.toFixed(1)}`),
     el('td', fields.length ? fields.join('; ') : 'None'),
     el('td', restoreList(job.snapshot).join(', ') || 'Nothing'),
     action,
@@ -94,16 +110,40 @@ function jobRow(job) {
   return tr;
 }
 
+const LEVEL_TEXT = { ok: 'Ready', warning: 'Warning', blocked: 'Blocked' };
+
+function renderReadiness() {
+  const info = immich.state();
+  if (!info.connected) {
+    readinessEl.replaceChildren();
+    return;
+  }
+  const list = readiness({ info, trash, persistent, jobs, unfinished: all.filter(isUnfinished).length });
+  readinessEl.replaceChildren(...list.map(({ level, text }) => {
+    const li = el('li');
+    li.dataset.level = level;
+    li.append(el('strong', LEVEL_TEXT[level]), ` ${text}`);
+    return li;
+  }));
+}
+
 function render() {
   renderTotals();
+  renderReadiness();
+  const started = all.filter(j => !isUncommitted(j.state));
+  startedEl.hidden = started.length === 0;
+  startedRows.replaceChildren(...started.map(j => el('li', `${j.source.name}: ${j.state}, last step ${new Date(j.updatedAt).toLocaleString()}`)));
+  const stored = jobs.some(j => withFiles.has(j.id));
+  backupBtn.disabled = !!controller || !stored;
+  journalExportBtn.disabled = !!controller || all.length === 0;
+  journalImportBtn.disabled = !!controller || !immich.connected;
   rowsEl.replaceChildren(...jobs.map(jobRow));
   listEl.hidden = jobs.length === 0;
   blockedEl.hidden = blocked.length === 0;
   blockedRows.replaceChildren(...blocked.map(b => el('li', `${b.name}: ${b.blockers.join(' ')}`)));
-  exportBtn.disabled = !!controller || jobs.length === 0;
+  exportBtn.disabled = !!controller || !stored;
   removeAllBtn.disabled = !!controller || jobs.length === 0;
-  preparedBtn.hidden = jobs.length === 0;
-  preparedBtn.textContent = `Prepared photos (${jobs.length.toLocaleString()})`;
+  preparedBtn.textContent = `Prepared photos (${all.length.toLocaleString()})`;
 }
 
 // Reads the account's prepared photos again. A disconnect during the read
@@ -111,13 +151,31 @@ function render() {
 async function reload() {
   const s = scope();
   let next = [];
+  let files = new Set();
   try {
-    if (s) next = await stageStore.jobs(s);
+    if (s) {
+      next = await stageStore.jobs(s);
+      files = await stageStore.withFiles(next.map(j => j.id));
+    }
   } catch (err) {
     statusEl.textContent = `The browser's storage could not be read: ${err?.message || err}`;
   }
-  jobs = scope() ? next : [];
+  all = scope() ? next : [];
+  jobs = all.filter(j => isUncommitted(j.state));
+  withFiles = files;
   render();
+}
+
+// Read each time the page opens, because either can change at any time.
+async function loadConditions() {
+  trash = null;
+  persistent = await isPersistent();
+  try {
+    trash = await immich.trashSettings();
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+  }
+  renderReadiness();
 }
 
 async function removeJobs(ids) {
@@ -141,6 +199,7 @@ function openPage(from) {
   returnTo = from;
   switchView('replace');
   $('replace-title').focus();
+  loadConditions();
 }
 
 async function prepare() {
@@ -153,10 +212,21 @@ async function prepare() {
   const ready = new Map(jobs.map(j => [j.id, j]));
   const todo = approved.filter(f => {
     const job = ready.get(f.stagedJobId);
-    return !job || job.candidate.sha256 !== approvedBlob(f)?.sha256;
+    return !job || !withFiles.has(job.id) || job.candidate.sha256 !== approvedBlob(f)?.sha256;
   });
   if (!todo.length) {
     statusEl.textContent = `${photos(jobs.length)} prepared. Nothing was changed in Immich.`;
+    return;
+  }
+
+  // Firefox asks the user, so this does not hold up the preparation.
+  requestPersistence().then(granted => {
+    persistent = granted;
+    renderReadiness();
+  });
+  const bytes = todo.reduce((n, f) => n + f.size + (approvedBlob(f)?.size ?? 0), 0);
+  if (!(await hasRoomFor(bytes))) {
+    statusEl.textContent = `The browser has no room for ${formatBytes(bytes)} of originals and new files. Prepare fewer photos at a time, or free some disk space.`;
     return;
   }
 
@@ -167,13 +237,13 @@ async function prepare() {
   render();
   let end;
   try {
-    const results = await preparePhotos(todo, {
+    const results = await withBatchLock(() => preparePhotos(todo, {
       signal: controller.signal,
       onProgress: ({ done, total }) => {
         progress.value = done;
         statusEl.textContent = `Checking and storing photos: ${done.toLocaleString()} of ${total.toLocaleString()} done…`;
       },
-    });
+    }));
     blocked = results.filter(r => !r.ok);
     const ok = results.length - blocked.length;
     end = `${photos(ok)} prepared${blocked.length ? `, ${blocked.length.toLocaleString()} blocked` : ''}. Nothing was changed in Immich.`;
@@ -210,27 +280,79 @@ removeAllBtn.addEventListener('click', () => removeJobs(jobs.map(j => j.id)));
 
 // --- Local export ------------------------------------------------------------
 
+// Every file is checked against its record first, so a damaged copy is never
+// handed out as a backup.
 export async function zipStored(list, kind) {
   const names = zipNames(list.map(j => j.source.name));
+  const expected = j => (kind === 'original' ? j.source.sha1 : j.candidate.sha1);
   const files = [];
   for (const [i, job] of list.entries()) {
     const blob = await stageStore.blob(job.id, kind);
     if (!blob) throw new Error(`${job.source.name} is no longer in the browser's storage. Prepare it again.`);
+    if ((await sha1Hex(blob)) !== expected(job)) throw new Error(`The stored copy of ${job.source.name} is damaged. Remove it and prepare it again.`);
     files.push({ name: names[i], blob });
   }
   return runWorkerTask('generate_zip', { files });
 }
 
-exportBtn.addEventListener('click', async () => {
-  exportBtn.disabled = true;
+async function downloadZip(button, kind, fileName, what) {
+  const list = jobs.filter(j => withFiles.has(j.id));
+  button.disabled = true;
   statusEl.textContent = 'Making the ZIP…';
   try {
-    saveBlob(await zipStored(jobs, 'candidate'), 'immich-new-files.zip');
-    statusEl.textContent = 'The ZIP with the new files was handed to the browser as a download.';
+    saveBlob(await zipStored(list, kind), fileName);
+    statusEl.textContent = `The ZIP with ${what} was handed to the browser as a download.`;
+    return list;
   } catch (err) {
     statusEl.textContent = `The ZIP could not be made: ${err?.message || err}`;
+    return [];
   } finally {
-    exportBtn.disabled = jobs.length === 0;
+    button.disabled = !!controller || list.length === 0;
+  }
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+exportBtn.addEventListener('click', () => downloadZip(exportBtn, 'candidate', 'immich-new-files.zip', 'the new files'));
+
+// The browser does not say whether a download was saved, so the record holds
+// only that it was offered.
+backupBtn.addEventListener('click', async () => {
+  const s = scope();
+  const list = await downloadZip(backupBtn, 'original', `immich-originals-${today()}.zip`, 'the originals');
+  const at = new Date().toISOString();
+  try {
+    for (const job of list) await stageStore.update(job.id, s, j => ({ ...j, backupOfferedAt: at }));
+  } catch (err) {
+    statusEl.textContent = `The ZIP was made, but the journal could not record it: ${err?.message || err}`;
+  }
+  if (list.length) await reload();
+});
+
+// --- Journal -----------------------------------------------------------------
+
+journalExportBtn.addEventListener('click', () => {
+  saveBlob(new Blob([exportJournal(all)], { type: 'application/json' }), `immich-journal-${today()}.json`);
+  statusEl.textContent = 'The journal was handed to the browser as a download. It holds file names, dates and locations, but no photos and no API key.';
+});
+
+journalImportBtn.addEventListener('click', () => journalFile.click());
+journalFile.addEventListener('change', async () => {
+  const file = journalFile.files[0];
+  journalFile.value = '';
+  const s = scope();
+  if (!file || !s) return;
+  try {
+    if (file.size > MAX_JOURNAL_BYTES) throw new Error('This file is too large to be a journal.');
+    const { jobs: records, otherAccounts } = await readJournal(await file.text(), s);
+    const taken = await withBatchLock(() => stageStore.merge(records, s, shouldImport));
+    await reload();
+    const parts = [`${taken} ${taken === 1 ? 'record' : 'records'} imported.`];
+    if (records.length > taken) parts.push(`${records.length - taken} already here.`);
+    if (otherAccounts) parts.push(`${otherAccounts} left out: they belong to another account or server.`);
+    statusEl.textContent = parts.join(' ');
+  } catch (err) {
+    statusEl.textContent = `The journal was not imported. ${err?.message || err}`;
   }
 });
 
@@ -261,7 +383,10 @@ immich.onChange(s => {
     return;
   }
   controller?.abort();
+  all = [];
   jobs = [];
+  withFiles = new Set();
+  trash = null;
   blocked = [];
   statusEl.textContent = '';
   render();

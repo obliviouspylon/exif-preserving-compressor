@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../helpers/tagged-user-agent.js';
-import { skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
+import { skipCompressTestsWithoutWorkerCanvas, databaseText } from '../helpers/browser.js';
 
 const MOCK = 'http://127.0.0.1:4174';
 const APP = 'http://127.0.0.1:4176/';
@@ -76,17 +76,21 @@ test('an approved photo is checked, stored and still there after a reload @compr
   expect(zip.subarray(0, 2).toString()).toBe('PK');
   expect(zip.includes('scene.jpg')).toBe(true);
 
-  // The key is nowhere in the database.
-  const text = await page.evaluate(async () => {
+  // The database holds the record and both files, and nowhere the key.
+  const database = await databaseText(page);
+  expect(database).toContain('Harbour at dusk');
+  expect(database).toContain(':original');
+  expect(database).not.toContain('test-read-key');
+
+  const others = await page.evaluate(async () => {
     const { stageStore } = await import('./js/immich/stage-store.js');
     const { immich } = await import('./js/immich/client.js');
     const { scopeOf } = await import('./js/immich/replace-plan.js');
     const jobs = await stageStore.jobs(scopeOf(immich.state()));
     const other = await stageStore.jobs({ server: jobs[0].server, accountId: 'someone-else' });
-    return JSON.stringify({ jobs, other: other.length });
+    return other.length;
   });
-  expect(text).not.toContain('test-read-key');
-  expect(JSON.parse(text).other, 'another account sees nothing').toBe(0);
+  expect(others, 'another account sees nothing').toBe(0);
 
   await openLibrary(page);
   await page.getByRole('button', { name: 'Prepared photos (1)' }).click();
@@ -95,7 +99,7 @@ test('an approved photo is checked, stored and still there after a reload @compr
   await expect(page.locator('#replace-status')).toContainText('1 photo removed');
   await expect(row).toHaveCount(0);
   await page.getByRole('button', { name: 'Back' }).last().click();
-  await expect(page.locator('#gallery-prepared-btn')).toBeHidden();
+  await expect(page.locator('#gallery-prepared-btn')).toHaveText('Prepared photos (0)');
 });
 
 test('changing the decision drops the prepared file, and a blocked photo says why @compress', async ({ page }) => {
@@ -119,6 +123,85 @@ test('changing the decision drops the prepared file, and a blocked photo says wh
   await expect(page.locator('#replace-status')).toContainText('0 photos prepared, 1 blocked', { timeout: 30_000 });
   await expect(page.locator('#replace-list')).toBeHidden();
   await expect(page.locator('#replace-totals')).toContainText('Kept as they are1 photo');
+});
+
+test('originals and the journal can be saved, and an import restores the records @compress', async ({ page, context }) => {
+  test.setTimeout(150_000);
+  await prepareScene(page);
+  const readiness = page.locator('#replace-readiness');
+  await expect(readiness).toContainText('Blocked This API key only reads. A replacement needs a key that also has: asset.upload');
+  await expect(readiness).toContainText('Ready Immich keeps originals in the trash for 30 days.');
+  await expect(readiness).toContainText('1 of 1 originals have not been downloaded');
+
+  let downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download originals (ZIP)' }).click();
+  expect((await downloading).suggestedFilename()).toMatch(/^immich-originals-.*\.zip$/);
+  await expect(readiness).toContainText('A ZIP of the originals was handed to the browser');
+
+  downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export journal' }).click();
+  const path = await (await downloading).path();
+  const text = readFileSync(path, 'utf8');
+  expect(text).not.toContain('test-read-key');
+  expect(JSON.parse(text).jobs).toHaveLength(1);
+
+  // A second tab that holds the lock keeps this one from preparing.
+  const second = await context.newPage();
+  await second.goto(APP);
+  await second.evaluate(() => new Promise(held => {
+    navigator.locks.request('immich-replace-batch', () => { held(); return new Promise(done => { window.release = done; }); });
+  }));
+  await page.getByRole('button', { name: 'Remove all' }).click();
+  await expect(page.locator('#replace-rows tr')).toHaveCount(0);
+  await page.locator('#replace-back-btn').click();
+  await page.getByRole('button', { name: 'Prepare for Immich' }).click();
+  await expect(page.locator('#replace-status')).toContainText('Another tab of this app is preparing');
+  await second.evaluate(() => window.release());
+  await second.close();
+
+  const file = body => ({ name: 'journal.json', mimeType: 'application/json', buffer: Buffer.from(body) });
+  await page.setInputFiles('#replace-journal-file', file(text.replace('"latitude": 38.7', '"latitude": 1')));
+  await expect(page.locator('#replace-status')).toContainText('Record 1 of the journal is damaged. Nothing was imported.');
+  await page.setInputFiles('#replace-journal-file', file(text));
+  await expect(page.locator('#replace-status')).toHaveText('1 record imported.');
+  await expect(page.locator('#replace-rows tr')).toContainText('Files missing: prepare it again');
+  await expect(page.locator('#replace-export-btn')).toBeDisabled();
+
+  // A record of a started replacement comes back too, and cannot be removed.
+  const started = JSON.parse(text);
+  const at = new Date().toISOString();
+  for (const state of ['APPROVED', 'PREFLIGHT_PASSED', 'UPLOAD_INTENT']) started.jobs[0].events.push({ at, state });
+  started.jobs[0].state = 'UPLOAD_INTENT';
+  await page.setInputFiles('#replace-journal-file', file(JSON.stringify(started)));
+  await expect(page.locator('#replace-started-rows li')).toContainText('scene.jpg: UPLOAD_INTENT');
+  await expect(readiness).toContainText('1 earlier replacement is not finished');
+  await expect(page.locator('#replace-remove-all-btn')).toBeDisabled();
+  await page.locator('#replace-back-btn').click();
+  await page.getByRole('button', { name: 'Prepare for Immich' }).click();
+  await expect(page.locator('#replace-blocked-rows li')).toContainText('A replacement of this photo already started.', { timeout: 30_000 });
+});
+
+test('the store keeps files byte for byte, and a failed step writes nothing @compress', async ({ page }) => {
+  await page.goto(APP);
+  const result = await page.evaluate(async () => {
+    const { stageStore } = await import('./js/immich/stage-store.js');
+    const { recordStep } = await import('./js/immich/journal.js');
+    const scope = { server: 's', accountId: 'a' };
+    const job = { id: 'one', ...scope, state: 'CANDIDATE_STAGED', createdAt: '1', updatedAt: '1', source: { assetId: 'x' }, events: [] };
+    await stageStore.stage(job, { original: new Blob([new Uint8Array([1, 2, 3])]), candidate: new Blob([new Uint8Array([4])]) });
+    const bytes = [...new Uint8Array(await (await stageStore.blob('one', 'original')).arrayBuffer())];
+    const refused = await recordStep('one', scope, 'TRASH_INTENT').catch(e => e.message);
+    const wrong = await recordStep('one', { ...scope, accountId: 'b' }, 'APPROVED').catch(e => e.message);
+    await recordStep('one', scope, 'APPROVED');
+    const [after] = await stageStore.jobs(scope);
+    const removedByOther = await stageStore.remove(['one'], { ...scope, accountId: 'b' });
+    const removed = await stageStore.remove(['one'], scope);
+    return { bytes, refused, wrong, state: after.state, events: after.events.length, removedByOther, removed, blob: await stageStore.blob('one', 'original') };
+  });
+  expect(result).toEqual({
+    bytes: [1, 2, 3], refused: 'A replacement cannot go from CANDIDATE_STAGED to TRASH_INTENT.', wrong: 'This photo is no longer in the journal.',
+    state: 'APPROVED', events: 1, removedByOther: 0, removed: 1, blob: null,
+  });
 });
 
 test('disconnecting closes the page and hides the list @compress', async ({ page }) => {

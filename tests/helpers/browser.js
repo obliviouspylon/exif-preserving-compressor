@@ -87,3 +87,22 @@ export function imageDifference(page, a, b) {
     return sum / p.length;
   }, [a, b].map(f => Buffer.from(f).toString('base64')));
 }
+
+// Everything in this origin's IndexedDB as text, stored files included, so a
+// test can search it for something that must not be there.
+export function databaseText(page) {
+  return page.evaluate(async () => {
+    const done = r => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+    const parts = [];
+    for (const { name } of await indexedDB.databases()) {
+      const db = await done(indexedDB.open(name));
+      for (const store of db.objectStoreNames) {
+        const [keys, values] = await Promise.all(['getAllKeys', 'getAll'].map(m => done(db.transaction(store).objectStore(store)[m]())));
+        parts.push(name, store, JSON.stringify(keys));
+        for (const v of values) parts.push(v instanceof Blob ? await v.text() : JSON.stringify(v));
+      }
+      db.close();
+    }
+    return parts.join('\n');
+  });
+}

@@ -4,7 +4,7 @@
 // v4.0.0 server on 4174 (S02, playwright.config.js). The large library is
 // behind the photo server on 4177.
 import { test, expect } from '../helpers/tagged-user-agent.js';
-import { skipCompressTestsWithoutWorkerCanvas } from '../helpers/browser.js';
+import { skipCompressTestsWithoutWorkerCanvas, databaseText } from '../helpers/browser.js';
 
 const MOCK = 'http://127.0.0.1:4174';
 const APP = 'http://127.0.0.1:4176/';
@@ -78,13 +78,13 @@ test('the key is in no browser storage after connecting and disconnecting', asyn
   const stored = await page.evaluate(async () => {
     const all = [];
     for (const s of [localStorage, sessionStorage]) for (let i = 0; i < s.length; i++) all.push(s.key(i), s.getItem(s.key(i)));
-    const dbs = indexedDB.databases ? await indexedDB.databases() : [];
-    return { all, dbs: dbs.map(d => d.name), cookie: document.cookie, url: location.href };
+    return { all, cookie: document.cookie, url: location.href };
   });
   // Nothing about Immich; the remaining entries are layout preferences.
   expect(stored.all.filter(v => /immich/i.test(v))).toEqual([]);
   expect(stored.all.some(v => v.includes(KEY))).toBe(false);
-  expect(stored.dbs).toEqual([]);
+  // Prepared photos live in IndexedDB; replace.spec.js checks it when full.
+  expect(await databaseText(page)).not.toContain(KEY);
   expect(stored.cookie).not.toContain(KEY);
   expect(stored.url).not.toContain(KEY);
   await page.getByRole('button', { name: 'Disconnect' }).click();

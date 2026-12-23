@@ -694,6 +694,35 @@
   color: var(--text-main);
 }
 
+.replace-readiness {
+  list-style: none;
+  padding: 0;
+  font-size: var(--fs-md);
+  color: var(--text-main);
+}
+
+.replace-readiness li {
+  display: flex;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.replace-readiness strong {
+  flex: 0 0 5em;
+}
+
+.replace-readiness [data-level="ok"] strong {
+  color: var(--success);
+}
+
+.replace-readiness [data-level="blocked"] strong {
+  color: var(--error);
+}
+
+.replace-readiness [data-level="warning"] strong {
+  color: var(--warning);
+}
+
 .replace-list {
   overflow-x: auto;
 }

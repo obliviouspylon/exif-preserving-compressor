@@ -188,7 +188,7 @@
           <p id="gallery-connection" class="muted"></p>
         </div>
         <div class="gallery-header-actions">
-          <button type="button" id="gallery-prepared-btn" class="immich-secondary-btn" hidden>Prepared photos</button>
+          <button type="button" id="gallery-prepared-btn" class="immich-secondary-btn">Prepared photos</button>
           <button type="button" id="gallery-back-btn" class="immich-secondary-btn">Back</button>
           <button type="button" id="gallery-disconnect-btn" class="immich-secondary-btn">Disconnect</button>
         </div>
@@ -793,6 +793,15 @@
           </table>
         </div>
 
+        <div id="replace-started" hidden>
+          <h3>Replacements that were started</h3>
+          <p class="field-note">These cannot be removed here, because Immich may already hold the new file.</p>
+          <ul id="replace-started-rows" class="gallery-import-failures"></ul>
+        </div>
+
+        <h3>Before a replacement can start</h3>
+        <ul id="replace-readiness" class="replace-readiness"></ul>
+
         <h3>What a replacement does to each photo</h3>
         <ol class="replace-steps">
           <li>Uploads the new file as a new asset, with a new ID.</li>
@@ -802,6 +811,10 @@
 
         <div class="gallery-import-actions">
           <button type="button" id="replace-export-btn" class="immich-primary-btn">Download new files (ZIP)</button>
+          <button type="button" id="replace-backup-btn" class="immich-secondary-btn">Download originals (ZIP)</button>
+          <button type="button" id="replace-journal-export-btn" class="immich-secondary-btn">Export journal</button>
+          <button type="button" id="replace-journal-import-btn" class="immich-secondary-btn">Import journal</button>
+          <input type="file" id="replace-journal-file" accept=".json,application/json" aria-label="Journal file" hidden>
           <button type="button" id="replace-remove-all-btn" class="immich-secondary-btn">Remove all</button>
         </div>
         <p class="field-note">The originals, the new files and the values read from Immich, including locations, stay in this browser until you remove them. They are not encrypted, so use a browser profile only you have access to.</p>

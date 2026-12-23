@@ -285,6 +285,15 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
       if (assetId !== undefined && !UUID.test(String(assetId))) throw new ImmichRequestError('invalid-request', 'assetId must be a UUID');
       return requestJson(current(), 'albums', { signal, query: assetId ? { assetId } : null });
     },
+    // Whether the trash is on and how long it keeps photos. Needs no key.
+    async trashSettings({ signal } = {}) {
+      const s = current();
+      const [features, config] = await Promise.all([
+        requestJson(s, 'features', { signal, key: null }),
+        requestJson(s, 'config', { signal, key: null }),
+      ]);
+      return { enabled: features.trash === true, days: config.trashDays, maintenance: config.maintenanceMode === true };
+    },
     tags: async ({ signal } = {}) => requestJson(current(), 'tags', { signal }),
     asset: async (id, { signal } = {}) => requestJson(current(), 'asset', { params: { id }, signal }),
     async thumbnail(id, size = 'thumbnail', { signal } = {}) {

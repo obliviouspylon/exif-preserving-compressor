@@ -23,6 +23,13 @@ export function memoryStore() {
       blobs.set(`${job.id}:original`, files.original);
       blobs.set(`${job.id}:candidate`, files.candidate);
     },
+    async update(id, scope, fn) {
+      const job = jobs.get(id);
+      if (!job || !sameScope(job, scope)) throw new Error('This photo is no longer in the journal.');
+      const next = structuredClone(fn(structuredClone(job)));
+      jobs.set(id, next);
+      return next;
+    },
     async blob(id, kind) { return blobs.get(`${id}:${kind}`) ?? null; },
     async remove(ids, scope) {
       const going = ids.filter(id => jobs.has(id) && sameScope(jobs.get(id), scope) && isUncommitted(jobs.get(id).state));

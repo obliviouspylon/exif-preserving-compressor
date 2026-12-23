@@ -87,6 +87,43 @@ export const stageStore = {
     });
   },
 
+  // Changes one record in one transaction: fn gets the stored record and
+  // returns the new one. If fn throws, nothing is written.
+  async update(id, scope, fn) {
+    return transact('readwrite', async jobs => {
+      const job = await done(jobs.get(id));
+      if (!job || !sameScope(job, scope)) throw new Error('This photo is no longer in the journal.');
+      const next = fn(job);
+      jobs.put(next);
+      return next;
+    });
+  },
+
+  // Adds imported records. decide(record, stored records of the same photo)
+  // says whether to take it. Records it replaces lose their files, unless it
+  // is the same record. Returns how many were taken.
+  async merge(records, scope, decide) {
+    return transact('readwrite', async (jobs, blobs) => {
+      let taken = 0;
+      for (const record of records) {
+        const stored = (await accountJobs(jobs, scope)).filter(j => j.source.assetId === record.source.assetId);
+        if (!sameScope(record, scope) || !decide(record, stored)) continue;
+        for (const j of stored) if (j.id !== record.id && isUncommitted(j.state)) removeOne(jobs, blobs, j.id);
+        jobs.put(record);
+        taken++;
+      }
+      return taken;
+    });
+  },
+
+  // The IDs whose original and new file are both stored.
+  async withFiles(ids) {
+    return transact('readonly', async (jobs, blobs) => {
+      const keys = new Set(await done(blobs.getAllKeys()));
+      return new Set(ids.filter(id => BLOB_KINDS.every(kind => keys.has(blobKey(id, kind)))));
+    });
+  },
+
   // The stored file, or null.
   async blob(id, kind) {
     return (await transact('readonly', (jobs, blobs) => done(blobs.get(blobKey(id, kind))))) ?? null;

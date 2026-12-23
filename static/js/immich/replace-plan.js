@@ -23,6 +23,31 @@ export function missingPermissions(permissions = []) {
   return Object.keys(REPLACE_PERMISSIONS).filter(p => !permissions.includes(p));
 }
 
+// What has to be true before a replacement may start. Each entry is
+// { level: 'ok' | 'warning' | 'blocked', text }.
+// trash: { enabled, days, maintenance }, or null when it could not be read.
+export function readiness({ info, trash, persistent, jobs, unfinished }) {
+  const out = [];
+  const add = (level, text) => out.push({ level, text });
+  const missing = missingPermissions(info.permissions);
+  if (missing.length) add('blocked', `This API key only reads. A replacement needs a key that also has: ${missing.join(', ')}.`);
+  else add('ok', 'The API key has every permission a replacement needs.');
+  if (info.versionStatus === 'tested') add('ok', `Immich ${info.version} is a tested version.`);
+  else add('blocked', `Immich ${info.version} is not a tested version.`);
+  if (!trash) add('blocked', 'The trash settings of Immich could not be read.');
+  else if (trash.maintenance) add('blocked', 'Immich is in maintenance mode.');
+  else if (!trash.enabled || !(trash.days >= 1)) add('blocked', 'The trash is off in Immich, so an original would be deleted for good.');
+  else add('ok', `Immich keeps originals in the trash for ${trash.days} ${trash.days === 1 ? 'day' : 'days'}.`);
+  if (unfinished) add('blocked', `${unfinished} earlier ${unfinished === 1 ? 'replacement is' : 'replacements are'} not finished. Resolve ${unfinished === 1 ? 'it' : 'them'} first.`);
+  if (persistent) add('ok', 'The browser keeps the stored photos until you remove them.');
+  else add('warning', 'The browser may delete the stored photos and the journal when the disk is full. Export the journal and download the originals.');
+  const without = jobs.filter(j => !j.backupOfferedAt).length;
+  if (!jobs.length) add('blocked', 'No photo is prepared.');
+  else if (without) add('warning', `${without} of ${jobs.length} originals have not been downloaded as a ZIP. The only copies are in Immich and in this browser.`);
+  else add('ok', 'A ZIP of the originals was handed to the browser as a download. Check that it opens.');
+  return out;
+}
+
 // Whose library a record belongs to. Two users of one browser never see each
 // other's records.
 export function scopeOf(immichState) {

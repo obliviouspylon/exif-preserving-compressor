@@ -8,6 +8,7 @@ import { sha1Hex } from './verify-original.js';
 import {
   approvedBlob, fingerprintText, localBlockers, missingPermissions, remoteBlockers, scopeOf, snapshotOf,
 } from './replace-plan.js';
+import { journalEvent } from './journal.js';
 import { ensureDigest, sha256Hex } from '../report.js';
 import { encoderFor } from '../jpeg/encoder.js';
 import { isEmptyPlan, planKey } from '../metadata/plan.js';
@@ -83,6 +84,8 @@ export async function preparePhoto(fileItem, { client = defaultClient, store = d
     snapshot,
     fingerprint: await sha256Hex(new Blob([fingerprintText(snapshot)])),
     immichVersion: info.version,
+    backupOfferedAt: null,
+    events: [journalEvent('SOURCE_VERIFIED', at), journalEvent('CANDIDATE_STAGED', at)],
   };
   signal?.throwIfAborted();
   // The decision may have changed during the checks.

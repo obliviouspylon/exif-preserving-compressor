@@ -7,6 +7,8 @@ export const ROUTES = Object.freeze({
   ping: ['GET', '/server/ping'],
   version: ['GET', '/server/version'],
   about: ['GET', '/server/about'],
+  features: ['GET', '/server/features'],
+  config: ['GET', '/server/config'],
   me: ['GET', '/users/me'],
   keyMe: ['GET', '/api-keys/me'],
   search: ['POST', '/search/metadata'],

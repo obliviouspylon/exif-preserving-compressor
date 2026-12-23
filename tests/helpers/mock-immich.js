@@ -393,6 +393,8 @@ export function createMockImmich({
   // truncate: the connection drops halfway through the body.
   // html: a 200 answer holding a proxy error page.
   damage = {},
+  // Days the trash keeps assets, or null for a server with the trash off.
+  trashDays = 30,
 } = {}) {
   const spec = loadSpec('4.0.0');
   const validator = createValidator(spec);
@@ -452,6 +454,16 @@ export function createMockImmich({
       version: `v${version.major}.${version.minor}.${version.patch}`,
       versionUrl: `https://github.com/immich-app/immich/releases/tag/v${version.major}.${version.minor}.${version.patch}`,
       licensed: false, nodejs: 'v24.0.0', repository: 'immich-app/immich',
+    }),
+    'GET /server/features': () => ({
+      configFile: false, duplicateDetection: true, email: false, facialRecognition: true, importFaces: false, map: true,
+      oauth: false, oauthAutoLaunch: false, ocr: true, passwordLogin: true, realtimeTranscoding: false,
+      reverseGeocoding: true, search: true, sidecar: true, smartSearch: true, trash: trashDays !== null,
+    }),
+    'GET /server/config': () => ({
+      externalDomain: '', isInitialized: true, isOnboarded: true, loginPageMessage: '', maintenanceMode: false,
+      mapDarkStyleUrl: '', mapLightStyleUrl: '', minFaces: 3, oauthAccountManagementUrl: '', oauthButtonText: 'Login with OAuth',
+      publicUsers: true, trashDays: trashDays ?? 30, userDeleteDelay: 7,
     }),
     'GET /users/me': ({ auth }) => ({
       ...auth.user, isAdmin: false, clusterGroupId: uuid('user', 99), createdAt: '2024-01-01T00:00:00.000Z',
