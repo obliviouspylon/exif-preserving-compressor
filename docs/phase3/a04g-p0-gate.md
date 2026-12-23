@@ -20,8 +20,9 @@ Steps 1 to 3 use the "Measure the library" panel. Step 4 is manual.
 1. Connect, then click Open library.
 2. Open "Measure the library (P0 gate)" below the grid.
 3. Set the sample size. 20 photos give a rough figure; 50 or more give a narrower interval. Large camera JPEGs take up to a minute each.
-4. Click Start measuring. The panel reads the whole library, finds albums shared with other users, then measures the sample one photo at a time.
-5. Read the table, then click Download report (JSON) and keep the file.
+4. Tick "Use MozJPEG" to measure with the smaller, slower encoder. The box starts from the app's own setting, and changing it here affects the measurement only. It adds about a second per encode of a 12-megapixel photo.
+5. Click Start measuring. The panel reads the whole library, finds albums shared with other users, then measures the sample one photo at a time.
+6. Read the table, then click Download report (JSON) and keep the file.
 
 What the panel does:
 
@@ -30,7 +31,7 @@ What the panel does:
 | Census | `POST /search/metadata`, 1,000 assets a page | Images and videos, timeline and archive. Trash, locked and hidden assets are left out, like the gallery |
 | Shared albums | `GET /albums`, then `POST /search/metadata` with those album IDs | An album counts as shared when `shared` is true or it has more than one user. Replacing an asset there would lose its comments and likes |
 | Sample | `GET /faces?id=`, `GET /assets/{id}/original?edited=false` | A random sample of the assets that pass every rule. The seed is in the report, so a run can be repeated |
-| Optimizer | none | The Phase 2 optimizer with the Balanced preset (SSIMULACRA 2 at least 80, at least 10% saved) |
+| Optimizer | none | The Phase 2 optimizer with the Balanced preset (SSIMULACRA 2 at least 80, at least 10% saved), with the JPEG encoder named in the table and the report |
 
 The table and the report give:
 
@@ -74,7 +75,7 @@ Immich v4.0.0 returns no device ID fields in `AssetResponseDto`, so the gallery 
 Fill in the "P0 gate decision" section of the README:
 
 - the date, the Immich server and mobile app versions;
-- the numbers from the measurement report: eligible share, passing count and bytes, the sample size, the saved fraction with its interval, the projected saving;
+- the numbers from the measurement report: the JPEG encoder, eligible share, passing count and bytes, the sample size, the saved fraction with its interval, the projected saving;
 - the result of the re-upload test;
 - the decision: go to P2, or stop at P0 plus local export, and why.
 

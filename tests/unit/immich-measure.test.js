@@ -107,8 +107,10 @@ test('measureLibrary: census, faces, verified downloads and the projection, with
 test('the same seed picks the same sample', async () => {
   const c = await connected();
   const optimize = async file => ({ status: 'no-qualifying-result', finalBytes: file.size });
-  const one = await measureLibrary(c, { sampleSize: 5, seed: 9, optimize, includeNames: true });
+  const one = await measureLibrary(c, { sampleSize: 5, seed: 9, optimize, includeNames: true, encoder: 'mozjpeg' });
+  assert.equal(one.encoder, 'mozjpeg');
   const two = await measureLibrary(c, { sampleSize: 5, seed: 9, optimize, includeNames: true });
   assert.deepEqual(one.sample.map(r => r.assetId), two.sample.map(r => r.assetId));
+  assert.equal(two.encoder, 'browser');
   assert.equal(one.savings.savedFraction, 0);
 });

@@ -6,7 +6,7 @@ Date: 2026-12-22. Code: `static/js/jpeg/encoder.js`, `static/js/encoder-ui.js`, 
 
 "Use MozJPEG" is a checkbox under the quality slider, off by default. It applies to the photo on screen and to every undecided photo, and new photos start with it. A photo accepted earlier keeps its file and its encoder. The browser remembers the choice.
 
-Only the pixel encoding changes. The worker puts back the metadata, colour profile, gain map and trailing data with the same code for both encoders. MozJPEG also encodes a PNG converted to JPEG. Turned thumbnails and turned gain maps still use the browser's encoder. The Immich library measurement uses the browser's encoder too.
+Only the pixel encoding changes. The worker puts back the metadata, colour profile, gain map and trailing data with the same code for both encoders. MozJPEG also encodes a PNG converted to JPEG. Turned thumbnails and turned gain maps still use the browser's encoder. The Immich library measurement has its own "Use MozJPEG" checkbox, which starts from the app's setting.
 
 The CSV report has a `jpegEncoder` column, and the optimizer's trial cache keeps the two encoders apart.
 

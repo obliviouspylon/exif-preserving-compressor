@@ -336,5 +336,32 @@ test.describe('library measurement', () => {
     const { requests, writes } = await requestsSince(page, request, started);
     expect(writes).toEqual([]);
     for (const r of requests.filter(q => q.route)) expect(r.cookie, r.route).toBe(false);
+    expect(report.encoder).toBe('browser');
+  });
+
+  test('measures with MozJPEG when it is ticked, and leaves the app setting alone @compress', async ({ page }) => {
+    test.setTimeout(120_000);
+    let loads = 0;
+    await page.context().route('**/mozjpeg_enc.wasm', route => { loads++; return route.continue(); });
+    await openLibrary(page);
+    await page.getByText('Measure the library (P0 gate)').click();
+    const box = page.locator('#measure-mozjpeg');
+    await expect(box).not.toBeChecked();
+    await box.check();
+    await page.getByLabel('Sample size').fill('7'); // every photo that passes, so JPEGs are among them
+    await page.getByRole('button', { name: 'Start measuring' }).click();
+    await expect(box).toBeDisabled();
+    await expect(page.locator('#measure-status')).toHaveText('Measurement finished. Nothing was changed in Immich.', { timeout: 100_000 });
+    await expect(page.locator('#measure-result tr', { hasText: 'JPEG encoder' })).toContainText('MozJPEG');
+    expect(loads).toBeGreaterThan(0);
+    await expect(box).toBeEnabled();
+    expect(await page.evaluate(() => localStorage.getItem('compressor-jpeg-encoder'))).toBeNull();
+  });
+
+  test('starts from the saved MozJPEG setting', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('compressor-jpeg-encoder', 'mozjpeg'));
+    await openLibrary(page);
+    await page.getByText('Measure the library (P0 gate)').click();
+    await expect(page.locator('#measure-mozjpeg')).toBeChecked();
   });
 });

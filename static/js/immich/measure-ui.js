@@ -5,7 +5,8 @@ import { immich } from './client.js';
 import { measureLibrary, DEFAULT_SAMPLE_SIZE } from './measure.js';
 import { runWorkerTask } from '../worker-client.js';
 import { optimizeImage } from '../optimizer/controller.js';
-import { policyFromPreset } from '../optimizer/policy.js';
+import { policyFromPreset, policyForEncoder } from '../optimizer/policy.js';
+import { encoderFor } from '../jpeg/encoder.js';
 import { state } from '../state.js';
 import { formatBytes } from '../format.js';
 
@@ -17,6 +18,7 @@ const statusEl = $('measure-status');
 const resultEl = $('measure-result');
 const sizeInput = $('measure-sample-size');
 const namesInput = $('measure-include-names');
+const mozjpegInput = $('measure-mozjpeg');
 
 let controller = null;
 let currentRun = null;
@@ -24,15 +26,25 @@ let report = null;
 // Measurement files never enter the queue. Their IDs stay clear of it.
 let nextId = 1_000_000_000;
 
+// The checkbox follows the app's MozJPEG setting until the user changes it
+// here. A change here applies to the measurement only.
+let encoderChosen = false;
+mozjpegInput.checked = state.jpegEncoder === 'mozjpeg';
+mozjpegInput.addEventListener('change', () => { encoderChosen = true; });
+$('gallery-measure').addEventListener('toggle', () => {
+  if (!encoderChosen && !controller) mozjpegInput.checked = state.jpegEncoder === 'mozjpeg';
+});
+
 // One verified original through the Phase 2 optimizer, Balanced preset.
-async function optimizeFile(file) {
+async function optimizeFile(file, encoder) {
   const meta = await runWorkerTask('extract_metadata', { file, name: file.name, type: file.type });
   const fileItem = {
     id: nextId++, name: file.name, type: meta.detectedType, size: file.size, fileObj: file,
     originalSegments: meta.originalSegments, pngInfo: meta.pngInfo, dimensions: meta.dimensions,
     generation: 0, analysis: null, quality: state.globalQuality || 80, decision: 'pending',
+    jpegEncoder: encoder,
   };
-  currentRun = optimizeImage(fileItem, policyFromPreset('balanced'), { startQuality: fileItem.quality });
+  currentRun = optimizeImage(fileItem, policyForEncoder(policyFromPreset('balanced'), encoderFor(fileItem)), { startQuality: fileItem.quality });
   const r = await currentRun.promise;
   currentRun = null;
   return {
@@ -74,6 +86,7 @@ function renderReport(r) {
     row('Pass every rule', `${c.passing.count.toLocaleString()} (${formatBytes(c.passing.bytes)})`),
     row('Manual faces in the sample', r.faces.checked ? `${r.faces.withManualFaces} of ${r.faces.sampled}` : 'Not checked: the key lacks face.read'),
     row('Sample', `${r.sampleSize} photos, ${r.downloadFailures} failed to download or verify`),
+    row('JPEG encoder', r.encoder === 'mozjpeg' ? 'MozJPEG' : 'Browser'),
   );
   if (r.savings) {
     tbody.append(
@@ -90,9 +103,11 @@ function renderReport(r) {
 startBtn.addEventListener('click', async () => {
   if (!immich.connected || controller) return;
   const sampleSize = Math.max(1, Math.min(200, Math.round(Number(sizeInput.value) || DEFAULT_SAMPLE_SIZE)));
+  const encoder = mozjpegInput.checked ? 'mozjpeg' : 'browser';
   controller = new AbortController();
   report = null;
   startBtn.disabled = true;
+  mozjpegInput.disabled = true;
   cancelBtn.hidden = false;
   downloadBtn.hidden = true;
   resultEl.replaceChildren();
@@ -102,7 +117,8 @@ startBtn.addEventListener('click', async () => {
       sampleSize,
       includeNames: namesInput.checked,
       signal: controller.signal,
-      optimize: optimizeFile,
+      encoder,
+      optimize: file => optimizeFile(file, encoder),
       onProgress: p => {
         if (p.phase === 'census') statusEl.textContent = `Reading the library: ${p.loaded.toLocaleString()} assets…`;
         else if (p.phase === 'shared') statusEl.textContent = 'Finding shared albums…';
@@ -117,6 +133,7 @@ startBtn.addEventListener('click', async () => {
   } finally {
     controller = null;
     startBtn.disabled = false;
+    mozjpegInput.disabled = false;
     cancelBtn.hidden = true;
   }
 });

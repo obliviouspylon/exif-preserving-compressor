@@ -144,9 +144,11 @@ export async function sharedAlbumAssetIds(client, { signal } = {}) {
 }
 
 // The whole measurement. optimize(file, item) returns
-// { status, finalBytes, quality, score } for one verified original.
+// { status, finalBytes, quality, score } for one verified original. encoder
+// names the JPEG encoder it uses, for the report.
 export async function measureLibrary(client, {
   sampleSize = DEFAULT_SAMPLE_SIZE, seed = Date.now() >>> 0, optimize, signal, onProgress = () => {}, includeNames = false,
+  encoder = 'browser',
 } = {}) {
   const st = client.state();
   const me = st.account.id;
@@ -208,6 +210,7 @@ export async function measureLibrary(client, {
     finished: new Date().toISOString(),
     server: { version: st.version, versionStatus: st.versionStatus },
     seed,
+    encoder,
     sampleSize: picked.length,
     census: censusOut,
     faces: { checked: canReadFaces, sampled: faceChecked.length, withManualFaces, share: faceShare },
