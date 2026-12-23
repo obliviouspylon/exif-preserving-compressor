@@ -31,6 +31,7 @@ import { outputType, formatLabel } from './output-format.js';
 import { renderFormatGroup } from './convert-ui.js';
 import { encoderFor, qualityCap } from './jpeg/encoder.js';
 import { renderEncoder } from './encoder-ui.js';
+import { dropOldCandidates, markShown } from './candidate-cache.js';
 import './batch-ui.js';
 
 const qualityLabel = document.getElementById('quality-label');
@@ -140,7 +141,7 @@ export async function renderWizardItem() {
   // Unload active preview images immediately to release GPU memory and prevent visual flash
   clearImages();
 
-  // GC: Clean up unused Object URLs and compressed blobs
+  // Free what the images off screen no longer need.
   state.files.forEach((fileItem, idx) => {
     // Revoke Object URLs for any non-active item to free GPU/texture memory
     if (idx !== state.currentIndex) {
@@ -150,23 +151,19 @@ export async function renderWizardItem() {
       }
     }
 
-    // Clear cached compressed blobs for non-active, non-prefetched pending items,
-    // or items that accepted the original file, to free CPU memory.
+    // Stop an encode that is still running for an image the user left.
     if (idx !== state.currentIndex && idx !== state.currentIndex + 1) {
       if (fileItem.activeWorkerTaskId !== undefined && fileItem.activeWorkerTaskId !== null) {
         cancelWorkerTask(fileItem.activeWorkerTaskId);
         fileItem.activeWorkerTaskId = null;
       }
-      if (fileItem.decision !== 'accepted_compressed') {
-        fileItem.compressedBlob = null;
-        fileItem.compressedSize = 0;
-        fileItem.compressionPromise = null;
-      }
-      if (fileItem.decision !== 'accepted_metadata') fileItem.metadataOnly = null;
+      if (fileItem.decision !== 'accepted_compressed') fileItem.compressionPromise = null;
     }
   });
 
   const fileItem = state.files[state.currentIndex];
+  markShown(fileItem);
+  dropOldCandidates(state.files, state.files.slice(state.currentIndex, state.currentIndex + 2));
 
   // Update basic headers
   wizardStepIndex.textContent = `Image ${state.currentIndex + 1} of ${state.files.length}`;

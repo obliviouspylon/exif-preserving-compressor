@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readZip } from '../helpers/zip.js';
-import { skipCompressTestsWithoutWorkerCanvas, waitForQueueReady } from '../helpers/browser.js';
+import { addFilesInOrder, skipCompressTestsWithoutWorkerCanvas, waitForQueueReady } from '../helpers/browser.js';
 import { exifOrientation, xmpOrientation, exifIfd0, jpegSize, hasIccProfile, pngChunks } from '../helpers/image-meta.js';
 
 // Print page errors so a failing run shows the cause in the test log.
@@ -192,6 +192,44 @@ test('Arrow keys on the quality slider change quality only', { tag: '@compress' 
 
 // F2 from the V01 audit: approving the compressed file approves those exact
 // bytes. A quality change makes new bytes, so the decision must reset.
+test('Going back to an undecided photo shows its result without compressing it again', { tag: '@compress' }, async ({ page }) => {
+  await addFilesInOrder(page, ['jpeg_srgb_icc.jpg', 'png_icc.png', 'jpeg_orient6_xmp_attr.jpg', 'jpeg_xmp_only_orient6.jpg'].map(fixturePath));
+  await openWizard(page, 4);
+  const viewer = page.locator('#comparison-container');
+  const accept = page.locator('#accept-compressed-btn');
+  await expect(accept).toBeEnabled({ timeout: 20_000 });
+  // The key holds the photo's candidate number, which grows with each encode.
+  const key = await viewer.getAttribute('data-analysis-key');
+  const size = await page.locator('#size-compressed').textContent();
+  for (const n of [2, 3, 4]) {
+    await page.click('#next-btn');
+    await expect(page.locator('#wizard-step-index')).toHaveText(`Image ${n} of 4`);
+    await waitForCompressedSize(page);
+    await expect(accept).toBeEnabled({ timeout: 20_000 });
+  }
+  for (const n of [3, 2, 1]) {
+    await page.click('#prev-btn');
+    await expect(page.locator('#wizard-step-index')).toHaveText(`Image ${n} of 4`);
+  }
+  await waitForCompressedSize(page);
+  await expect(accept).toBeEnabled();
+  expect(await viewer.getAttribute('data-analysis-key')).toBe(key);
+  expect(await page.locator('#size-compressed').textContent()).toBe(size);
+
+  // Above the memory limit the photo is compressed again, and still works.
+  await page.evaluate(async () => (await import('./js/candidate-cache.js')).setKeepBytes(0));
+  for (const n of [2, 3]) {
+    await page.click('#next-btn');
+    await expect(page.locator('#wizard-step-index')).toHaveText(`Image ${n} of 4`);
+  }
+  for (const n of [2, 1]) {
+    await page.click('#prev-btn');
+    await expect(page.locator('#wizard-step-index')).toHaveText(`Image ${n} of 4`);
+  }
+  await expect(viewer).not.toHaveAttribute('data-analysis-key', key, { timeout: 20_000 });
+  await expect(accept).toBeEnabled({ timeout: 20_000 });
+});
+
 test('Changing quality after Accept Compressed resets the decision', { tag: '@compress' }, async ({ page }) => {
   await upload(page, ['jpeg_srgb_icc.jpg']);
   await openWizard(page, 1);
