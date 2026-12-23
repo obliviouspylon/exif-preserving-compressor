@@ -12,2377 +12,55 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
   <title>EXIF-preserving Photo Compressor (In-Browser)</title>
 
-  <!-- Google Fonts: Outfit -->
   <link href="fonts/outfit.css" rel="stylesheet">
+  <link href="app.css" rel="stylesheet">
   <link href="immich.css" rel="stylesheet">
   <link href="metadata.css" rel="stylesheet">
-
-
-
-  <style>
-    :root {
-      --bg-color: #06070d;
-      --card-bg: rgba(15, 18, 36, 0.7);
-      --card-border: rgba(255, 255, 255, 0.08);
-      --text-main: #f3f4f6;
-      --text-muted: #9ca3af;
-      --primary: #6366f1;
-      --primary-hover: #818cf8;
-      --primary-glow: rgba(99, 102, 241, 0.3);
-      --purple: #a855f7;
-      --purple-hover: #c084fc;
-      --purple-glow: rgba(168, 85, 247, 0.3);
-      --success: #10b981;
-      --success-glow: rgba(16, 185, 129, 0.3);
-      --error: #ef4444;
-      --accent-grad: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
-      --blue-grad: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
-      --green-grad: linear-gradient(135deg, #059669 0%, #10b981 100%);
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background-color: var(--bg-color);
-      background-image:
-        radial-gradient(circle at 10% 20%, rgba(99, 102, 241, 0.08) 0%, transparent 40%),
-        radial-gradient(circle at 90% 80%, rgba(168, 85, 247, 0.08) 0%, transparent 40%);
-      color: var(--text-main);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-start;
-      padding: 40px 20px;
-      line-height: 1.5;
-      overflow-x: hidden;
-    }
-
-    /* Browsers give form controls the system font unless told otherwise. */
-    button,
-    input,
-    select,
-    textarea {
-      font-family: inherit;
-    }
-
-    .container {
-      width: 100%;
-      max-width: var(--container-max-width, 1200px);
-      display: flex;
-      flex-direction: column;
-      gap: 24px;
-      transition: max-width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    header {
-      text-align: center;
-      margin-bottom: 8px;
-    }
-
-    h1 {
-      font-size: 2.5rem;
-      font-weight: 700;
-      background: var(--accent-grad);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      margin-bottom: 8px;
-      letter-spacing: -0.025em;
-    }
-
-    p.muted {
-      color: var(--text-muted);
-      font-size: 1.1rem;
-      font-weight: 400;
-    }
-
-    /* Steps Layout Wrapper */
-    .view-section {
-      display: none;
-      width: 100%;
-      animation: fadeIn 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-    }
-
-    .view-section.active {
-      display: block;
-    }
-
-    @keyframes fadeIn {
-      from {
-        opacity: 0;
-        transform: translateY(12px);
-      }
-
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    /* Card System */
-    .card {
-      background: var(--card-bg);
-      backdrop-filter: blur(24px);
-      -webkit-backdrop-filter: blur(24px);
-      border: 1px solid var(--card-border);
-      border-radius: 24px;
-      padding: 32px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-      transition: border-color 0.3s ease, box-shadow 0.3s ease;
-    }
-
-    .card:hover {
-      border-color: rgba(255, 255, 255, 0.12);
-    }
-
-    /* ---------------------------------
-       VIEW 1: UPLOAD VIEW
-       --------------------------------- */
-    .dropzone {
-      border: 2px dashed rgba(255, 255, 255, 0.15);
-      border-radius: 20px;
-      padding: 48px 24px;
-      text-align: center;
-      background: rgba(255, 255, 255, 0.01);
-      cursor: pointer;
-      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 16px;
-    }
-
-    .dropzone:hover,
-    .dropzone.dragover {
-      border-color: var(--primary);
-      background: rgba(139, 92, 246, 0.05);
-      box-shadow: 0 0 24px rgba(139, 92, 246, 0.15);
-    }
-
-    .dropzone svg {
-      width: 64px;
-      height: 64px;
-      stroke: var(--text-muted);
-      transition: stroke 0.3s ease, transform 0.3s ease;
-    }
-
-    .dropzone:hover svg,
-    .dropzone.dragover svg {
-      stroke: var(--primary-hover);
-      transform: translateY(-6px);
-    }
-
-    .dropzone p {
-      font-size: 1.1rem;
-      color: var(--text-muted);
-    }
-
-    .dropzone span {
-      color: var(--text-main);
-      font-weight: 600;
-      text-decoration: underline;
-    }
-
-    #files-input {
-      display: none;
-    }
-
-    /* Upload Progress Box */
-    .upload-progress-container {
-      display: none;
-      flex-direction: column;
-      gap: 8px;
-      margin-top: 16px;
-    }
-
-    .progress-bar-bg {
-      width: 100%;
-      height: 8px;
-      background: rgba(255, 255, 255, 0.08);
-      border-radius: 4px;
-      overflow: hidden;
-    }
-
-    .progress-bar-fill {
-      width: 0%;
-      height: 100%;
-      background: var(--accent-grad);
-      transition: width 0.1s ease;
-    }
-
-    .progress-text {
-      font-size: 0.9rem;
-      color: var(--text-muted);
-      display: flex;
-      justify-content: space-between;
-    }
-
-    /* Files Queue List */
-    .queue-title {
-      font-size: 1.1rem;
-      font-weight: 600;
-      margin-bottom: 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .queue-container {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      max-height: 320px;
-      overflow-y: auto;
-      padding-right: 6px;
-      margin-bottom: 24px;
-    }
-
-    .queue-container::-webkit-scrollbar {
-      width: 6px;
-    }
-
-    .queue-container::-webkit-scrollbar-track {
-      background: rgba(255, 255, 255, 0.02);
-      border-radius: 3px;
-    }
-
-    .queue-container::-webkit-scrollbar-thumb {
-      background: rgba(255, 255, 255, 0.12);
-      border-radius: 3px;
-    }
-
-    .queue-container::-webkit-scrollbar-thumb:hover {
-      background: rgba(255, 255, 255, 0.25);
-    }
-
-    .queue-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 14px 20px;
-      background: rgba(255, 255, 255, 0.02);
-      border: 1px solid rgba(255, 255, 255, 0.04);
-      border-radius: 16px;
-      animation: slideIn 0.3s ease forwards;
-    }
-
-    @keyframes slideIn {
-      from {
-        opacity: 0;
-        transform: translateY(10px);
-      }
-
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    .queue-info {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      min-width: 0;
-    }
-
-    .queue-icon {
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
-      background: rgba(99, 102, 241, 0.1);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .queue-icon svg {
-      width: 22px;
-      height: 22px;
-      stroke: var(--primary-hover);
-    }
-
-    .queue-details {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-    }
-
-    .queue-name {
-      font-size: 0.95rem;
-      font-weight: 550;
-      color: var(--text-main);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .queue-size {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-    }
-
-    .btn-icon-danger {
-      background: transparent;
-      border: none;
-      cursor: pointer;
-      width: 32px;
-      height: 32px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: background-color 0.2s, stroke 0.2s;
-    }
-
-    .btn-icon-danger:hover {
-      background: rgba(239, 68, 68, 0.12);
-    }
-
-    .btn-icon-danger svg {
-      width: 18px;
-      height: 18px;
-      stroke: var(--text-muted);
-    }
-
-    .btn-icon-danger:hover svg {
-      stroke: var(--error);
-    }
-
-    /* Start Button styling */
-    .action-btn-large {
-      background: var(--accent-grad);
-      color: white;
-      border: 0;
-      border-radius: 16px;
-      padding: 18px;
-      font-size: 1.1rem;
-      font-weight: 700;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      box-shadow: 0 4px 18px var(--primary-glow);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      width: 100%;
-    }
-
-    .action-btn-large:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 8px 26px var(--primary-glow);
-      filter: brightness(1.1);
-    }
-
-    .action-btn-large:active {
-      transform: translateY(1px);
-    }
-
-    .action-btn-large:disabled {
-      background: rgba(255, 255, 255, 0.08);
-      color: var(--text-muted);
-      box-shadow: none;
-      cursor: not-allowed;
-      transform: none;
-      filter: none;
-    }
-
-    /* ---------------------------------
-       VIEW 2: COMPARE & PROCESS VIEW (WIZARD)
-       --------------------------------- */
-    .wizard-card {
-      padding: 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-    }
-
-    /* Header in Wizard */
-    .wizard-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-
-    .wizard-title-group {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .wizard-step-indicator {
-      font-size: 0.75rem;
-      text-transform: uppercase;
-      font-weight: 700;
-      color: var(--purple-hover);
-      background: rgba(168, 85, 247, 0.1);
-      border: 1px solid rgba(168, 85, 247, 0.2);
-      border-radius: 8px;
-      padding: 5px 10px;
-      letter-spacing: 0.05em;
-      line-height: 1;
-    }
-
-    .wizard-file-name {
-      font-size: 1.15rem;
-      font-weight: 600;
-      max-width: 400px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      color: var(--text-main);
-    }
-
-    /* Interactive Comparison Layout */
-    .split-comparison {
-      display: flex;
-      width: 100%;
-      height: 550px;
-      min-height: 350px;
-      max-height: 85vh;
-      gap: 16px;
-      position: relative;
-      resize: vertical;
-      overflow: hidden;
-    }
-
-    .viewport {
-      flex: 1;
-      height: 100%;
-      background-color: #030408;
-      background-image:
-        linear-gradient(45deg, #090a0f 25%, transparent 25%),
-        linear-gradient(-45deg, #090a0f 25%, transparent 25%),
-        linear-gradient(45deg, transparent 75%, #090a0f 75%),
-        linear-gradient(-45deg, transparent 75%, #090a0f 75%);
-      background-size: 20px 20px;
-      background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      border-radius: 16px;
-      position: relative;
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .viewport-label {
-      position: absolute;
-      top: 16px;
-      left: 16px;
-      background: rgba(6, 7, 13, 0.8);
-      backdrop-filter: blur(8px);
-      padding: 6px 12px;
-      border-radius: 8px;
-      font-size: 0.85rem;
-      font-weight: 600;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      z-index: 10;
-      pointer-events: none;
-    }
-
-    .size-badge {
-      position: absolute;
-      bottom: 16px;
-      right: 16px;
-      background: rgba(15, 18, 36, 0.85);
-      backdrop-filter: blur(8px);
-      padding: 6px 14px;
-      border-radius: 20px;
-      font-size: 0.9rem;
-      font-weight: 700;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      z-index: 10;
-      pointer-events: none;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .size-badge.savings {
-      color: var(--success);
-      border-color: rgba(16, 185, 129, 0.2);
-    }
-
-    .size-badge.bloated {
-      color: var(--error);
-      border-color: rgba(239, 68, 68, 0.2);
-    }
-
-    .panel-notice.warning {
-      border: 1px solid rgba(239, 68, 68, 0.25);
-      background: rgba(239, 68, 68, 0.05);
-      border-radius: 12px;
-      padding: 12px;
-      color: var(--text-main);
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 6px;
-    }
-
-    .panel-notice.warning svg {
-      stroke: var(--error);
-      width: 20px;
-      height: 20px;
-    }
-
-    /* Image layers. viewport.js sets each wrapper's transform from the shared
-       viewport state, so one transform maps image pixels to screen pixels. */
-    .image-wrapper {
-      position: absolute;
-      left: 0;
-      top: 0;
-      transform-origin: 0 0;
-      pointer-events: none;
-      visibility: hidden;
-      /* Pointer interactions managed by comparison container */
-    }
-
-    .image-wrapper img {
-      display: block;
-      max-width: none;
-      user-select: none;
-      -webkit-user-drag: none;
-    }
-
-    /* Comparison toolbar: mode selector and shared zoom */
-    .comparison-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-
-    .comparison-mode {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .comparison-toolbar-label {
-      font-size: 0.78rem;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-    }
-
-    .segmented {
-      display: inline-flex;
-      background: rgba(15, 18, 36, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 10px;
-      padding: 3px;
-      gap: 2px;
-    }
-
-    .segmented-btn {
-      background: transparent;
-      border: 0;
-      color: var(--text-muted);
-      font: inherit;
-      font-size: 0.85rem;
-      font-weight: 600;
-      padding: 6px 12px;
-      border-radius: 7px;
-      cursor: pointer;
-      min-height: 32px;
-    }
-
-    .segmented-btn:hover {
-      color: var(--text-main);
-      background: rgba(255, 255, 255, 0.06);
-    }
-
-    .segmented-btn.active {
-      color: var(--text-main);
-      background: rgba(139, 92, 246, 0.35);
-    }
-
-    button:focus-visible,
-    a:focus-visible,
-    summary:focus-visible,
-    input:focus-visible,
-    input[type="range"]:focus-visible,
-    [tabindex]:focus-visible,
-    .segmented-btn:focus-visible,
-    .zoom-btn:focus-visible,
-    .zoom-val:focus-visible,
-    .zoom-fit-btn:focus-visible {
-      outline: 2px solid var(--purple-hover);
-      outline-offset: 2px;
-    }
-
-    /* Single viewport for Slider and Difference */
-    .split-comparison.mode-side .viewport-single,
-    .split-comparison.mode-single #viewport-left,
-    .split-comparison.mode-single #viewport-right {
-      display: none;
-    }
-
-    .viewport-single .layer {
-      position: absolute;
-      inset: 0;
-      overflow: hidden;
-    }
-
-    /* The candidate layer carries its own checkerboard, so transparent
-       candidate pixels never show the original underneath (spec 1.3). */
-    .viewport-single .layer-candidate {
-      background: inherit;
-    }
-
-    /* --split is the share of the pane, from the left, that shows the
-       original. 0% shows all candidate, 100% all original (spec 1.3). */
-    .viewport-single {
-      --split: 50%;
-    }
-
-    .viewport-single[data-mode="slider"] .layer-candidate {
-      clip-path: inset(0 0 0 var(--split));
-    }
-
-    /* A 24 px wide hit area around the 2 px line. Dragging it moves the
-       divider and never pans the image. */
-    .split-divider {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: var(--split);
-      width: 24px;
-      margin-left: -12px;
-      cursor: ew-resize;
-      touch-action: none;
-      z-index: 5;
-      display: none;
-    }
-
-    .split-divider::before {
-      content: "";
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 11px;
-      width: 2px;
-      background: rgba(255, 255, 255, 0.9);
-      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
-    }
-
-    .split-grip {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      width: 44px;
-      height: 44px;
-      transform: translate(-50%, -50%);
-      border-radius: 50%;
-      background: rgba(15, 18, 36, 0.9);
-      border: 2px solid rgba(255, 255, 255, 0.9);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #fff;
-    }
-
-    .split-grip svg {
-      width: 22px;
-      height: 22px;
-    }
-
-    .split-divider.dragging .split-grip {
-      background: var(--purple-hover);
-    }
-
-    .view-tools {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      background: rgba(15, 18, 36, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 10px;
-      padding: 4px 10px;
-    }
-
-    .view-tools[hidden] {
-      display: none;
-    }
-
-    .view-tools input[type="range"] {
-      width: 120px;
-      accent-color: var(--purple-hover);
-    }
-
-    .view-tools input[type="range"]:focus-visible {
-      outline: 2px solid var(--purple-hover);
-      outline-offset: 2px;
-    }
-
-    .view-tools-value {
-      min-width: 3.2em;
-      font-size: 0.85rem;
-      font-variant-numeric: tabular-nums;
-      color: var(--text-main);
-    }
-
-    .viewport-single[data-mode="slider"] .split-divider {
-      display: block;
-    }
-
-    .viewport-single[data-mode="difference"] .layer-original,
-    .viewport-single[data-mode="difference"] .viewport-label:not(.at-right) {
-      display: none;
-    }
-
-    /* Difference mode: the map replaces the candidate image. */
-    .diff-canvas {
-      display: none;
-    }
-
-    .viewport-single[data-mode="difference"] .layer-candidate img {
-      display: none;
-    }
-
-    .viewport-single[data-mode="difference"] .diff-canvas {
-      display: block;
-    }
-
-    .viewport-single[data-mode="difference"] .layer-candidate {
-      background: #000;
-    }
-
-    /* Nearest-neighbour pixels from 100% up, so single changed pixels stay
-       sharp when inspected. */
-    .diff-canvas.pixelated {
-      image-rendering: pixelated;
-    }
-
-    .viewport-single[data-mode="difference"].show-original .layer-original {
-      display: block;
-    }
-
-    .viewport-single[data-mode="difference"].show-original .layer-candidate {
-      display: none;
-    }
-
-    .diff-legend {
-      position: absolute;
-      left: 50%;
-      bottom: 16px;
-      transform: translateX(-50%);
-      z-index: 6;
-      max-width: min(360px, 46%);
-      padding: 8px 12px;
-      border-radius: 10px;
-      background: rgba(15, 18, 36, 0.88);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      font-size: 0.78rem;
-      color: var(--text-main);
-      pointer-events: none;
-    }
-
-    .diff-legend[hidden] {
-      display: none;
-    }
-
-    .diff-legend-bar {
-      height: 8px;
-      border-radius: 4px;
-      background: linear-gradient(to right, #000, #fff);
-      border: 1px solid rgba(255, 255, 255, 0.3);
-      margin-bottom: 6px;
-    }
-
-    .segmented-compact .segmented-btn {
-      padding: 4px 8px;
-      min-height: 28px;
-    }
-
-    .viewport-label.at-right {
-      left: auto;
-      right: 16px;
-    }
-
-    .size-badge.at-left {
-      right: auto;
-      left: 16px;
-    }
-
-    .analysis-row {
-      margin: 12px 2px 0;
-      font-size: 0.9rem;
-      color: var(--text-muted);
-    }
-
-    .analysis-line {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 6px 12px;
-      min-height: 22px;
-    }
-
-    .analysis-sizes:empty {
-      display: none;
-    }
-
-    .analysis-sizes strong {
-      color: var(--text-main);
-      font-weight: 600;
-    }
-
-    .analysis-sizes .grew {
-      color: var(--error);
-    }
-
-    .analysis-sizes .saved {
-      color: var(--success);
-    }
-
-    .advanced-stats {
-      margin-top: 6px;
-    }
-
-    /* PL02: PNG conversion */
-    .tbl-converted {
-      font-size: 0.75rem;
-      color: var(--text-muted);
-    }
-
-    .format-group {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      margin-bottom: 14px;
-    }
-
-    .format-group[hidden] {
-      display: none;
-    }
-
-    .format-group select,
-    .convert-form select {
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--text-main);
-      border: 1px solid var(--card-border);
-      border-radius: 8px;
-      padding: 6px 8px;
-      font: inherit;
-      font-size: 0.85rem;
-      max-width: 260px;
-    }
-
-    .format-group select option,
-    .convert-form select option {
-      color: #111;
-    }
-
-    .mozjpeg-row {
-      display: grid;
-      grid-template-columns: auto 1fr;
-      align-items: center;
-      column-gap: 8px;
-      margin-top: 10px;
-      font-size: 0.82rem;
-      color: var(--text-muted);
-    }
-
-    .mozjpeg-row[hidden] {
-      display: none;
-    }
-
-    .mozjpeg-row input {
-      width: 15px;
-      height: 15px;
-      cursor: pointer;
-      accent-color: var(--purple);
-    }
-
-    .mozjpeg-row label {
-      text-transform: none;
-      font-size: 0.82rem;
-      font-weight: 500;
-      cursor: pointer;
-    }
-
-    .mozjpeg-row .format-note {
-      grid-column: 2;
-    }
-
-    .format-note:empty {
-      display: none;
-    }
-
-    .format-note {
-      margin: 0;
-      font-size: 0.8rem;
-      color: var(--text-muted);
-    }
-
-    .convert-dialog {
-      /* The page resets margins; a modal dialog centres with auto margins. */
-      margin: auto;
-      max-width: min(560px, 92vw);
-      max-height: 85vh;
-      background: #14141c;
-      color: var(--text-main);
-      border: 1px solid var(--card-border);
-      border-radius: 14px;
-      padding: 20px;
-    }
-
-    .convert-dialog::backdrop {
-      background: rgba(0, 0, 0, 0.6);
-    }
-
-    .convert-form {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      font-size: 0.85rem;
-    }
-
-    .convert-form h2 {
-      margin: 0;
-      font-size: 1.1rem;
-    }
-
-    .convert-intro {
-      margin: 0;
-      color: var(--text-muted);
-    }
-
-    .convert-background-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .convert-background-row[hidden] {
-      display: none;
-    }
-
-    .convert-list {
-      margin: 0;
-      padding: 0;
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      overflow-y: auto;
-      max-height: 45vh;
-    }
-
-    .convert-list > li {
-      border: 1px solid var(--card-border);
-      border-radius: 10px;
-      padding: 8px 10px;
-    }
-
-    .convert-list .convert-file {
-      font-weight: 600;
-      overflow-wrap: anywhere;
-    }
-
-    .convert-list ul {
-      margin: 4px 0 0;
-      padding-left: 18px;
-    }
-
-    .convert-list .convert-refused {
-      color: var(--error);
-    }
-
-    .convert-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-    }
-
-    .convert-actions .nav-btn {
-      padding: 8px 16px;
-      font-size: 0.85rem;
-    }
-
-    .convert-confirm {
-      border-color: var(--purple);
-    }
-
-    /* Phase 2 O04: optimizer panel */
-    .optimizer-group {
-      margin-top: 16px;
-      padding-top: 14px;
-      border-top: 1px solid var(--card-border);
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      font-size: 0.85rem;
-    }
-
-    /* .nav-btn sets display, which would override the hidden attribute. */
-    .optimizer-group [hidden],
-    .batch-optimizer [hidden] {
-      display: none !important;
-    }
-
-    .batch-optimizer {
-      width: 100%;
-      max-width: 180px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      font-size: 0.75rem;
-      color: var(--text-muted);
-    }
-
-    .batch-optimizer .batch-btn {
-      padding: 6px 10px;
-      font-size: 0.75rem;
-      border-radius: 8px;
-      justify-content: center;
-      width: 100%;
-    }
-
-    .batch-controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-    }
-
-    .batch-optimizer .batch-controls .batch-btn {
-      width: auto;
-      flex: 1 1 auto;
-      padding: 5px 8px;
-    }
-
-    .batch-status {
-      margin: 0;
-      line-height: 1.35;
-    }
-
-    .batch-status:empty {
-      display: none;
-    }
-
-    .batch-summary {
-      margin: 0;
-      display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 2px 8px;
-      line-height: 1.35;
-    }
-
-    .batch-summary dt {
-      margin: 0;
-    }
-
-    .batch-summary dd {
-      margin: 0;
-      text-align: right;
-      color: var(--text-main);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .batch-summary .batch-note {
-      grid-column: 1 / -1;
-      margin-top: 4px;
-    }
-
-    /* Optimizer state on a filmstrip thumbnail: a dot in the corner. */
-    .filmstrip-item[data-opt-state="recommended"]::after,
-    .filmstrip-item[data-opt-state="optimizing"]::after,
-    .filmstrip-item[data-opt-state="queued"]::after,
-    .filmstrip-item[data-opt-state="no-qualifying-result"]::after,
-    .filmstrip-item[data-opt-state="needs-review"]::after,
-    .filmstrip-item[data-opt-state="failed"]::after {
-      content: '';
-      position: absolute;
-      left: 4px;
-      bottom: 4px;
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      border: 1.5px solid rgba(0, 0, 0, 0.6);
-      pointer-events: none;
-    }
-
-    .filmstrip-item[data-opt-state="recommended"]::after { background: #10b981; }
-    .filmstrip-item[data-opt-state="optimizing"]::after { background: #a78bfa; }
-    .filmstrip-item[data-opt-state="queued"]::after { background: #64748b; }
-    .filmstrip-item[data-opt-state="no-qualifying-result"]::after,
-    .filmstrip-item[data-opt-state="needs-review"]::after { background: #f59e0b; }
-    .filmstrip-item[data-opt-state="failed"]::after { background: #ef4444; }
-
-    .optimizer-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .optimizer-btn {
-      padding: 8px 14px;
-      font-size: 0.85rem;
-      font-family: inherit;
-    }
-
-    .optimizer-estimate,
-    .optimizer-policy-summary,
-    .optimizer-fixed {
-      color: var(--text-muted);
-      font-size: 0.8rem;
-      margin: 0;
-    }
-
-    .optimizer-form {
-      display: grid;
-      grid-template-columns: 1fr 10em;
-      gap: 6px 12px;
-      align-items: center;
-      margin: 8px 0;
-    }
-
-    .optimizer-form label {
-      text-transform: none;
-      font-size: 0.8rem;
-      font-weight: 500;
-      color: var(--text-muted);
-    }
-
-    .optimizer-form input[type="number"],
-    .optimizer-form select {
-      font: inherit;
-      font-size: 0.82rem;
-      color: var(--text-main);
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 8px;
-      padding: 4px 8px;
-      min-width: 0;
-    }
-
-    .optimizer-form select option {
-      background: #0f1224;
-    }
-
-    .optimizer-form-wide {
-      grid-column: 1 / -1;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .optimizer-errors {
-      color: var(--error);
-      font-size: 0.8rem;
-      margin: 4px 0 0;
-    }
-
-    .optimizer-status {
-      margin: 0;
-      line-height: 1.45;
-    }
-
-    .optimizer-status[data-status="recommended"] strong {
-      color: var(--success);
-    }
-
-    .optimizer-table-wrap {
-      overflow-x: auto;
-      margin-top: 8px;
-    }
-
-    .optimizer-table {
-      border-collapse: collapse;
-      font-size: 0.78rem;
-      font-variant-numeric: tabular-nums;
-      width: 100%;
-    }
-
-    .optimizer-table th,
-    .optimizer-table td {
-      text-align: left;
-      padding: 4px 8px;
-      border-bottom: 1px solid var(--card-border);
-      vertical-align: top;
-    }
-
-    .optimizer-table td:nth-child(-n+6) {
-      white-space: nowrap;
-    }
-
-    .optimizer-table th {
-      color: var(--text-muted);
-      font-weight: 500;
-    }
-
-    .optimizer-table tr.recommended td {
-      color: var(--success);
-    }
-
-    .opt-view-btn {
-      font: inherit;
-      color: var(--text-main);
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 6px;
-      padding: 2px 8px;
-      cursor: pointer;
-    }
-
-    .visually-hidden {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0 0 0 0);
-      white-space: nowrap;
-    }
-
-    .advanced-stats summary {
-      cursor: pointer;
-      width: fit-content;
-      font-size: 0.82rem;
-      color: var(--text-muted);
-      border-radius: 6px;
-      padding: 2px 4px;
-      margin-left: -4px;
-    }
-
-    .advanced-stats summary:focus-visible {
-      outline: 2px solid var(--purple-hover);
-      outline-offset: 2px;
-    }
-
-    .advanced-stats-list {
-      display: grid;
-      grid-template-columns: max-content 1fr;
-      gap: 4px 16px;
-      margin: 8px 0 0;
-      padding: 12px 14px;
-      border-radius: 12px;
-      background: rgba(15, 18, 36, 0.6);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      font-size: 0.82rem;
-    }
-
-    .advanced-stats-list dt {
-      color: var(--text-muted);
-    }
-
-    .advanced-stats-list dd {
-      margin: 0;
-      color: var(--text-main);
-      font-variant-numeric: tabular-nums;
-      overflow-wrap: anywhere;
-    }
-
-    .analysis-score strong {
-      color: var(--text-main);
-      font-weight: 600;
-    }
-
-    .sample-row {
-      margin: 12px 0 0;
-      color: var(--text-muted);
-      font-size: 0.85rem;
-      text-align: center;
-    }
-
-    .sample-btn {
-      background: none;
-      border: none;
-      padding: 0;
-      color: var(--primary, #60a5fa);
-      font: inherit;
-      text-decoration: underline;
-      cursor: pointer;
-    }
-
-    .sample-btn:disabled {
-      cursor: wait;
-      opacity: 0.6;
-    }
-
-    .sample-note {
-      display: block;
-      margin-top: 4px;
-      font-size: 0.8rem;
-    }
-
-    .analysis-secondary {
-      color: var(--text-muted, #94a3b8);
-    }
-
-    .analysis-warning {
-      color: #fbbf24;
-      font-size: 0.82rem;
-    }
-
-    .analysis-scope {
-      padding: 2px 8px;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      font-size: 0.78rem;
-    }
-
-    .analysis-scope:empty {
-      display: none;
-    }
-
-    .analysis-row[data-status="unavailable"] .analysis-score,
-    .analysis-row[data-status="error"] .analysis-score {
-      color: #fbbf24;
-    }
-
-    .analysis-row[data-stale="true"] .analysis-score {
-      opacity: 0.6;
-    }
-
-    .mode-notice {
-      position: absolute;
-      left: 50%;
-      top: 16px;
-      transform: translateX(-50%);
-      max-width: min(420px, calc(100% - 280px));
-      background: rgba(15, 18, 36, 0.9);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 8px;
-      padding: 6px 12px;
-      font-size: 0.8rem;
-      line-height: 1.35;
-      color: var(--text-muted);
-      text-align: center;
-      z-index: 10;
-      pointer-events: none;
-    }
-
-    .mode-notice[hidden] {
-      display: none;
-    }
-
-    /* Zoom controls, in the comparison toolbar */
-    .zoom-toolbar {
-      background: rgba(15, 18, 36, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 10px;
-      padding: 4px 8px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .zoom-fit-btn {
-      background: rgba(255, 255, 255, 0.05);
-      border: 0;
-      color: var(--text-main);
-      font: inherit;
-      font-size: 0.8rem;
-      font-weight: 700;
-      height: 28px;
-      padding: 0 10px;
-      border-radius: 6px;
-      cursor: pointer;
-    }
-
-    .zoom-fit-btn:hover {
-      background: rgba(255, 255, 255, 0.15);
-    }
-
-    .zoom-btn {
-      background: rgba(255, 255, 255, 0.05);
-      border: 0;
-      color: var(--text-main);
-      width: 28px;
-      height: 28px;
-      border-radius: 6px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: background-color 0.2s, transform 0.1s;
-    }
-
-    .zoom-btn:hover {
-      background: rgba(255, 255, 255, 0.15);
-    }
-
-    .zoom-btn:active {
-      transform: scale(0.92);
-    }
-
-    .zoom-btn svg {
-      width: 16px;
-      height: 16px;
-      stroke: currentColor;
-    }
-
-    .zoom-val {
-      background: transparent;
-      border: 0;
-      font: inherit;
-      font-size: 0.85rem;
-      font-weight: 700;
-      width: 56px;
-      text-align: center;
-      color: var(--text-main);
-      cursor: pointer;
-      border-radius: 6px;
-      padding: 4px 0;
-    }
-
-    .zoom-val:hover {
-      background: rgba(255, 255, 255, 0.08);
-    }
-
-    /* Settings & Actions Grid */
-    .wizard-controls-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      align-items: stretch;
-    }
-
-    .settings-panel {
-      background: rgba(255, 255, 255, 0.02);
-      border: 1px solid rgba(255, 255, 255, 0.05);
-      padding: 20px;
-      border-radius: 18px;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      gap: 16px;
-    }
-
-    .slider-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .slider-label {
-      font-size: 0.9rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--text-muted);
-    }
-
-    .slider-val-badge {
-      font-size: 1rem;
-      font-weight: 700;
-      color: var(--purple-hover);
-      background: rgba(168, 85, 247, 0.12);
-      padding: 3px 10px;
-      border-radius: 6px;
-      border: 1px solid rgba(168, 85, 247, 0.2);
-    }
-
-    input[type="range"] {
-      -webkit-appearance: none;
-      width: 100%;
-      height: 6px;
-      background: rgba(255, 255, 255, 0.1);
-      border-radius: 3px;
-      outline: none;
-      margin: 8px 0;
-    }
-
-    input[type="range"]::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      background: var(--slider-color, var(--purple));
-      cursor: pointer;
-      transition: transform 0.15s ease, background-color 0.2s, box-shadow 0.2s;
-      box-shadow: 0 0 10px var(--slider-glow, var(--purple-glow));
-    }
-
-    input[type="range"]:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
-    input[type="range"]:disabled::-webkit-slider-thumb {
-      cursor: not-allowed;
-    }
-
-    input[type="range"]:disabled::-webkit-slider-thumb:hover {
-      transform: none;
-    }
-
-    input[type="range"]::-webkit-slider-thumb:hover {
-      background: var(--slider-color-hover, var(--purple-hover));
-      transform: scale(1.15);
-    }
-
-    .panel-notice {
-      font-size: 0.85rem;
-      color: var(--text-muted);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .panel-notice svg {
-      width: 16px;
-      height: 16px;
-      stroke: var(--success);
-      flex-shrink: 0;
-    }
-
-    /* Decision Acceptance Buttons */
-    .decisions-panel {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 12px;
-    }
-
-    .decisions-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      flex: 1;
-    }
-
-    .decision-btn {
-      flex: 1;
-      min-width: 125px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 16px;
-      padding: 16px;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-      background: rgba(255, 255, 255, 0.02);
-      color: var(--text-main);
-    }
-
-    .decision-btn:disabled {
-      cursor: not-allowed;
-      opacity: 0.55;
-    }
-
-    .decision-btn.accept-original {
-      border-color: rgba(37, 99, 235, 0.2);
-    }
-
-    .decision-btn.accept-original:hover {
-      background: rgba(37, 99, 235, 0.08);
-      border-color: rgba(37, 99, 235, 0.5);
-      box-shadow: 0 0 16px rgba(37, 99, 235, 0.15);
-    }
-
-    .decision-btn.accept-original.selected {
-      background: var(--blue-grad);
-      border-color: transparent;
-      box-shadow: 0 8px 20px rgba(37, 99, 235, 0.3);
-      color: white;
-    }
-
-    .decision-btn.accept-compressed {
-      border-color: rgba(16, 185, 129, 0.2);
-    }
-
-    .decision-btn.accept-compressed:hover {
-      background: rgba(16, 185, 129, 0.08);
-      border-color: rgba(16, 185, 129, 0.5);
-      box-shadow: 0 0 16px rgba(16, 185, 129, 0.15);
-    }
-
-    .decision-btn.accept-compressed.selected {
-      background: var(--green-grad);
-      border-color: transparent;
-      box-shadow: 0 8px 20px rgba(16, 185, 129, 0.3);
-      color: white;
-    }
-
-    .stats-row[hidden],
-    .decision-btn[hidden] {
-      display: none;
-    }
-
-    .decision-btn.accept-metadata {
-      border-color: rgba(37, 99, 235, 0.2);
-    }
-
-    .decision-btn.accept-metadata:hover {
-      background: rgba(37, 99, 235, 0.08);
-      border-color: rgba(37, 99, 235, 0.5);
-    }
-
-    .decision-btn.accept-metadata.selected {
-      background: var(--blue-grad);
-      border-color: transparent;
-      color: white;
-    }
-
-    .decision-btn.recommended {
-      border: 2px solid var(--success);
-      box-shadow: 0 0 14px rgba(16, 185, 129, 0.25);
-    }
-
-    .decision-btn.recommended:hover {
-      background: rgba(16, 185, 129, 0.06);
-      box-shadow: 0 0 18px rgba(16, 185, 129, 0.35);
-    }
-
-    .decision-btn-title {
-      font-size: 0.95rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.025em;
-    }
-
-    .decision-btn-desc {
-      font-size: 0.8rem;
-      opacity: 0.8;
-    }
-
-    .navigation-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .nav-btn {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      color: var(--text-main);
-      border-radius: 12px;
-      padding: 10px 18px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.9rem;
-      font-weight: 600;
-      transition: all 0.2s;
-    }
-
-    .nav-btn:hover {
-      background: rgba(255, 255, 255, 0.12);
-      border-color: rgba(255, 255, 255, 0.15);
-    }
-
-    .nav-btn:disabled {
-      opacity: 0.3;
-      cursor: not-allowed;
-      pointer-events: none;
-    }
-
-    .keyboard-shortcuts-info {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      text-align: center;
-      margin-top: 4px;
-    }
-
-    .keyboard-shortcuts-info kbd {
-      background: rgba(255, 255, 255, 0.1);
-      border-radius: 3px;
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      padding: 1px 5px;
-      margin: 0 2px;
-      font-family: inherit;
-      color: var(--text-main);
-    }
-
-    /* Filmstrip Carousel Box */
-    .filmstrip-container {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      background: rgba(255, 255, 255, 0.025);
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      border-radius: 20px;
-      padding: 16px;
-      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.3);
-    }
-
-    .filmstrip-label {
-      font-size: 0.85rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      letter-spacing: 0.05em;
-    }
-
-    .filmstrip {
-      position: relative;
-      display: flex;
-      gap: 10px;
-      overflow-x: auto;
-      padding-bottom: 8px;
-      scroll-behavior: smooth;
-    }
-
-    .filmstrip::-webkit-scrollbar {
-      height: 6px;
-    }
-
-    .filmstrip::-webkit-scrollbar-track {
-      background: rgba(255, 255, 255, 0.01);
-      border-radius: 3px;
-    }
-
-    .filmstrip::-webkit-scrollbar-thumb {
-      background: rgba(255, 255, 255, 0.08);
-      border-radius: 3px;
-    }
-
-    .filmstrip::-webkit-scrollbar-thumb:hover {
-      background: rgba(255, 255, 255, 0.15);
-    }
-
-    .filmstrip-item {
-      padding: 0;
-      font: inherit;
-      color: inherit;
-      width: 76px;
-      height: 76px;
-      border-radius: 12px;
-      border: 2px solid rgba(255, 255, 255, 0.1);
-      overflow: hidden;
-      flex-shrink: 0;
-      cursor: pointer;
-      position: relative;
-      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-      background: #000;
-    }
-
-    .filmstrip-item img {
-      display: block;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      opacity: 0.6;
-      transition: opacity 0.2s;
-    }
-
-    .filmstrip-item:hover img,
-    .filmstrip-item.active img {
-      opacity: 1;
-    }
-
-    .filmstrip-item.active {
-      border-color: var(--purple-hover);
-      box-shadow: 0 0 10px var(--purple-glow);
-      transform: translateY(-2px);
-    }
-
-    /* Decision indicator overlay on filmstrip */
-    .filmstrip-item-badge {
-      position: absolute;
-      top: 4px;
-      right: 4px;
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.65rem;
-      font-weight: 700;
-      color: white;
-      z-index: 12;
-      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
-    }
-
-    .filmstrip-item-badge.org {
-      background: #2563eb;
-    }
-
-    .filmstrip-item-badge.cmp {
-      background: #10b981;
-    }
-
-    /* ---------------------------------
-       VIEW 3: SUMMARY & DOWNLOAD VIEW
-       --------------------------------- */
-    .summary-grid {
-      display: grid;
-      grid-template-columns: 1fr 2fr;
-      gap: 24px;
-    }
-
-    .stats-card {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 20px;
-    }
-
-    .stats-main {
-      text-align: center;
-      padding: 16px 0;
-    }
-
-    .stats-big-number {
-      font-size: 3.5rem;
-      font-weight: 800;
-      /* summary.js sets the colour: green with savings, neutral without. */
-      color: var(--success);
-      line-height: 1.1;
-      margin-bottom: 8px;
-    }
-
-    .stats-desc {
-      font-size: 1rem;
-      color: var(--text-muted);
-    }
-
-    .stats-list {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .stats-row {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.95rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-      padding-bottom: 8px;
-    }
-
-    .stats-val {
-      font-weight: 600;
-    }
-
-    .summary-buttons {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      margin-top: 10px;
-    }
-
-    /* Summary Table Card */
-    .table-card {
-      padding: 24px;
-      overflow-x: auto;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      text-align: left;
-      font-size: 0.95rem;
-    }
-
-    th {
-      font-weight: 600;
-      color: var(--text-muted);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      padding: 12px 16px;
-      text-transform: uppercase;
-      font-size: 0.75rem;
-      letter-spacing: 0.05em;
-    }
-
-    td {
-      padding: 14px 16px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-      vertical-align: middle;
-    }
-
-    .tbl-name {
-      font-weight: 550;
-      max-width: 200px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .tbl-badge {
-      display: inline-block;
-      padding: 3px 8px;
-      border-radius: 6px;
-      font-size: 0.75rem;
-      font-weight: 700;
-      text-transform: uppercase;
-    }
-
-    .tbl-badge.original {
-      background: rgba(37, 99, 235, 0.12);
-      color: #3b82f6;
-      border: 1px solid rgba(37, 99, 235, 0.2);
-    }
-
-    .tbl-badge.compressed {
-      background: rgba(16, 185, 129, 0.12);
-      color: #34d399;
-      border: 1px solid rgba(16, 185, 129, 0.2);
-    }
-
-    .tbl-action-edit {
-      color: var(--purple-hover);
-      text-decoration: underline;
-      cursor: pointer;
-      background: none;
-      border: 0;
-      font-size: 0.9rem;
-      font-weight: 500;
-    }
-
-    .tbl-action-edit:hover {
-      color: white;
-    }
-
-    /* General Utilities */
-    .status-banner {
-      border-radius: 12px;
-      padding: 14px 18px;
-      font-size: 0.95rem;
-      font-weight: 550;
-      display: none;
-      align-items: center;
-      gap: 10px;
-      animation: fadeIn 0.2s ease;
-      margin-top: 16px;
-    }
-
-    .status-banner.processing {
-      display: flex;
-      background: rgba(168, 85, 247, 0.1);
-      border: 1px solid rgba(168, 85, 247, 0.2);
-      color: var(--purple-hover);
-    }
-
-    .status-banner.success {
-      display: flex;
-      background: rgba(16, 185, 129, 0.1);
-      border: 1px solid rgba(16, 185, 129, 0.2);
-      color: #34d399;
-    }
-
-    .status-banner.error {
-      display: flex;
-      background: rgba(239, 68, 68, 0.1);
-      border: 1px solid rgba(239, 68, 68, 0.2);
-      color: #f87171;
-    }
-
-    .spinner {
-      width: 18px;
-      height: 18px;
-      border: 2px solid currentColor;
-      border-bottom-color: transparent;
-      border-radius: 50%;
-      display: inline-block;
-      animation: rotation 0.8s linear infinite;
-    }
-
-    @keyframes rotation {
-      0% {
-        transform: rotate(0deg);
-      }
-
-      100% {
-        transform: rotate(360deg);
-      }
-    }
-
-    /* Sync layout responsive adjustment */
-    @media (max-width: 900px) {
-      .split-comparison {
-        flex-direction: column;
-        height: 750px;
-      }
-
-      .split-comparison.mode-single {
-        height: 420px;
-      }
-
-      .mode-notice {
-        max-width: calc(100% - 32px);
-        top: auto;
-        bottom: 60px;
-      }
-
-      .wizard-controls-grid {
-        grid-template-columns: 1fr;
-      }
-
-      .summary-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    /* Floating Hotkeys Legend Drawer */
-    .hotkeys-toggle-btn {
-      position: fixed;
-      top: 24px;
-      right: 24px;
-      width: 42px;
-      height: 42px;
-      border-radius: 50%;
-      background: rgba(15, 18, 36, 0.75);
-      border: 1px solid var(--card-border);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      color: var(--text-main);
-      font-size: 1.25rem;
-      font-weight: 700;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 100;
-      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-    }
-
-    .hotkeys-toggle-btn:hover {
-      border-color: var(--purple-hover);
-      box-shadow: 0 0 16px var(--purple-glow);
-      transform: scale(1.08);
-    }
-
-    .hotkeys-drawer {
-      position: fixed;
-      top: 80px;
-      right: 24px;
-      width: 290px;
-      background: rgba(10, 12, 26, 0.85);
-      backdrop-filter: blur(24px);
-      -webkit-backdrop-filter: blur(24px);
-      border: 1px solid var(--card-border);
-      border-radius: 20px;
-      padding: 22px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
-      z-index: 99;
-      transform: translateX(120%);
-      opacity: 0;
-      transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-      pointer-events: none;
-    }
-
-    .hotkeys-drawer.open {
-      transform: translateX(0);
-      opacity: 1;
-      pointer-events: auto;
-    }
-
-    .hotkeys-drawer-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 16px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      padding-bottom: 8px;
-    }
-
-    .hotkeys-drawer-title {
-      font-size: 0.85rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--purple-hover);
-    }
-
-    .hotkeys-list {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .hotkey-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 0.88rem;
-    }
-
-    .hotkey-label {
-      color: var(--text-muted);
-      font-weight: 500;
-    }
-
-    .hotkey-keys {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-
-    .hotkey-keys kbd {
-      background: rgba(255, 255, 255, 0.08);
-      border-radius: 4px;
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      padding: 2px 6px;
-      font-size: 0.78rem;
-      font-family: inherit;
-      color: var(--text-main);
-      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
-    }
-
-    /* Wizard Layout Wrapper */
-    .wizard-main-layout {
-      display: flex;
-      flex-direction: column;
-      gap: 24px;
-    }
-
-    .wizard-content-area {
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-      min-width: 0;
-    }
-
-    /* Layout Toggle Hide on Mobile */
-    @media (max-width: 900px) {
-      #layout-toggle-btn {
-        display: none !important;
-      }
-      .filmstrip-container {
-        order: 2;
-      }
-      .wizard-content-area {
-        order: 1;
-      }
-    }
-
-    @media (min-width: 901px) {
-      /* Sidebar layout */
-      .wizard-main-layout.layout-sidebar {
-        flex-direction: row;
-        align-items: stretch; /* Stretch sidebar to match content height */
-        gap: 24px;
-      }
-
-      .wizard-main-layout.layout-sidebar .filmstrip-container {
-        width: 220px;
-        flex-shrink: 0;
-        background: rgba(0, 0, 0, 0.25);
-        border: 1px solid rgba(255, 255, 255, 0.06);
-        border-radius: 20px;
-        padding: 16px;
-        display: flex;
-        flex-direction: column;
-        gap: 20px;
-      }
-
-      .wizard-main-layout.layout-sidebar .filmstrip {
-        flex-direction: column;
-        gap: 12px;
-        max-height: 300px;
-        overflow-y: auto;
-        overflow-x: hidden;
-        padding-bottom: 0;
-        padding-right: 6px;
-      }
-
-      /* Underneath/Filmstrip layout */
-      .wizard-main-layout.layout-underneath {
-        flex-direction: column;
-        gap: 24px;
-      }
-
-      .wizard-main-layout.layout-underneath .filmstrip-container {
-        width: 100%;
-        background: rgba(0, 0, 0, 0.25);
-        border: 1px solid rgba(255, 255, 255, 0.06);
-        border-radius: 20px;
-        padding: 20px;
-        display: flex;
-        flex-direction: column;
-        gap: 20px;
-        order: 2; /* Put queues at the bottom */
-      }
-
-      .wizard-main-layout.layout-underneath .filmstrip-row-group {
-        flex: 1;
-        min-width: 0;
-      }
-
-      .wizard-main-layout.layout-underneath .filmstrip {
-        flex-direction: row;
-        gap: 10px;
-        overflow-x: auto;
-        overflow-y: hidden;
-        max-height: none;
-        padding-bottom: 8px;
-      }
-
-      .wizard-content-area {
-        flex: 1;
-        min-width: 0;
-      }
-
-      .wizard-main-layout.layout-underneath .wizard-content-area {
-        order: 1; /* Put previews and controls at the top */
-      }
-
-      .filmstrip::-webkit-scrollbar {
-        width: 4px;
-        height: 0px;
-      }
-    }
-
-    /* ---------------------------------
-       TOAST NOTIFICATION
-       --------------------------------- */
-    .toast-notification {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      z-index: 1000;
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      background: rgba(10, 12, 26, 0.85);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(16, 185, 129, 0.3);
-      border-radius: 20px;
-      padding: 16px 20px;
-      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6), 0 0 20px rgba(16, 185, 129, 0.15);
-      transform: translateY(150%);
-      opacity: 0;
-      transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease;
-      max-width: 420px;
-      cursor: pointer;
-      pointer-events: none;
-    }
-
-    .toast-notification.show {
-      transform: translateY(0);
-      opacity: 1;
-      pointer-events: auto;
-    }
-
-    .toast-notification:hover {
-      border-color: var(--success);
-      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.7), 0 0 24px rgba(16, 185, 129, 0.25);
-      transform: translateY(-4px);
-    }
-
-    .toast-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 12px;
-      background: rgba(16, 185, 129, 0.12);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      border: 1px solid rgba(16, 185, 129, 0.2);
-    }
-
-    .toast-icon svg {
-      width: 24px;
-      height: 24px;
-      stroke: var(--success);
-    }
-
-    .toast-content {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .toast-title {
-      font-size: 1rem;
-      font-weight: 700;
-      color: var(--text-main);
-    }
-
-    .toast-desc {
-      font-size: 0.85rem;
-      color: var(--text-muted);
-      line-height: 1.4;
-    }
-
-    .toast-close {
-      background: transparent;
-      border: none;
-      cursor: pointer;
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: background-color 0.2s, stroke 0.2s;
-      flex-shrink: 0;
-    }
-
-    .toast-close:hover {
-      background: rgba(255, 255, 255, 0.08);
-    }
-
-    .toast-close svg {
-      width: 16px;
-      height: 16px;
-      stroke: var(--text-muted);
-    }
-
-    .toast-close:hover svg {
-      stroke: var(--text-main);
-    }
-
-    @media (max-width: 600px) {
-      /* At the top right the button covered the Next button. */
-      .hotkeys-toggle-btn {
-        top: auto;
-        bottom: 16px;
-        right: 16px;
-      }
-
-      .hotkeys-drawer {
-        top: auto;
-        bottom: 70px;
-        right: 16px;
-        max-width: calc(100vw - 32px);
-      }
-
-      /* Sits above the hotkeys button so the button never covers its close button. */
-      .toast-notification {
-        bottom: 70px;
-        left: 16px;
-        right: 16px;
-        max-width: none;
-      }
-    }
-    /* Turn off animations and smooth scrolling for people who ask the
-       system for less motion. */
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
-      }
-    }
-  </style>
 </head>
 
-<body>
+<body data-view="upload">
+  <header class="app-bar">
+    <h1>Photo Compressor</h1>
+    <p class="app-tagline muted">Compresses photos in your browser and keeps their EXIF data</p>
+    <div class="wizard-header">
+      <div class="wizard-title-group">
+        <span id="wizard-step-index" class="wizard-step-indicator">Image 1 of 1</span>
+        <span id="wizard-file-name" class="wizard-file-name">filename.jpg</span>
+      </div>
+
+      <div class="navigation-row">
+        <button id="width-toggle-btn" class="nav-btn" title="Toggle Page Width">
+          <span id="width-toggle-icon" class="toggle-icon">
+            <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4h4m12 4V4h-4M4 16v4h4m12-4v4h-4"></path>
+            </svg>
+          </span>
+          <span id="width-toggle-text" class="toggle-text">Width: Standard</span>
+        </button>
+        <button id="layout-toggle-btn" class="nav-btn" title="Toggle Sidebar/Filmstrip Layout">
+          <span id="layout-toggle-icon" class="toggle-icon"></span>
+          <span id="layout-toggle-text" class="toggle-text">Layout: Sidebar</span>
+        </button>
+        <button id="hotkeys-toggle" class="nav-btn" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</button>
+        <button id="prev-btn" class="nav-btn" title="Previous image">
+          <svg viewBox="0 0 24 24"
+            xmlns="http://www.w3.org/2000/svg">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+          </svg>
+          <span>Back</span>
+        </button>
+        <button id="next-btn" class="nav-btn" title="Next image">
+          <span>Next</span>
+          <svg viewBox="0 0 24 24"
+            xmlns="http://www.w3.org/2000/svg">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
   <div class="container">
-    <header>
-      <h1>Photo Compressor</h1>
-      <p class="muted">100% In-Browser EXIF-Preserving Compression & Optimization</p>
-    </header>
 
     <!-- ==========================================
          STEP 1: UPLOAD VIEW
@@ -2393,7 +71,7 @@
         <button type="button" role="tab" id="source-tab-immich" aria-selected="false" aria-controls="source-immich" tabindex="-1">Immich library</button>
       </div>
       <div id="source-local" role="tabpanel" aria-labelledby="source-tab-local">
-      <div class="card" style="display: flex; flex-direction: column; gap: 24px;">
+      <div class="card upload-card">
         <div id="dropzone" class="dropzone">
           <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -2423,14 +101,14 @@
 
         <div id="queue-box" style="display: none;">
           <div class="queue-title">
-            <span>Selected Files Queue</span>
-            <span id="queue-count" class="slider-val-badge">0 Files</span>
+            <span>Selected photos</span>
+            <span id="queue-count" class="queue-count">0 Files</span>
           </div>
           <div id="queue-list" class="queue-container"></div>
 
           <button id="start-wizard-btn" class="action-btn-large" disabled>
-            <span>Start Compression Wizard</span>
-            <svg style="width:20px;height:20px;stroke:currentColor;fill:none" viewBox="0 0 24 24"
+            <span>Start reviewing</span>
+            <svg viewBox="0 0 24 24"
               xmlns="http://www.w3.org/2000/svg">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z">
               </path>
@@ -2664,89 +342,9 @@
          STEP 2: COMPARE & PROCESS (WIZARD)
          ========================================== -->
     <section id="view-wizard" class="view-section">
-      <div class="wizard-header" style="margin-bottom: 16px; padding: 0 4px;">
-        <div class="wizard-title-group">
-          <span id="wizard-step-index" class="wizard-step-indicator">Image 1 of 1</span>
-          <span id="wizard-file-name" class="wizard-file-name">filename.jpg</span>
-        </div>
+        <div class="wizard-main-layout layout-underneath">
 
-        <div class="navigation-row">
-          <button id="width-toggle-btn" class="nav-btn" title="Toggle Page Width" style="margin-right: 8px;">
-            <span id="width-toggle-icon" style="display: inline-flex; align-items: center;">
-              <svg style="width:16px;height:16px;stroke:currentColor;fill:none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4h4m12 4V4h-4M4 16v4h4m12-4v4h-4"></path>
-              </svg>
-            </span>
-            <span id="width-toggle-text">Width: Standard</span>
-          </button>
-          <button id="layout-toggle-btn" class="nav-btn" title="Toggle Sidebar/Filmstrip Layout" style="margin-right: 8px;">
-            <span id="layout-toggle-icon" style="display: inline-flex; align-items: center;"></span>
-            <span id="layout-toggle-text">Layout: Sidebar</span>
-          </button>
-          <button id="prev-btn" class="nav-btn" title="Previous image">
-            <svg style="width:16px;height:16px;stroke:currentColor;fill:none" viewBox="0 0 24 24"
-              xmlns="http://www.w3.org/2000/svg">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
-            </svg>
-            <span>Back</span>
-          </button>
-          <button id="next-btn" class="nav-btn" title="Next image">
-            <span>Next</span>
-            <svg style="width:16px;height:16px;stroke:currentColor;fill:none" viewBox="0 0 24 24"
-              xmlns="http://www.w3.org/2000/svg">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      <div class="card wizard-card">
-        <!-- Main Layout Wrapper (Sidebar Left, Content Right on Desktop) -->
-        <div class="wizard-main-layout layout-sidebar">
-
-          <!-- Left Sidebar Filmstrip container -->
-          <div class="filmstrip-container">
-            <div class="filmstrip-row-group">
-              <div style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; align-items: flex-start;">
-                <span class="filmstrip-label" id="pending-label">Remaining Queue</span>
-                <button id="accept-all-optimal-btn" class="nav-btn" style="padding: 6px 12px; font-size: 0.75rem; border-radius: 8px; display: none; width: 100%; max-width: 180px; justify-content: center; text-align: center;">
-                  Accept All Optimal
-                </button>
-                <!-- Phase 2 O05: batch optimization of the images not yet reviewed -->
-                <section id="batch-optimizer" class="batch-optimizer" aria-labelledby="batch-optimizer-title">
-                  <h3 id="batch-optimizer-title" class="visually-hidden">Batch optimization</h3>
-                  <button id="batch-start-btn" type="button" class="nav-btn batch-btn">Optimize all pending</button>
-                  <button id="batch-convert-btn" type="button" class="nav-btn batch-btn" hidden>Convert pending PNGs</button>
-                  <div id="batch-controls" class="batch-controls" hidden>
-                    <button id="batch-pause-btn" type="button" class="nav-btn batch-btn">Pause</button>
-                    <button id="batch-skip-btn" type="button" class="nav-btn batch-btn">Skip image</button>
-                    <button id="batch-stop-btn" type="button" class="nav-btn batch-btn">Stop</button>
-                  </div>
-                  <p id="batch-status" class="batch-status" role="status" aria-live="polite"></p>
-                  <dl id="batch-summary" class="batch-summary" hidden></dl>
-                </section>
-              </div>
-              <div id="filmstrip-pending" class="filmstrip"
-                style="min-height: 80px; padding: 4px 0; align-items: center;"></div>
-              <button id="complete-wizard-btn" class="action-btn-large" style="margin-top: 4px; display: none; padding: 12px; font-size: 0.88rem; border-radius: 12px; gap: 6px; width: 100%;">
-                <span>Complete Processing & Summary</span>
-                <svg style="width:18px;height:18px;stroke:currentColor;fill:none" viewBox="0 0 24 24"
-                  xmlns="http://www.w3.org/2000/svg">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4">
-                  </path>
-                </svg>
-              </button>
-            </div>
-            <div class="filmstrip-row-group">
-              <span class="filmstrip-label">Reviewed & Accepted</span>
-              <div id="filmstrip-accepted" class="filmstrip"
-                style="min-height: 80px; padding: 4px 0; align-items: center;"></div>
-            </div>
-          </div>
-
-          <!-- Right Content Area -->
-          <div class="wizard-content-area">
+          <div class="viewer-area">
 
             <!-- Comparison toolbar: mode selector and shared zoom -->
             <div class="comparison-toolbar">
@@ -2793,7 +391,7 @@
             </div>
 
             <!-- Comparison viewports -->
-            <div class="split-comparison mode-side" id="comparison-container" style="cursor: grab;">
+            <div class="split-comparison mode-side" id="comparison-container">
               <!-- Original Left -->
               <div class="viewport" id="viewport-left">
                 <div class="image-wrapper" id="wrapper-left">
@@ -2840,6 +438,11 @@
               </div>
             </div>
 
+          </div>
+
+          <!-- Result, settings and decision for the photo on screen -->
+          <div class="inspector">
+            <div class="inspector-scroll">
             <!-- Score and status of the candidate on screen -->
             <div id="analysis-row" class="analysis-row" data-status="none">
               <div class="analysis-line">
@@ -2858,9 +461,6 @@
               </details>
             </div>
 
-            <!-- Controls grid -->
-            <div class="wizard-controls-grid">
-
               <!-- Slider Panel -->
               <div class="settings-panel">
                 <!-- PL02: a PNG can be converted to JPEG or WebP -->
@@ -2875,20 +475,17 @@
                 </div>
                 <div id="quality-control-group">
                   <div class="slider-header">
-                    <label id="quality-label" class="slider-label" for="wizard-quality-slider">JPEG Quality Setting</label>
+                    <label id="quality-label" class="slider-label" for="wizard-quality-slider">JPEG quality</label>
                     <span id="wizard-quality-val" class="slider-val-badge">82</span>
                   </div>
                   <input id="wizard-quality-slider" type="range" min="1" max="85" value="82" />
-                  <div class="allow-above-85-row"
-                    style="display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 0.82rem; color: var(--text-muted);">
-                    <input type="checkbox" id="allow-above-85"
-                      style="width: 15px; height: 15px; cursor: pointer; accent-color: var(--purple);" />
-                    <label for="allow-above-85"
-                      style="text-transform: none; font-size: 0.82rem; font-weight: 500; cursor: pointer; user-select: none;">
+                  <div class="check-row">
+                    <input type="checkbox" id="allow-above-85" />
+                    <label for="allow-above-85">
                       Allow quality &gt; <span id="quality-cap">85</span> (diminishing returns, larger file size)
                     </label>
                   </div>
-                  <div id="mozjpeg-row" class="mozjpeg-row">
+                  <div id="mozjpeg-row" class="check-row">
                     <input type="checkbox" id="use-mozjpeg" aria-describedby="mozjpeg-note" />
                     <label for="use-mozjpeg">Use MozJPEG (smaller files, slower)</label>
                     <p id="mozjpeg-note" class="format-note">Applies to this photo and every undecided photo. For the same look, set the quality about 3 higher.</p>
@@ -2964,30 +561,29 @@
                 </div>
 
                 <div id="size-warning-group" style="display:none;" class="panel-notice warning">
-                  <div style="display: flex; align-items: flex-start; gap: 8px; width: 100%;">
-                    <svg fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" style="flex-shrink: 0;">
+
+                    <svg fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                         d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
                     </svg>
-                    <div style="display: flex; flex-direction: column; gap: 4px; text-align: left;">
-                      <strong style="color: var(--error); font-size: 0.9rem;">Size Increase Notice</strong>
-                      <span id="size-warning-explanation" style="font-size: 0.82rem; line-height: 1.4; color: var(--text-muted);">
+                    <div>
+                    <strong>Larger than the original</strong>
+                    <span id="size-warning-explanation">
                         The compressed version is larger than the original.
                       </span>
-                    </div>
                   </div>
                 </div>
 
                 <div class="panel-notice">
-                  <svg fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"
-                    style="stroke: var(--purple-hover);">
+                  <svg fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
                   </svg>
-                  <span>EXIF/metadata and ICC profiles are automatically extracted and spliced into the compressed
-                    file.</span>
+                  <span>The compressed file keeps the EXIF data, other metadata and ICC profile.</span>
                 </div>
               </div>
+
+            </div>
 
               <!-- Decisions Panel -->
               <div class="decisions-panel">
@@ -3009,11 +605,47 @@
                   </button>
                 </div>
               </div>
-            </div>
+          </div>
 
-          </div> <!-- End of Right Content Area -->
-        </div> <!-- End of Main Layout Wrapper -->
-      </div>
+          <!-- Filmstrip: photos still to review, then reviewed photos -->
+          <div class="filmstrip-container">
+            <div class="filmstrip-row-group">
+              <div class="filmstrip-head">
+                <span class="filmstrip-label" id="pending-label">Remaining</span>
+                <button id="accept-all-optimal-btn" class="nav-btn" style="display: none;">
+                  Accept All Optimal
+                </button>
+                <!-- Phase 2 O05: batch optimization of the images not yet reviewed -->
+                <section id="batch-optimizer" class="batch-optimizer" aria-labelledby="batch-optimizer-title">
+                  <h3 id="batch-optimizer-title" class="visually-hidden">Batch optimization</h3>
+                  <button id="batch-start-btn" type="button" class="nav-btn batch-btn">Optimize all pending</button>
+                  <button id="batch-convert-btn" type="button" class="nav-btn batch-btn" hidden>Convert pending PNGs</button>
+                  <div id="batch-controls" class="batch-controls" hidden>
+                    <button id="batch-pause-btn" type="button" class="nav-btn batch-btn">Pause</button>
+                    <button id="batch-skip-btn" type="button" class="nav-btn batch-btn">Skip image</button>
+                    <button id="batch-stop-btn" type="button" class="nav-btn batch-btn">Stop</button>
+                  </div>
+                  <p id="batch-status" class="batch-status" role="status" aria-live="polite"></p>
+                  <dl id="batch-summary" class="batch-summary" hidden></dl>
+                </section>
+              </div>
+              <div id="filmstrip-pending" class="filmstrip"></div>
+              <button id="complete-wizard-btn" class="action-btn-large" style="display: none;">
+                <span>Finish and see summary</span>
+                <svg viewBox="0 0 24 24"
+                  xmlns="http://www.w3.org/2000/svg">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4">
+                  </path>
+                </svg>
+              </button>
+            </div>
+            <div class="filmstrip-row-group">
+              <div class="filmstrip-head"><span class="filmstrip-label">Reviewed</span></div>
+              <div id="filmstrip-accepted" class="filmstrip"></div>
+            </div>
+          </div>
+        </div>
     </section>
 
     <!-- ==========================================
@@ -3024,29 +656,27 @@
         <!-- Stats Sidebar -->
         <div class="card stats-card">
           <div>
-            <h2
-              style="font-size:1.3rem; font-weight:700; margin-bottom:16px; text-transform:uppercase; letter-spacing:0.05em;">
-              Efficiency Summary</h2>
+            <h2 class="section-title">Summary</h2>
             <div class="stats-main">
               <div id="stats-percentage" class="stats-big-number">0%</div>
-              <div class="stats-desc">Total Space Saved</div>
+              <div class="stats-desc">Total space saved</div>
             </div>
 
             <div class="stats-list">
               <div class="stats-row">
-                <span>Original Total</span>
+                <span>Original total</span>
                 <span id="stats-total-orig" class="stats-val">0 MB</span>
               </div>
               <div class="stats-row">
-                <span>Resulting Total</span>
+                <span>Resulting total</span>
                 <span id="stats-total-res" class="stats-val">0 MB</span>
               </div>
               <div class="stats-row">
-                <span>Total Saved</span>
-                <span id="stats-total-saved" class="stats-val" style="color:var(--success)">0 MB</span>
+                <span>Total saved</span>
+                <span id="stats-total-saved" class="stats-val">0 MB</span>
               </div>
               <div class="stats-row">
-                <span>Photos Accepted Original</span>
+                <span>Accepted original</span>
                 <span id="stats-cnt-orig" class="stats-val">0</span>
               </div>
               <div class="stats-row" id="stats-meta-row" hidden>
@@ -3054,7 +684,7 @@
                 <span id="stats-cnt-meta" class="stats-val">0</span>
               </div>
               <div class="stats-row">
-                <span>Photos Accepted Compressed</span>
+                <span>Accepted compressed</span>
                 <span id="stats-cnt-comp" class="stats-val">0</span>
               </div>
               <div class="stats-row">
@@ -3074,37 +704,35 @@
 
           <div class="summary-buttons">
             <button id="download-zip-btn" class="action-btn-large">
-              <span>Download ZIP of Selected Photos</span>
-              <svg style="width:20px;height:20px;stroke:currentColor;fill:none" viewBox="0 0 24 24"
+              <span>Download ZIP</span>
+              <svg viewBox="0 0 24 24"
                 xmlns="http://www.w3.org/2000/svg">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                   d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
               </svg>
             </button>
-            <button id="download-report-btn" class="nav-btn" style="justify-content:center; padding:14px;">
+            <button id="download-report-btn" class="nav-btn">
               <span>Download report (CSV)</span>
             </button>
-            <button id="restart-btn" class="nav-btn" style="justify-content:center; padding:14px;">
-              <span>Start Over / New Batch</span>
+            <button id="restart-btn" class="nav-btn">
+              <span>Start a new batch</span>
             </button>
           </div>
         </div>
 
         <!-- Summary Table -->
         <div class="card table-card">
-          <h2
-            style="font-size:1.3rem; font-weight:700; margin-bottom:20px; text-transform:uppercase; letter-spacing:0.05em;">
-            Decisions Checklist</h2>
+          <h2 class="section-title">Your decisions</h2>
           <table>
             <thead>
               <tr>
-                <th>File Name</th>
-                <th>Original Size</th>
-                <th>Compressed Size</th>
+                <th>File</th>
+                <th>Original</th>
+                <th>Result</th>
                 <th>Savings</th>
                 <th>Similarity</th>
                 <th>Selection</th>
-                <th style="text-align:right">Action</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody id="summary-table-body">
@@ -3127,8 +755,8 @@
       </svg>
     </div>
     <div class="toast-content">
-      <div class="toast-title">All Photos Reviewed!</div>
-      <div class="toast-desc">Click here to view the efficiency summary & download.</div>
+      <div class="toast-title">All photos reviewed</div>
+      <div class="toast-desc">Open the summary to download them.</div>
     </div>
     <button class="toast-close" id="toast-close-btn" aria-label="Close notification">
       <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -3138,7 +766,6 @@
   </div>
 
   <!-- Floating Hotkey Legend Drawer Elements -->
-  <button id="hotkeys-toggle" class="hotkeys-toggle-btn" style="display: none;" title="Toggle Keyboard Shortcuts">?</button>
   <!-- PL02: what converting a PNG keeps and loses, confirmed by the user -->
   <dialog id="convert-dialog" class="convert-dialog" aria-labelledby="convert-dialog-title">
     <form method="dialog" class="convert-form">
@@ -3163,7 +790,7 @@
 
   <div id="hotkeys-drawer" class="hotkeys-drawer">
     <div class="hotkeys-drawer-header">
-      <span class="hotkeys-drawer-title">Keyboard Shortcuts</span>
+      <span class="hotkeys-drawer-title">Keyboard shortcuts</span>
     </div>
     <div class="hotkeys-list">
       <div class="hotkey-item">

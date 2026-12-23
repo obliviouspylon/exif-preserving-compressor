@@ -64,15 +64,15 @@ test('upload view with a queue', async ({ page }) => {
   await expect(page).toHaveScreenshot('upload-queue.png', shot);
 });
 
-test('wizard, JPEG, sidebar layout, hotkey drawer open', async ({ page }) => {
+test('wizard, JPEG, filmstrip layout, hotkey drawer open', async ({ page }) => {
   await openWizard(page, ['scene.jpg', 'alpha_scene.png']);
   await expect(page).toHaveScreenshot('wizard-jpeg-hotkeys.png', shot);
 });
 
-test('wizard, JPEG, sidebar layout', async ({ page }) => {
+test('wizard, JPEG, filmstrip layout', async ({ page }) => {
   await openWizard(page, ['scene.jpg', 'alpha_scene.png']);
   await closeHotkeys(page);
-  await expect(page).toHaveScreenshot('wizard-jpeg-sidebar.png', shot);
+  await expect(page).toHaveScreenshot('wizard-jpeg-filmstrip.png', shot);
 });
 
 test('wizard, JPEG, zoomed in three steps', async ({ page }) => {
@@ -85,7 +85,7 @@ test('wizard, JPEG, zoomed in three steps', async ({ page }) => {
   await expect(page).toHaveScreenshot('wizard-jpeg-zoom-195.png', shot);
 });
 
-test('wizard, JPEG, filmstrip layout, wide width', async ({ page }) => {
+test('wizard, JPEG, sidebar layout, wide width', async ({ page }) => {
   await openWizard(page, ['scene.jpg', 'alpha_scene.png']);
   await closeHotkeys(page);
   await page.click('#layout-toggle-btn');
@@ -93,7 +93,7 @@ test('wizard, JPEG, filmstrip layout, wide width', async ({ page }) => {
   await expect(page.locator('#width-toggle-text')).toHaveText('Width: Wide');
   // The width change animates for 0.35 s.
   await page.waitForTimeout(400);
-  await expect(page).toHaveScreenshot('wizard-jpeg-filmstrip-wide.png', shot);
+  await expect(page).toHaveScreenshot('wizard-jpeg-sidebar-wide.png', shot);
 });
 
 test('wizard, JPEG, slider mode', async ({ page }) => {

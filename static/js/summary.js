@@ -80,7 +80,7 @@ export function renderSummary() {
       </td>
       <td>${formatBytes(sizeOrig)}</td>
       <td>${formatBytes(sizeRes)}</td>
-      <td style="font-weight: 600; color: ${savings > 0 ? 'var(--success)' : (savings < 0 ? 'var(--error)' : 'inherit')}">
+      <td class="${savings > 0 ? 'tbl-saved' : savings < 0 ? 'tbl-grew' : ''}">
         ${savings !== 0 ? `${savingsPct}%` : '0.0%'}
       </td>
       <td>${similarityCell(rows[idx])}</td>
@@ -89,7 +89,7 @@ export function renderSummary() {
           ${badge}
         </span>
       </td>
-      <td style="text-align: right">
+      <td>
         <button type="button" class="tbl-action-edit" data-edit-index="${idx}">Modify</button>
       </td>
     `;

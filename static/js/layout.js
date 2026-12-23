@@ -20,19 +20,24 @@ document.addEventListener('click', (e) => {
 // WIZARD DYNAMIC LAYOUT TOGGLE
 // ---------------------------------
 const SVG_SIDEBAR = `
-  <svg style="width:16px;height:16px;stroke:currentColor;fill:none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+  <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
     <rect x="3" y="3" width="18" height="18" rx="2" stroke-width="2" />
     <line x1="9" y1="3" x2="9" y2="21" stroke-width="2" />
   </svg>
 `;
 const SVG_UNDERNEATH = `
-  <svg style="width:16px;height:16px;stroke:currentColor;fill:none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+  <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
     <rect x="3" y="3" width="18" height="18" rx="2" stroke-width="2" />
     <line x1="3" y1="15" x2="21" y2="15" stroke-width="2" />
   </svg>
 `;
 
-let currentLayout = localStorage.getItem('compressor-layout') || 'sidebar';
+// Both keys are new with the Studio layout. The old keys stored the old
+// defaults on the first visit, even when the user had chosen nothing.
+const LAYOUT_KEY = 'compressor-studio-layout';
+const WIDTH_KEY = 'compressor-studio-width';
+
+let currentLayout = localStorage.getItem(LAYOUT_KEY) || 'underneath';
 const wizardLayout = document.querySelector('.wizard-main-layout');
 const layoutToggleBtn = document.getElementById('layout-toggle-btn');
 const layoutToggleIcon = document.getElementById('layout-toggle-icon');
@@ -50,7 +55,7 @@ function applyLayout(layoutMode) {
     layoutToggleIcon.innerHTML = SVG_SIDEBAR;
     layoutToggleText.textContent = 'Layout: Sidebar';
   }
-  localStorage.setItem('compressor-layout', layoutMode);
+  localStorage.setItem(LAYOUT_KEY, layoutMode);
   currentLayout = layoutMode;
 }
 
@@ -98,7 +103,7 @@ layoutToggleBtn.addEventListener('click', () => {
 // ---------------------------------
 // CONTAINER WIDTH TOGGLE
 // ---------------------------------
-let currentWidth = localStorage.getItem('compressor-width') || 'standard';
+let currentWidth = localStorage.getItem(WIDTH_KEY) || 'full';
 const widthToggleBtn = document.getElementById('width-toggle-btn');
 const widthToggleText = document.getElementById('width-toggle-text');
 
@@ -113,7 +118,7 @@ function applyWidth(widthMode) {
     document.documentElement.style.setProperty('--container-max-width', '1200px');
     widthToggleText.textContent = 'Width: Standard';
   }
-  localStorage.setItem('compressor-width', widthMode);
+  localStorage.setItem(WIDTH_KEY, widthMode);
   currentWidth = widthMode;
 }
 
@@ -122,13 +127,11 @@ applyWidth(currentWidth);
 
 widthToggleBtn.addEventListener('click', () => {
   let nextWidth;
-  if (currentWidth === 'standard') nextWidth = 'wide';
-  else if (currentWidth === 'wide') nextWidth = 'full';
-  else nextWidth = 'standard';
+  if (currentWidth === 'full') nextWidth = 'wide';
+  else if (currentWidth === 'wide') nextWidth = 'standard';
+  else nextWidth = 'full';
   applyWidth(nextWidth);
 
-  // Keep active items centered in case width shifts container sizes
-  setTimeout(() => {
-    scrollActiveItemIntoView();
-  }, 360); // Wait for transition animation (0.35s) to complete
+  // Keep the active item centered at the new width.
+  scrollActiveItemIntoView();
 });

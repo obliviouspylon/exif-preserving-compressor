@@ -186,7 +186,7 @@ export async function renderWizardItem() {
   } else {
     qualityGroup.style.display = 'block';
     pngInfoGroup.style.display = 'none';
-    qualityLabel.textContent = `${formatLabel(outputType(fileItem))} Quality Setting`;
+    qualityLabel.textContent = `${formatLabel(outputType(fileItem))} quality`;
 
     // Configure limits based on loaded quality and checkbox state
     const cap = qualityCap(fileItem);
@@ -411,6 +411,8 @@ function makeDecision(choice) {
 
   // Automatically advance to the next photo after a short delay
   setTimeout(() => {
+    // The user already moved to another photo, for example with Back.
+    if (state.files[state.currentIndex] !== fileItem) return;
     if (state.currentIndex < state.files.length - 1) {
       state.currentIndex++;
       renderWizardItem();
@@ -436,32 +438,11 @@ function updateSliderColorAndTrack() {
   const cap = shown ? qualityCap(shown) : 85;
   const pct = ((val - min) / (max - min)) * 100;
 
-  let color = '#10b981'; // Green (80 to the cap)
-  let glow = 'rgba(16, 185, 129, 0.35)';
-  let hoverColor = '#34d399';
-
-  if (val < 80) {
-    color = '#eab308'; // Yellow
-    glow = 'rgba(234, 179, 8, 0.35)';
-    hoverColor = '#facc15';
-  } else if (val > cap) {
-    color = '#ef4444'; // Red
-    glow = 'rgba(239, 68, 68, 0.35)';
-    hoverColor = '#f87171';
-  }
-
-  // Update CSS variables
-  document.documentElement.style.setProperty('--slider-color', color);
-  document.documentElement.style.setProperty('--slider-glow', glow);
-  document.documentElement.style.setProperty('--slider-color-hover', hoverColor);
-
-  // Fill track up to thumb
-  qualitySlider.style.background = `linear-gradient(to right, ${color} 0%, ${color} ${pct}%, rgba(255, 255, 255, 0.1) ${pct}%, rgba(255, 255, 255, 0.1) 100%)`;
-
-  // Update badge styling
-  qualityValBadge.style.color = color;
-  qualityValBadge.style.borderColor = color + '40';
-  qualityValBadge.style.background = color + '15';
+  // app.css colours the slider and its value by range.
+  const range = val < 80 ? 'low' : val > cap ? 'high' : 'normal';
+  qualitySlider.dataset.range = range;
+  qualityValBadge.dataset.range = range;
+  qualitySlider.style.setProperty('--fill', `${pct}%`);
 }
 
 acceptOriginalBtn.addEventListener('click', () => makeDecision('accepted_original'));

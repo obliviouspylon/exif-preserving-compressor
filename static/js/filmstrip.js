@@ -139,20 +139,15 @@ function renderFilmstripItems() {
     filmstripPending.style.display = 'none';
     completeWizardBtn.style.display = 'flex';
     if (pendingLabel) {
-      pendingLabel.innerHTML = `
-        <span style="font-size: 0.85rem; color: var(--success); display: flex; align-items: center; gap: 6px; font-weight: 600;">
-          <svg style="width:16px;height:16px;stroke:currentColor;fill:none;flex-shrink:0" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-          </svg>
-          All Reviewed!
-        </span>
-      `;
+      pendingLabel.textContent = 'All reviewed';
+      pendingLabel.classList.add('is-done');
     }
   } else {
     filmstripPending.style.display = 'flex';
     completeWizardBtn.style.display = 'none';
     if (pendingLabel) {
-      pendingLabel.textContent = 'Remaining Queue';
+      pendingLabel.textContent = 'Remaining';
+      pendingLabel.classList.remove('is-done');
     }
   }
 
@@ -162,8 +157,7 @@ function renderFilmstripItems() {
     if (!existingPlaceholder) {
       const placeholder = document.createElement('div');
       placeholder.className = 'filmstrip-placeholder';
-      placeholder.style.cssText = 'font-size: 0.85rem; color: var(--text-muted); padding: 12px 6px; font-style: italic;';
-      placeholder.innerHTML = '<span>No decisions made yet. Make a selection to populate this list.</span>';
+      placeholder.innerHTML = '<span>Photos you accept move here.</span>';
       filmstripAccepted.appendChild(placeholder);
     }
   } else {

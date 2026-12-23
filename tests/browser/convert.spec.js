@@ -115,7 +115,7 @@ test('a PNG converted to JPEG keeps its EXIF, XMP, ICC profile and density, and 
   await expect(dialog(page)).toBeHidden();
 
   await expect(page.locator('#quality-control-group')).toBeVisible();
-  await expect(page.locator('#quality-label')).toHaveText('JPEG Quality Setting');
+  await expect(page.locator('#quality-label')).toHaveText('JPEG quality');
   await expect(page.locator('#format-note')).toHaveText(/Saved as shot\.jpg/);
   await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
   expect(parseFloat(await page.locator('#analysis-score strong').textContent())).toBeGreaterThan(70);
@@ -186,7 +186,7 @@ test('WebP: offered only where the canvas encodes it, with metadata chunks and d
   await page.selectOption('#output-format', 'image/webp');
   await expect(page.locator('#convert-list')).toContainText('Pixel density (pHYs): WebP has no field for it');
   await page.click('#convert-confirm-btn');
-  await expect(page.locator('#quality-label')).toHaveText('WebP Quality Setting');
+  await expect(page.locator('#quality-label')).toHaveText('WebP quality');
   await expect(container(page)).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
   await page.click('#accept-compressed-btn');
   await page.click('#complete-wizard-btn');

@@ -12,6 +12,7 @@ import { renderSummary } from './summary.js';
 
 export function switchView(viewName) {
   state.currentView = viewName;
+  document.body.dataset.view = viewName; // app.css sizes the page by view
   Object.keys(views).forEach(key => {
     if (key === viewName) {
       views[key].classList.add('active');
@@ -33,20 +34,17 @@ export function switchView(viewName) {
     resetZoom();
     renderWizardItem();
     renderFilmstrip();
-    // Show hotkey panel & open it by default
-    document.getElementById('hotkeys-toggle').style.display = 'flex';
+    // Open the hotkey panel by default
     // Delay opening slightly to avoid immediately closing due to event bubbling of the click that triggered the view switch
     setTimeout(() => {
       document.getElementById('hotkeys-drawer').classList.add('open');
     }, 50);
   } else if (viewName === 'summary') {
     renderSummary();
-    // Hide hotkey panel
-    document.getElementById('hotkeys-toggle').style.display = 'none';
+    // Close the hotkey panel
     document.getElementById('hotkeys-drawer').classList.remove('open');
   } else {
-    // Hide hotkey panel in other views (like upload view)
-    document.getElementById('hotkeys-toggle').style.display = 'none';
+    // Close the hotkey panel
     document.getElementById('hotkeys-drawer').classList.remove('open');
   }
 }

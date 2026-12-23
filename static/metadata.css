@@ -20,7 +20,7 @@
 .metadata-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 .metadata-table caption {
@@ -34,7 +34,7 @@
   text-align: left;
   vertical-align: top;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--card-border);
+  border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
 
@@ -55,38 +55,38 @@
 .metadata-note-row td {
   padding-top: 0;
   color: var(--text-muted);
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
 }
 
 .metadata-table tr[data-file-conflict="true"] > th::after {
   content: " *";
-  color: #fcd34d;
+  color: var(--warning);
 }
 
 .metadata-badge {
   display: inline-block;
-  font-size: 0.72rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: 600;
   padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
   white-space: nowrap;
 }
 
 .metadata-badge.is-match {
-  border-color: #10b981;
-  color: #6ee7b7;
+  border-color: var(--success);
+  color: var(--success);
 }
 
 .metadata-badge.is-conflict {
-  border-color: #f59e0b;
-  color: #fcd34d;
+  border-color: var(--warning);
+  color: var(--warning);
 }
 
 .metadata-badge.is-missing-file,
 .metadata-badge.is-missing-immich {
-  border-color: #818cf8;
-  color: #c7d2fe;
+  border-color: var(--text-muted);
+  color: var(--text-muted);
 }
 
 .metadata-badge.is-unknown,
@@ -97,9 +97,9 @@
 .metadata-warnings,
 .metadata-error {
   padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid #f59e0b;
-  background: rgba(245, 158, 11, 0.08);
+  border-radius: var(--r-md);
+  border: 1px solid var(--warning);
+  background: var(--bg);
 }
 
 .metadata-warnings p,
@@ -124,7 +124,7 @@
 }
 
 .metadata-raw-scroll:focus-visible {
-  outline: 2px solid var(--primary-hover);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -134,7 +134,7 @@
   gap: 2px 12px;
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
 }
 
 .metadata-raw-list dt {
@@ -180,7 +180,7 @@
 
   .metadata-table tr {
     padding: 6px 0;
-    border-bottom: 1px solid var(--card-border);
+    border-bottom: 1px solid var(--line);
   }
 
   .metadata-table tr.metadata-note-row {
@@ -205,19 +205,19 @@
 
 .metadata-summary-badge {
   margin-left: 8px;
-  font-size: 0.72rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: 600;
   padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid #818cf8;
-  color: #c7d2fe;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--text-muted);
+  color: var(--text-muted);
   text-transform: none;
   letter-spacing: normal;
 }
 
 .metadata-choices fieldset {
-  border: 1px solid var(--card-border);
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
   padding: 10px 12px;
   margin: 0;
   display: flex;
@@ -235,7 +235,7 @@
   grid-template-columns: minmax(140px, 200px) 1fr;
   gap: 4px 12px;
   align-items: start;
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
 }
 
 .metadata-choice-label {
@@ -249,9 +249,9 @@
   max-width: 420px;
   box-sizing: border-box;
   padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--card-border);
-  background: rgba(15, 23, 42, 0.6);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--bg);
   color: inherit;
   font: inherit;
 }
@@ -268,13 +268,13 @@
 }
 
 .metadata-manual[aria-invalid="true"] {
-  border-color: #f87171;
+  border-color: var(--error);
 }
 
 .metadata-choice-error {
   margin: 0;
-  color: #fca5a5;
-  font-size: 0.8rem;
+  color: var(--error);
+  font-size: var(--fs-sm);
 }
 
 .metadata-choice-buttons {
@@ -284,10 +284,10 @@
 }
 
 .metadata-write-status {
-  border-radius: 8px;
+  border-radius: var(--r-md);
   padding: 8px 12px;
-  border: 1px solid var(--card-border);
-  font-size: 0.85rem;
+  border: 1px solid var(--line);
+  font-size: var(--fs-sm);
 }
 
 .metadata-write-status p {
@@ -295,11 +295,11 @@
 }
 
 .metadata-write-status.is-ok {
-  border-color: #10b981;
+  border-color: var(--success);
 }
 
 .metadata-write-status.is-failed {
-  border-color: #f87171;
+  border-color: var(--error);
 }
 
 .metadata-readback {

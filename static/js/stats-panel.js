@@ -21,9 +21,9 @@ const num = (v, digits) => (v === null || v === undefined ? 'None' : v.toFixed(d
 function renderSizes(fileItem) {
   const blob = fileItem.compressedBlob;
   const a = fileItem.analysis;
-  const original = `Original <strong>${formatBytes(fileItem.size)}</strong>`;
+  const original = `<span class="sizes-from">Original <strong>${formatBytes(fileItem.size)}</strong>`;
   if (!blob || (a && a.stale)) {
-    sizesEl.innerHTML = `${original} → Candidate: encoding…`;
+    sizesEl.innerHTML = `${original} → </span>Candidate: encoding…`;
     return;
   }
   const saved = fileItem.size - blob.size;
@@ -31,7 +31,7 @@ function renderSizes(fileItem) {
   const change = saved >= 0
     ? `<span class="saved">Saved ${pct.toFixed(1)}%</span>`
     : `<span class="grew">Larger by ${pct.toFixed(1)}%</span>`;
-  sizesEl.innerHTML = `${original} → Candidate <strong>${formatBytes(blob.size)}</strong> · ${change}`;
+  sizesEl.innerHTML = `${original}<span class="visually-hidden"> → Candidate </span></span><span class="sizes-to">${formatBytes(blob.size)}</span><span class="visually-hidden"> · </span>${change}`;
 }
 
 function rows(fileItem) {
