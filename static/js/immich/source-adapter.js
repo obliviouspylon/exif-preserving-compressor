@@ -26,7 +26,7 @@ export const failureLabel = code => FAILURE_TEXT[code] || 'The download failed';
 // summaries: gallery-model summarize() results. Unsupported items are skipped
 // and listed. Returns { entries, failed, skipped }, where each entry is
 // { file, source } for handleUploadQueue.
-export async function importAssets(summaries, { client = defaultClient, signal, onProgress = () => {}, serverVersion = null } = {}) {
+export async function importAssets(summaries, { client = defaultClient, signal, onProgress = () => {}, serverVersion = null, scope = null } = {}) {
   const skipped = summaries.filter(s => !s.supported).map(s => ({ id: s.id, name: s.name, reason: 'Not a JPEG or PNG image' }));
   const todo = summaries.filter(s => s.supported);
   const results = new Array(todo.length);
@@ -58,6 +58,7 @@ export async function importAssets(summaries, { client = defaultClient, signal, 
             sha1: r.sha1,
             sha1Verified: true,
             serverVersion,
+            scope, // the server and account it came from
             protection: s.protection.map(p => p.code),
           },
         };

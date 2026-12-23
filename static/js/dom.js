@@ -4,7 +4,8 @@ export const views = {
   upload: document.getElementById('view-upload'),
   wizard: document.getElementById('view-wizard'),
   summary: document.getElementById('view-summary'),
-  gallery: document.getElementById('view-gallery')
+  gallery: document.getElementById('view-gallery'),
+  replace: document.getElementById('view-replace')
 };
 
 export const dropzone = document.getElementById('dropzone');

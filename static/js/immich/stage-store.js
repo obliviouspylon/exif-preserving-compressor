@@ -1,0 +1,109 @@
+// The photos prepared for replacement, in this browser's IndexedDB (A07).
+//
+// `jobs` holds one record per photo, `blobs` the original and the new file.
+// Records are read by server and account, so two people who use one browser
+// never see each other's. No API key is ever part of a record. The files are
+// not encrypted: a key kept next to them would add nothing.
+import { isUncommitted, sameScope } from './replace-plan.js';
+
+const DB_NAME = 'immich-replace';
+const DB_VERSION = 1;
+export const BLOB_KINDS = ['original', 'candidate'];
+const blobKey = (id, kind) => `${id}:${kind}`;
+
+const done = request => new Promise((resolve, reject) => {
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+
+let opening = null;
+function open() {
+  opening ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      db.createObjectStore('jobs', { keyPath: 'id' }).createIndex('account', ['server', 'accountId']);
+      db.createObjectStore('blobs');
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      // Another tab with a newer version of the app must be able to upgrade.
+      db.onversionchange = () => { db.close(); opening = null; };
+      db.onclose = () => { opening = null; };
+      resolve(db);
+    };
+    request.onerror = () => reject(request.error);
+  }).catch(err => {
+    opening = null;
+    throw err;
+  });
+  return opening;
+}
+
+// Runs fn in one transaction. Resolves once the browser has committed it to
+// disk, and not before, so a caller can rely on the record being there.
+async function transact(mode, fn) {
+  const db = await open();
+  const tx = db.transaction(['jobs', 'blobs'], mode, mode === 'readwrite' ? { durability: 'strict' } : undefined);
+  const finished = new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error('The browser storage transaction was cancelled.'));
+  });
+  finished.catch(() => {});
+  let result;
+  try {
+    result = await fn(tx.objectStore('jobs'), tx.objectStore('blobs'));
+  } catch (err) {
+    try { tx.abort(); } catch { /* already ended */ }
+    throw err;
+  }
+  await finished;
+  return result;
+}
+
+const accountJobs = (jobs, scope) => done(jobs.index('account').getAll([scope.server, scope.accountId]));
+
+function removeOne(jobs, blobs, id) {
+  jobs.delete(id);
+  for (const kind of BLOB_KINDS) blobs.delete(blobKey(id, kind));
+}
+
+export const stageStore = {
+  // Every record of one account, oldest first.
+  async jobs(scope) {
+    const list = await transact('readonly', jobs => accountJobs(jobs, scope));
+    return list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  },
+
+  // Saves a prepared photo with its files, and drops an earlier preparation
+  // of the same original. Refuses when a replacement of it already started.
+  async stage(job, files) {
+    await transact('readwrite', async (jobs, blobs) => {
+      const earlier = (await accountJobs(jobs, job)).filter(j => j.source.assetId === job.source.assetId);
+      if (earlier.some(j => !isUncommitted(j.state))) throw new Error('A replacement of this photo already started.');
+      for (const j of earlier) removeOne(jobs, blobs, j.id);
+      jobs.put(job);
+      for (const kind of BLOB_KINDS) blobs.put(files[kind], blobKey(job.id, kind));
+    });
+  },
+
+  // The stored file, or null.
+  async blob(id, kind) {
+    return (await transact('readonly', (jobs, blobs) => done(blobs.get(blobKey(id, kind))))) ?? null;
+  },
+
+  // Removes prepared photos of one account that no replacement has started
+  // for. Returns how many it removed.
+  async remove(ids, scope) {
+    return transact('readwrite', async (jobs, blobs) => {
+      let removed = 0;
+      for (const id of ids) {
+        const job = await done(jobs.get(id));
+        if (!job || !sameScope(job, scope) || !isUncommitted(job.state)) continue;
+        removeOne(jobs, blobs, id);
+        removed++;
+      }
+      return removed;
+    });
+  },
+};

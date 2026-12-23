@@ -1776,6 +1776,10 @@ body[data-view="wizard"] .container {
   color: var(--success);
 }
 
+.summary-buttons [hidden] {
+  display: none;
+}
+
 .summary-buttons {
   display: flex;
   flex-direction: column;

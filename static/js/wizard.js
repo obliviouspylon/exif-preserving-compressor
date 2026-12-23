@@ -32,6 +32,7 @@ import { renderFormatGroup } from './convert-ui.js';
 import { encoderFor, qualityCap } from './jpeg/encoder.js';
 import { renderEncoder } from './encoder-ui.js';
 import { dropOldCandidates, markShown } from './candidate-cache.js';
+import { approvalChanged } from './approval.js';
 import './batch-ui.js';
 
 const qualityLabel = document.getElementById('quality-label');
@@ -382,6 +383,7 @@ function makeDecision(choice) {
   fileItem.userSelected = true; // Mark as explicitly set by user
   // Freeze what the decision was based on: the candidate and its score.
   fileItem.evidence = decisionEvidence(fileItem);
+  approvalChanged(fileItem);
   const blob = fileItem.compressedBlob;
   if (choice === 'accepted_compressed' && blob && !blob.sha256) {
     ensureDigest(blob).then(hex => {
@@ -461,6 +463,7 @@ function returnToPending(fileItem) {
   fileItem.decision = 'pending';
   fileItem.evidence = null;
   fileItem.userSelected = false;
+  approvalChanged(fileItem);
   if (state.files[state.currentIndex] === fileItem) updateDecisionButtonsActiveState(fileItem);
   renderFilmstrip();
 }

@@ -188,6 +188,7 @@
           <p id="gallery-connection" class="muted"></p>
         </div>
         <div class="gallery-header-actions">
+          <button type="button" id="gallery-prepared-btn" class="immich-secondary-btn" hidden>Prepared photos</button>
           <button type="button" id="gallery-back-btn" class="immich-secondary-btn">Back</button>
           <button type="button" id="gallery-disconnect-btn" class="immich-secondary-btn">Disconnect</button>
         </div>
@@ -711,6 +712,9 @@
                   d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
               </svg>
             </button>
+            <button type="button" id="replace-open-btn" class="nav-btn" hidden>
+              <span>Prepare for Immich</span>
+            </button>
             <button id="download-report-btn" class="nav-btn">
               <span>Download report (CSV)</span>
             </button>
@@ -743,6 +747,65 @@
       </div>
 
       <div id="status-banner" class="status-banner"></div>
+    </section>
+
+    <!-- ==========================================
+         PHOTOS PREPARED FOR IMMICH
+         ========================================== -->
+    <section id="view-replace" class="view-section" aria-labelledby="replace-title">
+      <div class="gallery-header">
+        <div>
+          <h2 id="replace-title" class="immich-heading" tabindex="-1">Photos prepared for Immich</h2>
+          <p class="muted">This page checks and stores the photos you approved. It does not change anything in Immich. Uploading them and moving the originals to the trash is not built yet.</p>
+        </div>
+        <div class="gallery-header-actions">
+          <button type="button" id="replace-back-btn" class="immich-secondary-btn">Back</button>
+        </div>
+      </div>
+
+      <div class="card replace-card">
+        <p id="replace-status" role="status" aria-live="polite" tabindex="-1"></p>
+        <progress id="replace-progress" max="1" value="0" aria-label="Photos prepared" hidden></progress>
+        <button type="button" id="replace-cancel-btn" class="immich-secondary-btn" hidden>Stop</button>
+
+        <dl id="replace-totals" class="immich-facts"></dl>
+
+        <div id="replace-blocked" hidden>
+          <h3>Blocked</h3>
+          <ul id="replace-blocked-rows" class="gallery-import-failures"></ul>
+        </div>
+
+        <div id="replace-list" class="replace-list" role="region" aria-labelledby="replace-list-title" tabindex="0" hidden>
+          <table class="measure-table">
+            <caption id="replace-list-title">Prepared photos</caption>
+            <thead>
+              <tr>
+                <th scope="col">Photo</th>
+                <th scope="col">Original</th>
+                <th scope="col">New file</th>
+                <th scope="col">Picture</th>
+                <th scope="col">Metadata changed in the file</th>
+                <th scope="col">Copied from Immich later</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody id="replace-rows"></tbody>
+          </table>
+        </div>
+
+        <h3>What a replacement does to each photo</h3>
+        <ol class="replace-steps">
+          <li>Uploads the new file as a new asset, with a new ID.</li>
+          <li>Copies the albums, tags, favorite and other Immich values, and reads them back.</li>
+          <li>Moves the original to the Immich trash when every check has passed. It is never deleted for good by this app.</li>
+        </ol>
+
+        <div class="gallery-import-actions">
+          <button type="button" id="replace-export-btn" class="immich-primary-btn">Download new files (ZIP)</button>
+          <button type="button" id="replace-remove-all-btn" class="immich-secondary-btn">Remove all</button>
+        </div>
+        <p class="field-note">The originals, the new files and the values read from Immich, including locations, stay in this browser until you remove them. They are not encrypted, so use a browser profile only you have access to.</p>
+      </div>
     </section>
 
   </div>

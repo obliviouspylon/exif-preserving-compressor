@@ -1,0 +1,33 @@
+// An in-memory stand-in for static/js/immich/stage-store.js, with the same
+// rules, for Node tests. The real store is tested in the browsers.
+import { isUncommitted, sameScope } from '../../static/js/immich/replace-plan.js';
+
+export function memoryStore() {
+  const jobs = new Map();
+  const blobs = new Map();
+  const drop = id => {
+    jobs.delete(id);
+    blobs.delete(`${id}:original`);
+    blobs.delete(`${id}:candidate`);
+  };
+  return {
+    all: jobs,
+    async jobs(scope) {
+      return [...jobs.values()].filter(j => sameScope(j, scope)).map(j => structuredClone(j)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
+    async stage(job, files) {
+      const earlier = [...jobs.values()].filter(j => sameScope(j, job) && j.source.assetId === job.source.assetId);
+      if (earlier.some(j => !isUncommitted(j.state))) throw new Error('A replacement of this photo already started.');
+      for (const j of earlier) drop(j.id);
+      jobs.set(job.id, structuredClone(job));
+      blobs.set(`${job.id}:original`, files.original);
+      blobs.set(`${job.id}:candidate`, files.candidate);
+    },
+    async blob(id, kind) { return blobs.get(`${id}:${kind}`) ?? null; },
+    async remove(ids, scope) {
+      const going = ids.filter(id => jobs.has(id) && sameScope(jobs.get(id), scope) && isUncommitted(jobs.get(id).state));
+      going.forEach(drop);
+      return going.length;
+    },
+  };
+}

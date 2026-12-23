@@ -675,6 +675,39 @@
   vertical-align: top;
 }
 
+/* Photos prepared for Immich (A07) */
+.replace-card > * + * {
+  margin-top: 16px;
+}
+
+.replace-card [hidden] {
+  display: none;
+}
+
+.replace-card progress {
+  width: 100%;
+  height: 10px;
+}
+
+.replace-card h3 {
+  font-size: var(--fs-md);
+  color: var(--text-main);
+}
+
+.replace-list {
+  overflow-x: auto;
+}
+
+.replace-steps {
+  padding-left: 20px;
+  font-size: var(--fs-md);
+  color: var(--text-main);
+}
+
+.replace-card .gallery-import-actions {
+  flex-wrap: wrap;
+}
+
 .queue-source {
   margin-left: 6px;
   padding: 1px 6px;

@@ -15,6 +15,7 @@ import { metadataAvailable, onServerInfo } from './server-status.js';
 import { readEmbeddedMetadata } from '../metadata/read.js';
 import { renderMessage, renderMetadata } from '../metadata/panel.js';
 import { scanMetadata, scanResult } from './metadata-scan.js';
+import { scopeOf } from './replace-plan.js';
 
 let serverInfo = null;
 onServerInfo(info => {
@@ -427,6 +428,7 @@ openBtn.addEventListener('click', async () => {
     const result = await importAssets(items, {
       signal: importController.signal,
       serverVersion: immich.state().version ?? null,
+      scope: scopeOf(immich.state()),
       onProgress: ({ done, total: count, failed }) => {
         importProgress.value = done;
         importStatus.textContent = `Downloading and verifying ${done.toLocaleString()} of ${count.toLocaleString()} originals…${failed ? ` ${failed} failed.` : ''}`;

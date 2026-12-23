@@ -13,3 +13,4 @@ import './summary.js';
 import './layout.js';
 import './views.js';
 import './immich/connection-ui.js';
+import './immich/replace-ui.js';

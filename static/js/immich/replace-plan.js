@@ -1,0 +1,151 @@
+// The rules for replacing photos in Immich (A07 and A08): which approved
+// photos may be prepared, what is recorded about each original, and what the
+// key and the server must allow. Pure functions, so Node tests can run them.
+import { summarize } from './gallery-model.js';
+import { outputType } from '../output-format.js';
+
+// What the replacement needs beyond browsing (v4.0.0 document).
+export const REPLACE_PERMISSIONS = {
+  'asset.upload': 'Upload the new photo',
+  'asset.copy': 'Copy albums, favorite and shared links',
+  'asset.update': 'Restore date, location, description and rating',
+  'asset.delete': 'Move the original to the trash',
+  'tag.read': 'Read tags',
+  'tag.asset': 'Copy tags',
+  'albumAsset.create': 'Add the new photo to an album',
+  'album.update': 'Keep album covers',
+  'face.read': 'Find faces marked by hand',
+  'sharedLink.read': 'Check shared links',
+};
+
+export function missingPermissions(permissions = []) {
+  if (permissions.includes('all')) return [];
+  return Object.keys(REPLACE_PERMISSIONS).filter(p => !permissions.includes(p));
+}
+
+// Whose library a record belongs to. Two users of one browser never see each
+// other's records.
+export function scopeOf(immichState) {
+  return immichState?.connected ? { server: immichState.server, accountId: immichState.account.id } : null;
+}
+export const sameScope = (a, b) => !!a && !!b && a.server === b.server && a.accountId === b.accountId;
+
+// Reasons the photo in the compressor cannot replace its original, before
+// asking Immich anything.
+export function localBlockers(fileItem, scope) {
+  const out = [];
+  const src = fileItem.source;
+  const e = fileItem.evidence;
+  const blob = approvedBlob(fileItem);
+  if (!src?.sha1Verified) out.push('The original was not verified against Immich.');
+  if (!sameScope(src?.scope, scope)) out.push('It came from another Immich account or server.');
+  if (fileItem.decision === 'accepted_compressed' && outputType(fileItem) !== fileItem.type) out.push('It was converted to another format. Only the same format can replace an original.');
+  if (!blob || !e) return [...out, 'The approved file is no longer in memory. Open the photo and approve it again.'];
+  if (e.decision !== fileItem.decision || e.candidateSha256 !== blob.sha256) out.push('The file changed after you approved it. Approve it again.');
+  const changed = !!blob.metadata?.fields.length;
+  if (fileItem.decision === 'accepted_compressed') {
+    if (e.scoreStatus !== 'ready' || e.scope !== 'full') out.push('It has no full-resolution score.');
+    if (!changed && blob.size >= fileItem.size) out.push('The new file is not smaller than the original.');
+  } else if (!blob.metadata) {
+    out.push('Its metadata changes were not checked.');
+  }
+  return out;
+}
+
+export function approvedBlob(fileItem) {
+  if (fileItem.decision === 'accepted_compressed') return fileItem.compressedBlob;
+  if (fileItem.decision === 'accepted_metadata') return fileItem.metadataOnly?.blob ?? null;
+  return null;
+}
+
+// The photos in the queue the user approved for replacement, and the Immich
+// photos left out: kept as they are, or not decided.
+export function replacementChoice(files) {
+  const fromImmich = files.filter(f => f.source?.kind === 'immich');
+  return {
+    approved: fromImmich.filter(f => f.decision === 'accepted_compressed' || f.decision === 'accepted_metadata'),
+    kept: fromImmich.filter(f => f.decision === 'accepted_original').length,
+    undecided: fromImmich.filter(f => f.decision === 'pending').length,
+  };
+}
+
+// No request that changes Immich has been sent for a photo in these states,
+// so its record may be replaced or removed.
+const UNCOMMITTED = new Set(['DISCOVERED', 'SOURCE_VERIFIED', 'CANDIDATE_STAGED', 'APPROVED', 'PREFLIGHT_PASSED', 'BLOCKED', 'SKIPPED', 'REJECTED']);
+export const isUncommitted = state => UNCOMMITTED.has(state);
+
+const BLOCKED_ALBUM = 'It is in an album shared with other people. Replacing it would lose their comments and likes.';
+
+// Reasons in what Immich says about the original now. asset: AssetResponseDto.
+// albums: the albums that hold it. faces: its faces, or null when unknown.
+export function remoteBlockers(asset, albums, faces, fileItem, accountId) {
+  const out = summarize(asset, accountId).protection.map(p => `${p.label}.`);
+  if (asset.checksum !== fileItem.source.checksum) out.push('The original changed in Immich after it was downloaded.');
+  if (albums.some(al => al.shared || (al.albumUsers || []).length > 1)) out.push(BLOCKED_ALBUM);
+  if (faces?.some(f => f.sourceType === 'manual')) out.push('It has a face marked by hand, which cannot be copied yet.');
+  return out;
+}
+
+// What Immich shows for the original, to restore and compare later. A value
+// the server leaves out is null, and a relationship nobody could read is
+// 'unknown', which is not the same as absent.
+export function snapshotOf(asset, albums, faces) {
+  const x = asset.exifInfo || {};
+  const relation = ids => (ids === null ? { status: 'unknown', ids: [] } : { status: ids.length ? 'present' : 'absent', ids: [...ids].sort() });
+  return {
+    fileName: asset.originalFileName,
+    mime: asset.originalMimeType ?? null,
+    bytes: x.fileSizeInByte ?? null,
+    checksum: asset.checksum,
+    fileCreatedAt: asset.fileCreatedAt,
+    fileModifiedAt: asset.fileModifiedAt,
+    localDateTime: asset.localDateTime ?? null,
+    updatedAt: asset.updatedAt ?? null,
+    visibility: asset.visibility,
+    isFavorite: !!asset.isFavorite,
+    dateTimeOriginal: x.dateTimeOriginal ?? null,
+    timeZone: x.timeZone ?? null,
+    latitude: x.latitude ?? null,
+    longitude: x.longitude ?? null,
+    description: x.description ?? null,
+    rating: x.rating ?? null,
+    duplicateId: asset.duplicateId ?? null,
+    albums: relation(albums.map(a => a.id)),
+    tags: relation(Array.isArray(asset.tags) ? asset.tags.map(t => t.id) : null),
+    people: relation(faces ? [...new Set(faces.map(f => f.person?.id).filter(Boolean))] : null),
+    sharedLinks: relation(null), // read before the upload (A10)
+  };
+}
+
+// The same text for the same snapshot, whatever the order of its keys.
+export function fingerprintText(value) {
+  if (Array.isArray(value)) return `[${value.map(fingerprintText).join(',')}]`;
+  if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${fingerprintText(value[k])}`).join(',')}}`;
+  return JSON.stringify(value ?? null);
+}
+
+// What Immich values the replacement has to put on the new asset, as text for
+// the review page.
+export function restoreList(snapshot) {
+  const out = [];
+  const count = (relation, one, many) => {
+    if (relation.status === 'present') out.push(`${relation.ids.length} ${relation.ids.length === 1 ? one : many}`);
+    else if (relation.status === 'unknown') out.push(`${many} not known yet`);
+  };
+  if (snapshot.dateTimeOriginal) out.push('date');
+  if (snapshot.latitude !== null && snapshot.longitude !== null) out.push('location');
+  if (snapshot.description) out.push('description');
+  if (snapshot.rating !== null) out.push('rating');
+  if (snapshot.isFavorite) out.push('favorite');
+  if (snapshot.visibility === 'archive') out.push('archived');
+  count(snapshot.albums, 'album', 'albums');
+  count(snapshot.tags, 'tag', 'tags');
+  count(snapshot.people, 'person', 'people');
+  return out;
+}
+
+export function manifestTotals(records) {
+  const originalBytes = records.reduce((n, r) => n + r.source.bytes, 0);
+  const candidateBytes = records.reduce((n, r) => n + r.candidate.bytes, 0);
+  return { count: records.length, originalBytes, candidateBytes, savedBytes: originalBytes - candidateBytes };
+}
