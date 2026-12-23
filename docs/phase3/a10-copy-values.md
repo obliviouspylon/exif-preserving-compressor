@@ -2,20 +2,21 @@
 
 After an upload is checked, the app copies what Immich knows about the original to the new asset and reads it back. The photo ends at `VERIFIED`. The original asset is only read, and both files stay in Immich until A11 is built.
 
-Copying has run against the mock of Immich v4.0.0 only, not on a real server yet.
+The owner tried it on a real Immich 4.0.0 server on 2026-12-23, as a test user. One photo had two albums, an album cover, a tag, a rating, a description, a favorite, a changed date and location, and a shared link. The new photo showed the same values and still did an hour later. Copying people was built after that and has run against the mock only.
 
 ## Files
 
 | File | Job |
 |---|---|
 | `static/js/immich/copy-values.js` | Comparing the two assets, sending what is missing, and the check |
+| `static/js/immich/faces.js` | Matching the faces of the two photos by position |
 | `static/js/immich/upload.js` | Starts the copying after the upload check, `finishUpload()` and `finishBatch()` go on with unfinished photos |
-| `static/js/immich/client.js`, `routes.js` | `sharedLinks()`, `copyRelations()`, `updateAsset()`, `tagAsset()`, `setAlbumCover()` |
+| `static/js/immich/client.js`, `routes.js` | `sharedLinks()`, `copyRelations()`, `updateAsset()`, `tagAsset()`, `setAlbumCover()`, `assignFace()`, `addFace()` |
 | `static/js/immich/replace-ui.js` | "Copy values", "Check again" and "Finish N photos" |
 
 ## Permissions
 
-The key also needs `asset.copy`, `asset.update`, `tag.asset`, `album.update` and `sharedLink.read`. With a key that lacks one of them, the photo stops at `UPLOAD_VERIFIED`. It shows "Copy values" once the user connects with a key that has them.
+The key also needs `asset.copy`, `asset.update`, `tag.asset`, `album.update`, `sharedLink.read`, `face.update` and `face.create`. With a key that lacks one of them, the photo stops at `UPLOAD_VERIFIED`. It shows "Copy values" once the user connects with a key that has them.
 
 ## What is sent
 
@@ -25,6 +26,7 @@ The key also needs `asset.copy`, `asset.update`, `tag.asset`, `album.update` and
 | Date and offset, location, description, rating, favorite | `PATCH /assets/{id}` with only the values that differ |
 | Tags | `PUT /tags/assets` with the IDs of the original's tags |
 | Album cover | `PATCH /albums/{id}`, only when the original is the cover |
+| People | `PUT /faces/{person id}` for a face Immich found, `POST /faces` for one it did not find |
 
 The app compares both assets first and sends only what is missing. A photo without albums, tags or edited values gets no request after its upload.
 
@@ -39,11 +41,23 @@ The app reads both assets, their albums and faces, and the shared links again. I
 - the clock time and the offset, location, description, rating and favorite;
 - albums, album covers, shared links and tags;
 - visibility, camera, lens and exposure values;
-- the set of recognised people.
+- the person on each face.
 
 A tag, location or date that only the new asset has is reported and not removed.
 
-People are matched by Immich's own face recognition, which may take hours. The photo stays at `PAUSED` until the new asset has the same people as the original, and the batch goes on. A photo with a face marked by hand is blocked before the upload.
+## People
+
+Both files show the same picture, so a face is in the same place in both. The app does not wait for Immich to recognise anyone.
+
+1. It waits up to 30 seconds for Immich to look for faces on the new photo. Adding faces earlier could make Immich list a face twice.
+2. It pairs the faces of the two photos when their boxes share at least 40% of the area they cover together. Each pair gets the person of the original.
+3. A named face that Immich did not find is added in the same place. Immich lists it as marked by hand. Faces marked by hand on the original are copied this way, so they no longer block a photo.
+
+If Immich has not looked for faces after 30 seconds, the photo goes to `PAUSED` and the batch goes on. "Check again" finishes it. Once the upload is an hour old, the app adds the faces without waiting, because face detection may be off.
+
+If Immich shows a person on the new photo who is not on the original, the photo goes to `PAUSED`. The user corrects it in Immich and checks again.
+
+The picture that Immich shows for a person may come from the original. A11 has to handle that before it moves the original to the trash.
 
 ## When something goes wrong
 

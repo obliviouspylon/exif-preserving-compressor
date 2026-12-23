@@ -8,12 +8,14 @@ export const REPLACE_PERMISSIONS = Object.freeze({
   'tag.read': 'Read tags',
   'tag.asset': 'Copy tags',
   'album.update': 'Keep album covers',
-  'face.read': 'Find faces marked by hand',
+  'face.read': 'Read the people on a photo',
+  'face.update': 'Copy people to the faces Immich found',
+  'face.create': 'Copy faces Immich did not find',
   'sharedLink.read': 'Check shared links',
 });
 export const UPLOAD_PERMISSIONS = Object.freeze(['asset.upload', 'face.read']);
 // Copying the Immich values to the new asset and reading them back.
-export const COPY_PERMISSIONS = Object.freeze(['asset.copy', 'asset.update', 'tag.asset', 'album.update', 'sharedLink.read', 'face.read']);
+export const COPY_PERMISSIONS = Object.freeze(['asset.copy', 'asset.update', 'tag.asset', 'album.update', 'sharedLink.read', 'face.read', 'face.update', 'face.create']);
 
 export function missingPermissions(permissions = [], needed = Object.keys(REPLACE_PERMISSIONS)) {
   return permissions.includes('all') ? [] : needed.filter(p => !permissions.includes(p));

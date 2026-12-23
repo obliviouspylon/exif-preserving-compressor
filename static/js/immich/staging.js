@@ -56,7 +56,7 @@ export async function preparePhoto(fileItem, { client = defaultClient, store = d
     client.albums({ assetId, signal }),
     canReadFaces ? client.faces(assetId, { signal }) : null,
   ]);
-  const remote = remoteBlockers(asset, albums, faces, fileItem, scope.accountId);
+  const remote = remoteBlockers(asset, albums, fileItem, scope.accountId);
   if (remote.length) return blocked(fileItem, remote);
 
   const snapshot = snapshotOf(asset, albums, faces);

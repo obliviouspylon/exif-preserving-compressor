@@ -388,7 +388,7 @@ function routeTable(spec) {
 }
 
 // What an account with uploads allowed may change. Every other write is 501.
-const WRITES = new Set(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}']);
+const WRITES = new Set(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}', 'PUT /faces/{id}', 'POST /faces']);
 const READ_POSTS = new Set(['POST /search/metadata', 'POST /assets/bulk-upload-check']);
 const CHECKSUM_HEX = /^[0-9a-f]{40}$/i;
 const toBase64 = sha1 => (CHECKSUM_HEX.test(sha1) ? Buffer.from(sha1, 'hex').toString('base64') : sha1);
@@ -575,6 +575,23 @@ export function createMockImmich({
         }
       }
       return { count };
+    },
+    // The mock keeps no list of people, so any person ID is taken.
+    'PUT /faces/{id}': ({ body, params, auth }) => {
+      check('/faces/{id}', 'put', body);
+      const face = state.assets.filter(a => a.dto.ownerId === auth.user.id).flatMap(a => a.faces).find(f => f.id === body.id);
+      if (!face) throw new MockError(400, 'Not found or no face.update access');
+      face.person = { id: params.id, name: 'x', birthDate: null, isHidden: false, thumbnailPath: '' };
+      return face.person;
+    },
+    'POST /faces': ({ body, auth }) => {
+      check('/faces', 'post', body);
+      own(body.assetId, auth).faces.push({
+        id: randomUUID(), boundingBoxX1: body.x, boundingBoxY1: body.y, boundingBoxX2: body.x + body.width, boundingBoxY2: body.y + body.height,
+        imageWidth: body.imageWidth, imageHeight: body.imageHeight, sourceType: 'manual',
+        person: { id: body.personId, name: 'x', birthDate: null, isHidden: false, thumbnailPath: '' },
+      });
+      return { empty: true, status: 201 };
     },
     'PATCH /albums/{id}': ({ body, params, auth }) => {
       check('/albums/{id}', 'patch', body);
@@ -777,7 +794,7 @@ export function createMockImmich({
       if (fault?.loseAnswer) return req.socket.destroy();
       if (result?.json) return reply(result.status, result.json);
       if (result?.empty) {
-        res.writeHead(204);
+        res.writeHead(result.status ?? 204);
         return res.end();
       }
       if (result?.truncate) {

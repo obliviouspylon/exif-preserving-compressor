@@ -20,7 +20,7 @@
 3. The new file has the SHA-256 of the file the user approved.
 4. A compressed photo has a full-resolution score and the original's format. It is smaller than the original, unless it also has metadata changes.
 5. The embedded metadata equals the original's. For a photo with metadata changes, ExifTool's read-back at the time of the write is the evidence instead, and it must belong to the current changes.
-6. In Immich, the asset still has the same checksum and none of the protection rules apply. It is not in an album shared with other people, and it has no face marked by hand.
+6. In Immich, the asset still has the same checksum and none of the protection rules apply. It is not in an album shared with other people.
 
 A photo that fails is listed with its reasons and is not stored. The optimizer's format check compares the length of each metadata block. The check in step 5 compares the bytes. These may differ: the orientation tags, the size tags and EXIF thumbnail of a rotated photo, and the index of the images stored after the main one.
 

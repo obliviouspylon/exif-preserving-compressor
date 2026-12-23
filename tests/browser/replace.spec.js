@@ -224,7 +224,7 @@ test.describe('upload', () => {
     mock = await startMockImmich({
       uploads: true, extractMs: 300,
       keys: {
-        'test-write-key': { name: 'Full', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload', 'asset.copy', 'asset.update', 'tag.asset', 'album.update', 'sharedLink.read'] },
+        'test-write-key': { name: 'Full', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload', 'asset.copy', 'asset.update', 'tag.asset', 'album.update', 'sharedLink.read', 'face.update', 'face.create'] },
         'test-upload-key': { name: 'Upload', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload'] },
       },
     });

@@ -778,7 +778,7 @@
 
         <div id="replace-started" hidden>
           <h3>Uploads</h3>
-          <p class="field-note">The original and the new file are both in Immich. These records stay here for the later steps, because they say which file belongs to which original. A photo with people is finished when Immich has recognised the same people on the new file, which can take hours.</p>
+          <p class="field-note">The original and the new file are both in Immich. These records stay here for the later steps, because they say which file belongs to which original. A photo with people is finished after Immich has looked for faces on the new file.</p>
           <button type="button" id="replace-finish-btn" class="immich-secondary-btn" hidden>Finish photos</button>
           <ul id="replace-started-rows" class="replace-started"></ul>
         </div>
@@ -858,7 +858,7 @@
         <li>Each new file becomes a new asset. The original files are not changed, moved or deleted.</li>
         <li>The new asset gets the original's albums, tags, favorite, rating, description, date, location and shared links. If the original is the cover of an album, the new asset becomes the cover.</li>
         <li>This version stops there. Until the originals are in the trash, both photos show in Immich and in the same albums and shared links.</li>
-        <li>Immich finds the people on the new photo by itself. Memories cannot be copied, so a memory may lose the photo later.</li>
+        <li>The people are copied too, once Immich has found the faces on the new photo. Memories cannot be copied, so a memory may lose the photo later.</li>
         <li>Try it first with a test user or photos you can lose.</li>
         <li>A phone that still has a photo and backs up to Immich uploads the original again once Immich empties it from the trash. To avoid that later, delete the photo from the phone or turn off backup for its album first.</li>
         <li>Immich's Duplicates tool may list the pairs. It suggests keeping the larger file, which is the original. Do not use "Deduplicate All".</li>

@@ -109,9 +109,7 @@ test('a file that lost metadata or is not smaller is blocked', async () => {
   assert.match(same.blockers.join(' '), /not smaller/);
 });
 
-test('Immich can block a photo: a face marked by hand, or a change since the download', async () => {
-  const face = await run(await approved(2));
-  assert.match(face.blockers.join(' '), /face marked by hand/);
+test('a change in Immich since the download blocks a photo', async () => {
   const item = await approved(1);
   item.source = { ...item.source, checksum: 'older' };
   assert.match((await run(item)).blockers.join(' '), /changed in Immich/);
@@ -137,10 +135,10 @@ test('protection rules from the asset, its albums and faces', async () => {
   const asset = await client.asset(uuid('asset', 1));
   const item = { source: { checksum: asset.checksum } };
   const me = client.state().account.id;
-  assert.deepEqual(remoteBlockers(asset, [], [], item, me), []);
-  assert.match(remoteBlockers({ ...asset, stack: { id: 'x' } }, [], null, item, me)[0], /In a stack/);
-  assert.match(remoteBlockers(asset, [{ shared: true }], null, item, me)[0], /comments and likes/);
-  assert.match(remoteBlockers({ ...asset, isTrashed: true }, [], null, item, me)[0], /In trash/);
+  assert.deepEqual(remoteBlockers(asset, [], item, me), []);
+  assert.match(remoteBlockers({ ...asset, stack: { id: 'x' } }, [], item, me)[0], /In a stack/);
+  assert.match(remoteBlockers(asset, [{ shared: true }], item, me)[0], /comments and likes/);
+  assert.match(remoteBlockers({ ...asset, isTrashed: true }, [], item, me)[0], /In trash/);
 });
 
 test('the snapshot tells unknown from absent, and its fingerprint ignores order', async () => {

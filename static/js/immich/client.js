@@ -1,5 +1,5 @@
 // Browser client for the Immich REST API (A02, S02). It only reads, unless the
-// user connected to replace photos. Then upload() and the four writes after
+// user connected to replace photos. Then upload() and the six writes after
 // it are the only changes (A09, A10).
 //
 // - Requests go to the photo server's pass-through, `api/immich/` on the
@@ -35,7 +35,7 @@ export const PERMISSION_USE = {
   'user.read': 'Your account, to tell your assets from shared ones',
   'server.about': 'Server details',
   'tag.read': 'Tag names',
-  'face.read': 'Find faces marked by hand',
+  'face.read': 'Read the people on a photo',
 };
 
 // A permission that only reads.
@@ -382,6 +382,20 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     async setAlbumCover(albumId, assetId) {
       requireIds(assetId);
       await write('updateAlbum', { params: { id: albumId }, body: { albumThumbnailAssetId: assetId } });
+    },
+    // The path holds the person and the body the face.
+    async assignFace(faceId, personId) {
+      requireIds(faceId);
+      await write('assignFace', { params: { id: personId }, body: { id: faceId } });
+    },
+    // face: a face of another asset with the same picture.
+    async addFace(assetId, face) {
+      requireIds(assetId, face.person?.id);
+      await write('addFace', { body: {
+        assetId, personId: face.person.id, imageWidth: face.imageWidth, imageHeight: face.imageHeight,
+        x: face.boundingBoxX1, y: face.boundingBoxY1,
+        width: face.boundingBoxX2 - face.boundingBoxX1, height: face.boundingBoxY2 - face.boundingBoxY1,
+      } });
     },
     // Downloads the unedited original and verifies it (verify-original.js).
     // expected: { checksum, bytes, mime } from the asset record. Returns

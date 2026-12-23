@@ -9,6 +9,7 @@ import { preparedJob } from '../helpers/prepared-job.js';
 import { createImmichClient } from '../../static/js/immich/client.js';
 import { COPY_PERMISSIONS, scopeOf } from '../../static/js/immich/replace-plan.js';
 import { exportJournal, isUnclear, isUnfinished, readJournal } from '../../static/js/immich/journal.js';
+import { overlap } from '../../static/js/immich/faces.js';
 import { wantedValues } from '../../static/js/immich/copy-values.js';
 import { canFinish, finishBatch, finishUpload, newAssetId, uploadBatch } from '../../static/js/immich/upload.js';
 
@@ -187,18 +188,80 @@ test('a tag or camera value the original does not have pauses that photo only', 
   }
 });
 
-test('people: the photo waits until Immich has recognised the same ones', async () => {
-  const [ann, bob] = [uuid('user', 51), uuid('user', 52)].map(id => ({ id, name: 'x' }));
-  const face = person => ({ ...original(2).faces[0], sourceType: 'machine-learning', person });
-  original(6).faces = [face(ann)];
+const [ann, bob] = [uuid('user', 51), uuid('user', 52)].map(id => ({ id, name: 'x' }));
+let faceCount = 0;
+const face = (person, x, { size = 40, scale = 1, sourceType = 'machine-learning' } = {}) => ({
+  id: uuid('key', 500 + ++faceCount), sourceType, person, imageWidth: 400 * scale, imageHeight: 300 * scale,
+  boundingBoxX1: x * scale, boundingBoxY1: 10 * scale, boundingBoxX2: (x + size) * scale, boundingBoxY2: (10 + size) * scale,
+});
+// Immich finds these faces on the new photo during the wait number `at`.
+const finds = (job, faces, at = 1) => {
+  let n = 0;
+  return async () => { if (++n === at) created(await stored(job)).faces.push(...faces); };
+};
+const peopleOn = job => created(job).faces.map(f => f.person?.id ?? null);
+
+test('people go to the faces in the same place, also when Immich names them differently', async () => {
+  // Measured at another size, slightly shifted, one unnamed and one wrong.
+  original(6).faces = [face(ann, 10), face(bob, 100), face(null, 200)];
+  const job = await prepared(6);
+  const [r] = await upload([job], { wait: finds(job, [face(null, 202, { scale: 2 }), face(ann, 102, { scale: 2 }), face(null, 11, { scale: 2 })], 2) });
+  assert.equal(r.job.state, 'VERIFIED', r.message);
+  assert.deepEqual(peopleOn(r.job), [null, bob.id, ann.id]);
+  assert.deepEqual(routes(), ['POST /assets', 'PUT /faces/{id}', 'PUT /faces/{id}']);
+});
+
+test('a hand-marked face that Immich does not find is added in the same place', async () => {
+  original(6).faces = [face(ann, 10), face(bob, 100, { sourceType: 'manual' })];
+  const job = await prepared(6);
+  const [r] = await upload([job], { wait: finds(job, [face(ann, 10)]) });
+  assert.equal(r.job.state, 'VERIFIED', r.message);
+  assert.deepEqual(peopleOn(r.job), [ann.id, bob.id]);
+  assert.equal(overlap(created(r.job).faces[1], original(6).faces[1]), 1);
+  assert.deepEqual(routes(), ['POST /assets', 'POST /faces']);
+});
+
+test('only hand-marked faces: they are added after the wait', async () => {
+  original(6).faces = [face(ann, 10, { sourceType: 'manual' })];
+  const waits = [];
+  const [r] = await upload([await prepared(6)], { wait: async ms => { waits.push(ms); } });
+  assert.equal(r.job.state, 'VERIFIED', r.message);
+  assert.deepEqual(waits.slice(0, 5), [1000, 2000, 4000, 8000, 15000]);
+  assert.deepEqual(peopleOn(r.job), [ann.id]);
+});
+
+test('Immich has not looked for faces: the photo waits, the batch goes on, and an hour later they are added', async () => {
+  original(6).faces = [face(ann, 10)];
   const job = await prepared(6);
   const [r, next] = await upload([job, await prepared(3)]);
-  assert.match(r.message, /recognised 0 of 1 people/);
+  assert.match(r.message, /not looked for faces/);
   assert.equal(r.job.state, 'PAUSED');
   assert.equal(next.ok, true, 'the batch goes on');
-  created(r.job).faces = [face(ann), face(bob)];
-  assert.match((await finishUpload(job, options())).message, /a person on the new photo who is not on the original/);
-  created(r.job).faces = [face(ann)];
+  assert.equal(routes().includes('POST /faces'), false);
+  const late = await finishUpload(job, options({ now: () => Date.now() + 2 * 3600_000 }));
+  assert.equal(late.job.state, 'VERIFIED', late.message);
+  assert.deepEqual(peopleOn(late.job), [ann.id]);
+});
+
+test('a lost answer to an added face does not add it twice', async () => {
+  original(6).faces = [face(ann, 10, { sourceType: 'manual' })];
+  const job = await prepared(6);
+  mock.setFault('POST /faces', { loseAnswer: true });
+  assert.equal((await upload([job]))[0].job.state, 'NEEDS_RECONCILIATION');
+  mock.clearFaults();
+  const r = await finishUpload(job, options());
+  assert.equal(r.job.state, 'VERIFIED', r.message);
+  assert.deepEqual(peopleOn(r.job), [ann.id]);
+});
+
+test('a person only on the new photo pauses it, and two faces in one place keep their people', async () => {
+  original(6).faces = [face(ann, 10), face(bob, 10)];
+  const job = await prepared(6);
+  const [r] = await upload([job], { wait: finds(job, [face(bob, 10), face(ann, 10), face({ ...ann, id: uuid('user', 53) }, 200)]) });
+  assert.match(r.message, /a person on the new photo who is not on the original/);
+  assert.equal(r.job.state, 'PAUSED');
+  assert.deepEqual(routes(), ['POST /assets']);
+  created(r.job).faces.pop();
   assert.equal((await finishUpload(job, options())).job.state, 'VERIFIED');
 });
 

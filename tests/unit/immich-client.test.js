@@ -37,7 +37,7 @@ test('every route on the allowlist exists in v4.0.0, and the ones that change so
     assert.ok(spec.paths[path]?.[method.toLowerCase()], `${name}: ${method} ${path}`);
   }
   const others = Object.entries(ROUTES).filter(([, [method]]) => method !== 'GET').map(([name]) => name);
-  assert.deepEqual(others, ['search', 'uploadCheck', 'upload', 'copyAsset', 'updateAsset', 'tagAssets', 'updateAlbum']);
+  assert.deepEqual(others, ['search', 'uploadCheck', 'upload', 'copyAsset', 'updateAsset', 'tagAssets', 'updateAlbum', 'assignFace', 'addFace']);
 });
 
 test('the search filter fields the client may send exist in the v4.0.0 SearchFilter', () => {

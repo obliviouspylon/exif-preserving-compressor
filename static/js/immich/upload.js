@@ -38,7 +38,7 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
 class Blocked extends Error {}
 
 function context(options) {
-  const { client = defaultClient, store = defaultStore, wait = sleep, lock = withAssetLock, onStage = () => {}, signal } = options;
+  const { client = defaultClient, store = defaultStore, wait = sleep, lock = withAssetLock, onStage = () => {}, now = Date.now, signal } = options;
   const scope = scopeOf(client.state());
   if (!scope) throw new Error('Not connected to Immich.');
   const step = async (job, state, detail) => {
@@ -46,7 +46,7 @@ function context(options) {
     onStage(next);
     return next;
   };
-  return { client, store, wait, lock, signal, scope, step };
+  return { client, store, wait, lock, now, signal, scope, step };
 }
 
 // An earlier try of this same record sent the file, so a copy found in Immich
@@ -75,7 +75,7 @@ async function preflight(c, job) {
     || (await sha256Hex(candidate)) !== job.candidate.sha256) throw new Blocked('Its stored files are damaged. Prepare it again.');
 
   const { asset, albums, faces } = await readSource(c, job);
-  const reasons = remoteBlockers(asset, albums, faces, { source: job.source }, c.scope.accountId);
+  const reasons = remoteBlockers(asset, albums, { source: job.source }, c.scope.accountId);
   if (reasons.length) throw new Blocked(reasons.join(' '));
   if ((await fingerprintOf(snapshotOf(asset, albums, faces))) !== job.fingerprint) {
     throw new Blocked('Its date, albums, tags or other values changed in Immich after you prepared it. Prepare it again.');

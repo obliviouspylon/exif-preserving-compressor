@@ -4,6 +4,7 @@
 // Nothing here depends on what an earlier run sent. Each run compares the two
 // assets as Immich shows them now and sends only what is missing, so a run
 // that was interrupted can be repeated.
+import { comparePeople } from './faces.js';
 import { remoteBlockers } from './replace-plan.js';
 import { COPY_PERMISSIONS, missingPermissions } from './permissions.js';
 import { checksumToHex } from './verify-original.js';
@@ -12,6 +13,13 @@ import { checksumToHex } from './verify-original.js';
 // again in the background, which can take a while and can undo a value for a
 // moment. So two clean reads in a row are needed. About two minutes in all.
 const CHECK_WAITS = [2000, 3000, 5000, 10000, 20000, 30000, 60000];
+
+// How long a photo waits for Immich to look for faces on it, half a minute in
+// all. After that the batch goes on, and "Check again" finishes the photo.
+const FACE_WAITS = [1000, 2000, 4000, 8000, 15000];
+// Face detection may be off or find nothing on the new file. The faces are
+// added without it once the upload is this old.
+const FACES_OVERDUE_MS = 60 * 60 * 1000;
 
 export const canCopy = info => info.mode === 'replace' && missingPermissions(info.permissions, COPY_PERMISSIONS).length === 0;
 
@@ -70,11 +78,10 @@ export function wantedValues(source, changedFields) {
 }
 
 const CAMERA = ['make', 'model', 'lensModel', 'fNumber', 'focalLength', 'iso', 'exposureTime'];
-const peopleIds = faces => new Set(faces.map(f => f.person?.id).filter(Boolean));
 
 // Compares the original and the new asset. each: { asset, albums, faces }.
 // Returns the changes that are still to send, the problems no change of this
-// app can fix, and what is known about the people.
+// app can fix, and what is known about the faces (faces.js).
 export function compareAssets(source, target, links, job) {
   const from = source.asset;
   const to = target.asset;
@@ -119,12 +126,10 @@ export function compareAssets(source, target, links, job) {
   if (camera.length) problems.push(`Immich reads other camera values from the new file: ${camera.join(', ')}.`);
   if (to.visibility !== from.visibility) problems.push('The new asset has another visibility than the original.');
 
-  const people = peopleIds(source.faces);
-  const found = peopleIds(target.faces);
-  return {
-    missing, problems, values, tags, covers, relations: albumsLeft || linksLeft,
-    people: { wanted: people.size, found: [...people].filter(id => found.has(id)).length, extra: [...found].filter(id => !people.has(id)).length },
-  };
+  const faces = comparePeople(source.faces, target.faces);
+  if (faces.assign.length || faces.add.length) missing.push('people');
+  else if (faces.extra) problems.push('Immich shows a person on the new photo who is not on the original. Correct it in Immich, then check again.');
+  return { missing, problems, values, tags, covers, faces, relations: albumsLeft || linksLeft };
 }
 
 // --- Running -----------------------------------------------------------------
@@ -175,34 +180,61 @@ async function compareNow(c, job, assetId, memo) {
     if (isGone(err)) throw new Halt('PAUSED', 'The original is no longer in Immich.', { stop: false });
     throw err;
   }
-  const reasons = remoteBlockers(source.asset, source.albums, source.faces, { source: job.source }, c.scope.accountId);
+  const reasons = remoteBlockers(source.asset, source.albums, { source: job.source }, c.scope.accountId);
   if (reasons.length) throw new Halt('PAUSED', reasons.join(' '), { stop: false });
   // The list of links can be long. It is read again only when it matters.
   if (memo.links === undefined || memo.links.some(l => l.assetIds.includes(source.asset.id))) memo.links = await c.client.sharedLinks({ signal: c.signal });
   return compareAssets(source, target, memo.links, job);
 }
 
-// Sends what is missing, one request at a time, each noted in the journal
-// first. The requests ignore a stop, so one that is under way can finish.
+// Sends one change, noted in the journal first. The request ignores a stop,
+// so one that is under way can finish.
+async function sendOne(c, job, step, request) {
+  if (c.signal?.aborted) throw new DOMException('Stopped', 'AbortError');
+  const at = await c.step(job, 'MIGRATING', { step });
+  try {
+    await request();
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    if (isRefusal(err)) throw new Halt('PAUSED', `Immich refused a change (${step}). ${err.message}`);
+    throw new Halt('NEEDS_RECONCILIATION', `The answer to a change got lost (${step}). ${err?.message || err}`);
+  }
+  return at;
+}
+
+// Sends every missing value except the people, one request at a time.
 async function send(c, job, assetId, diff) {
   let at = job;
-  const one = async (step, request) => {
-    if (c.signal?.aborted) throw new DOMException('Stopped', 'AbortError');
-    at = await c.step(at, 'MIGRATING', { step });
-    try {
-      await request();
-    } catch (err) {
-      if (err?.name === 'AbortError') throw err;
-      if (isRefusal(err)) throw new Halt('PAUSED', `Immich refused a change (${step}). ${err.message}`);
-      throw new Halt('NEEDS_RECONCILIATION', `The answer to a change got lost (${step}). ${err?.message || err}`);
-    }
-  };
+  const one = async (...a) => { at = await sendOne(c, at, ...a); };
   const id = job.source.assetId;
   if (diff.relations) await one('albums and shared links', () => c.client.copyRelations(id, assetId));
   if (Object.keys(diff.values).length) await one(Object.keys(diff.values).join(', '), () => c.client.updateAsset(assetId, diff.values));
   if (diff.tags.length) await one('tags', () => c.client.tagAsset(assetId, diff.tags));
   // After the albums: a cover has to be in its album.
   for (const albumId of diff.covers) await one('album cover', () => c.client.setAlbumCover(albumId, assetId));
+  return at;
+}
+
+// Gives the faces on the new photo the people of the original. Waits for
+// Immich to look for faces first: a face added before that might be found a
+// second time. It does not wait for Immich to recognise anyone.
+async function sendPeople(c, job, assetId, memo) {
+  let at = job;
+  let faces;
+  for (const ms of [0, ...FACE_WAITS]) {
+    if (ms) await c.wait(ms, c.signal);
+    ({ faces } = await compareNow(c, at, assetId, memo));
+    if (!faces.add.length || faces.searched) break;
+  }
+  for (const { faceId, personId } of faces.assign) at = await sendOne(c, at, 'person', () => c.client.assignFace(faceId, personId));
+  if (!faces.add.length) return at;
+  // An original with only hand-marked faces does not tell whether Immich finds
+  // any, so the wait above has to do for it.
+  const uploadedAt = Date.parse(job.events.findLast(e => e.state === 'UPLOADED').at);
+  if (faces.expected && !faces.searched && c.now() - uploadedAt < FACES_OVERDUE_MS) {
+    throw new Halt('PAUSED', 'Everything except the people is copied. Immich has not looked for faces on the new photo yet. Check it again later.', { stop: false });
+  }
+  for (const face of faces.add) at = await sendOne(c, at, 'face', () => c.client.addFace(assetId, face));
   return at;
 }
 
@@ -230,6 +262,7 @@ export async function copyValues(c, job, assetId) {
     at = await c.step(at, 'MIGRATING', { assetId });
     const memo = {};
     at = await send(c, at, assetId, await compareNow(c, at, assetId, memo));
+    at = await sendPeople(c, at, assetId, memo);
     at = await c.step(at, 'MIGRATED');
     at = await c.step(at, 'VERIFYING');
     const diff = await settle(c, at, assetId, memo);
@@ -239,10 +272,6 @@ export async function copyValues(c, job, assetId) {
       // of this photo alone does not hold up the others.
       throw new Halt('PAUSED', [list, ...diff.problems].filter(Boolean).join(' '), { stop: diff.missing.length > 0 });
     }
-    const { wanted, found, extra } = diff.people;
-    // Recognition can take hours. Everything else is done, so the batch goes on.
-    if (found < wanted) throw new Halt('PAUSED', `Everything is copied. Immich has recognised ${found} of ${wanted} people on the new photo so far.`, { stop: false });
-    if (extra) throw new Halt('PAUSED', 'Everything is copied, but Immich recognises a person on the new photo who is not on the original.', { stop: false });
     return { ok: true, job: await c.step(at, 'VERIFIED', { assetId }), message: 'Uploaded, values copied, and checked.' };
   } catch (err) {
     if (!(err instanceof Halt)) throw err;
