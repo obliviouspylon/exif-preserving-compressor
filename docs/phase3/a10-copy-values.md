@@ -2,7 +2,7 @@
 
 After an upload is checked, the app copies what Immich knows about the original to the new asset and reads it back. The photo ends at `VERIFIED`. The original asset is only read, and both files stay in Immich until A11 is built.
 
-The owner tried it on a real Immich 4.0.0 server on 2026-12-23, as a test user. One photo had two albums, an album cover, a tag, a rating, a description, a favorite, a changed date and location, and a shared link. The new photo showed the same values and still did an hour later. Copying people was built after that and has run against the mock only.
+The owner tried it on a real Immich 4.0.0 server on 2026-12-23, as a test user. One photo had two albums, an album cover, a tag, a rating, a description, a favorite, a changed date and location, and a shared link. The new photo showed the same values and still did an hour later. Copying people was built after that and passed on the same server: a recognised person and a face marked by hand were both copied, and each person was still listed once an hour later. Photos uploaded with the earlier version got their values too.
 
 ## Files
 
