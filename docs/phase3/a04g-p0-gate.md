@@ -1,5 +1,7 @@
 # A04g: P0 gate measurements
 
+The measurement ran on 2026-12-22 and the decision was to go to P2. The "Measure the library" panel was removed from the app on 2026-12-23, so steps 1 to 3 can no longer be repeated. Commit `ebc3b0f` still has it. The rest of this page is kept as the record of the method.
+
 Phase 3 stops here until the owner has run these steps on the real library and recorded a go or stop decision for P2 (verified replacement) in the README. Spec section 3 lists the questions:
 
 1. How many assets are JPEG or PNG.

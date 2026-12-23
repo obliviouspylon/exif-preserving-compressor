@@ -36,6 +36,5 @@ At the one-at-a-time rate, 12 photos would take about 176 s, so four at once is 
 
 ## Not covered
 
-- "Measure the library" still measures one photo at a time.
 - A computer with more cores was not measured, so the limit stays at 4.
 - The time in the warning before a Thorough batch still adds up single photos, so it is too high.

@@ -34,7 +34,7 @@ export const PERMISSION_USE = {
   'user.read': 'Your account, to tell your assets from shared ones',
   'server.about': 'Server details',
   'tag.read': 'Tag names',
-  'face.read': 'Manual face counts, for the library measurement',
+  'face.read': 'Find faces marked by hand',
 };
 
 // A permission that only reads.

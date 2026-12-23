@@ -10,7 +10,6 @@ import { importAssets, LARGE_IMPORT_BYTES } from './source-adapter.js';
 import { handleUploadQueue } from '../upload.js';
 import { switchView } from '../views.js';
 import { state as appState } from '../state.js';
-import './measure-ui.js';
 import { metadataAvailable, onServerInfo } from './server-status.js';
 import { readEmbeddedMetadata } from '../metadata/read.js';
 import { renderMessage, renderMetadata } from '../metadata/panel.js';
