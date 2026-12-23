@@ -61,9 +61,10 @@ export function buildSearch(filters, sortKey, cursor = null) {
   const filter = {};
   if (f.media === 'IMAGE' || f.media === 'VIDEO') filter.type = { eq: f.media };
   // Locked and hidden assets (such as the video part of a live photo) never
-  // appear. Archived ones appear only when asked for. Trash is left out
-  // because the request does not set withDeleted.
+  // appear. Archived ones appear only when asked for. A real v4.0.0 server
+  // returns trashed assets for a structured filter unless it asks for none.
   filter.visibility = f.includeArchived ? { in: ['timeline', 'archive'] } : { eq: 'timeline' };
+  filter.trashedAt = { eq: null };
   const min = numberOrNull(f.minMB);
   const max = numberOrNull(f.maxMB);
   if (min !== null || max !== null) {

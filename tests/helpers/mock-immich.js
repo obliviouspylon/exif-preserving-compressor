@@ -247,6 +247,10 @@ const FILTER_FIELDS = {
   fileSizeInBytes: (a, ops) => matchOps(ops, a.bytes.length),
   takenAt: (a, ops) => matchDate(ops, a.dto.fileCreatedAt),
   createdAt: (a, ops) => matchDate(ops, a.dto.createdAt),
+  trashedAt: (a, ops) => {
+    if (Object.keys(ops).length !== 1 || ops.eq !== null) throw notImplemented('a trashedAt filter other than { eq: null }');
+    return !a.dto.isTrashed;
+  },
   isFavorite: (a, ops) => a.dto.isFavorite === ops.eq,
   hasAlbums: (a, ops) => (a.albumIds.length > 0) === ops.eq,
   hasTags: (a, ops) => (a.dto.tags.length > 0) === ops.eq,
@@ -322,7 +326,9 @@ function search(state, body, ownerId) {
   }
 
   let rows = state.assets.filter(a => {
-    if (!body.withDeleted && a.dto.isTrashed) return false;
+    // The owner's v4.0.0 server returned trashed assets for a structured
+    // search without withDeleted (measured 2026-12-22).
+    if (!modern && !body.withDeleted && a.dto.isTrashed) return false;
     if (a.dto.ownerId !== ownerId && !a.albumIds.some(id => state.albums.find(al => al.id === id))) return false;
     // The mock leaves out locked and hidden assets unless they are asked for.
     if (!body.visibility && !body.filter?.visibility && ['locked', 'hidden'].includes(a.dto.visibility)) return false;

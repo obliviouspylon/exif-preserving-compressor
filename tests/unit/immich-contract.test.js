@@ -110,7 +110,7 @@ test('search with filter, orderBy and cursor pages through every match once', as
   let cursor;
   let pages = 0;
   do {
-    const body = { size: 4, withExif: true, filter: { type: { eq: 'IMAGE' } }, orderBy: { field: 'fileSizeInBytes', direction: 'desc' }, ...(cursor ? { cursor } : {}) };
+    const body = { size: 4, withExif: true, filter: { type: { eq: 'IMAGE' }, trashedAt: { eq: null } }, orderBy: { field: 'fileSizeInBytes', direction: 'desc' }, ...(cursor ? { cursor } : {}) };
     const res = await api('/search/metadata', { method: 'POST', body });
     assert.equal(res.status, 200, JSON.stringify(res.data));
     assertMatches('/search/metadata', 'post', res.data);

@@ -48,7 +48,7 @@ const MAX_THUMBNAIL_BYTES = 10 * 1024 * 1024;
 // Search request fields this client sends. The v4.0.0 document allows more;
 // the mock server implements these, and the contract tests cover them.
 const SEARCH_FIELDS = new Set(['size', 'withExif', 'filter', 'orderBy', 'cursor']);
-export const SEARCH_FILTER_FIELDS = new Set(['type', 'visibility', 'fileSizeInBytes', 'takenAt', 'isFavorite', 'hasAlbums', 'albumIds', 'tagIds', 'rating', 'id', 'or']);
+export const SEARCH_FILTER_FIELDS = new Set(['type', 'visibility', 'fileSizeInBytes', 'takenAt', 'isFavorite', 'hasAlbums', 'albumIds', 'tagIds', 'rating', 'id', 'trashedAt', 'or']);
 
 // Every API call uses these options: no cookies, no redirects, no cache.
 export const API_FETCH_OPTIONS = Object.freeze({ credentials: 'omit', redirect: 'error', cache: 'no-store', mode: 'same-origin' });
@@ -276,7 +276,9 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     disconnect,
     async search(body, { signal } = {}) {
       validateSearch(body);
-      return (await requestJson(current(), 'search', { body, signal })).assets;
+      const assets = (await requestJson(current(), 'search', { body, signal })).assets;
+      // The filter leaves trash out. This also covers a server that ignores it.
+      return { ...assets, items: assets.items.filter(a => !a.isTrashed) };
     },
     // All albums the user can see, or those that hold one asset.
     async albums({ assetId, signal } = {}) {

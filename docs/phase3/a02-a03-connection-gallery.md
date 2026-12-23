@@ -37,7 +37,7 @@ These go into the v4.0.0 `POST /search/metadata` request (`filter`, `orderBy`, `
 - Favorites only, and include archived.
 - Sort by size, capture date or rating.
 
-Every request excludes trash, locked assets and hidden assets. Hidden assets include the video half of a live photo.
+Every request excludes trash, locked assets and hidden assets. Trash needs its own filter, `trashedAt: { eq: null }`: the owner's v4.0.0 server returned trashed photos to a structured search without it (2026-12-22). The client also drops any trashed asset a response still holds. Hidden assets include the video half of a live photo.
 
 ### Filters that cover only the loaded assets
 

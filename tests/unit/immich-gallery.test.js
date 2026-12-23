@@ -39,6 +39,19 @@ async function loadAll(filters, sortKey) {
   return index;
 }
 
+test('trash: the server returns it for a structured filter, and the app leaves it out twice', async () => {
+  const body = buildSearch({ media: 'ALL' }, 'taken-desc');
+  assert.deepEqual(body.filter.trashedAt, { eq: null });
+  delete body.filter.trashedAt;
+  const raw = await (await fetch(`${mock.origin}/api/search/metadata`, {
+    method: 'POST', headers: { 'x-api-key': 'k', 'content-type': 'application/json' }, body: JSON.stringify(body),
+  })).json();
+  assert.ok(raw.assets.items.some(a => a.isTrashed), 'the mock behaves like the real server');
+  const page = await client.search(body);
+  assert.equal(page.items.length, raw.assets.items.length - 1);
+  assert.ok(page.items.every(a => !a.isTrashed));
+});
+
 test('every search body matches the v4.0.0 request schema', () => {
   const variants = [
     {},
