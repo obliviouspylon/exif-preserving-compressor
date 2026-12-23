@@ -128,6 +128,21 @@ test('Unsupported files are skipped with an alert, including WebP renamed to .jp
   await expect(page.locator('#queue-box')).toBeHidden();
 });
 
+// The progress bar used to disappear half a second after the list appeared,
+// which moved the buttons away from the pointer.
+test('The queue does not move after it appears', async ({ page }) => {
+  await page.goto('/');
+  // The view fades in with a movement of its own.
+  await page.evaluate(() => Promise.all(document.getElementById('view-upload').getAnimations().map(a => a.finished)));
+  await page.setInputFiles('#files-input', ['jpeg_srgb_icc.jpg', 'png_icc.png'].map(fixturePath));
+  // The list's own box: each new row also slides in by 10 px.
+  const queue = page.locator('#queue-box');
+  await expect(queue).toBeVisible();
+  const before = await queue.boundingBox();
+  await page.waitForTimeout(700);
+  expect((await queue.boundingBox()).y).toBeCloseTo(before.y, 0);
+});
+
 test('Remove from queue and restart clear state', { tag: '@compress' }, async ({ page }) => {
   await upload(page, ['jpeg_srgb_icc.jpg', 'png_icc.png']);
   await expect(page.locator('#queue-count')).toHaveText('2 Photos');

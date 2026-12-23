@@ -25,8 +25,8 @@ export async function skipCompressTestsWithoutWorkerCanvas(page, testInfo) {
   test.skip(!hasWorkerCanvas, 'No OffscreenCanvas in workers in this browser build');
 }
 
-// The upload progress bar hides 500 ms after the queue appears, which moves
-// the Start button up. Clicking before that can miss the button.
+// The upload progress bar pushes the queue down while files load and hides when
+// the list is complete.
 export async function waitForQueueReady(page) {
   await expect(page.locator('#upload-progress-container')).toBeHidden();
 }

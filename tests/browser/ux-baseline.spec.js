@@ -33,8 +33,7 @@ async function addFiles(page, names) {
 
 async function openWizard(page, names) {
   await addFiles(page, names);
-  // The upload progress bar hides 500 ms after the queue appears and moves the
-  // Start button. Wait for it so the click lands on the button.
+  // The upload progress bar hides when the list is complete.
   await expect(page.locator('#upload-progress-container')).toBeHidden();
   await page.click('#start-wizard-btn');
   await expect(page.locator('#size-compressed')).toHaveText(/(Bytes|KB|MB) \(/, { timeout: 20_000 });

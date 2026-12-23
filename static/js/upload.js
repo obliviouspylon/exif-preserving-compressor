@@ -155,12 +155,10 @@ export async function handleUploadQueue(fileList, { quiet = false } = {}) {
     alert(`Skipped ${skippedNames.length} file(s). Only JPEG and PNG files are supported, and output always keeps the original format.\n\n${shown}${more}`);
   }
 
-  // Delay progress bar hide slightly for visual polish
-  setTimeout(() => {
-    uploadProgressContainer.style.display = 'none';
-    uploadProgressFill.style.width = '0%';
-  }, 500);
-
+  // Hidden together with the new list. Hiding it later moves the list up by
+  // about 100 px, under the pointer of someone who is about to click.
+  uploadProgressContainer.style.display = 'none';
+  uploadProgressFill.style.width = '0%';
   renderQueue();
   return { added, skipped: skippedNames };
 }
