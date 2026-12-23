@@ -442,8 +442,31 @@ test.describe('batch optimization', () => {
     expect(await summary(page).textContent()).toMatch(/Kept original\s*1/);
   });
 
+  test('several images at once give the same results as one at a time @compress', async ({ page }) => {
+    const run = async images => {
+      await openWizard(page, [sample, scene, orient6]);
+      await page.evaluate(n => {
+        window.__batchOptimizer.limits.images = n;
+        window.__most = 0;
+        document.addEventListener('optimizer-queue-change', () => {
+          window.__most = Math.max(window.__most, window.__batchOptimizer.state().running.length);
+        });
+      }, images);
+      await page.click('#batch-start-btn');
+      if (images > 1) await expect(batchStatus(page)).toContainText(/and [12] more/);
+      await expect(batchStatus(page)).toContainText('Batch finished: 3 images', { timeout: 120_000 });
+      expect(await page.evaluate(() => window.__most)).toBe(images);
+      // A script passed as a string keeps a real import(), see withRunner.
+      return page.evaluate(`import('/js/state.js').then(({ state }) => state.files.map(f => [
+        f.name, f.optimizer.status, f.quality, f.optimizer.result.trials.map(t => t.candidateIdentity),
+      ]))`);
+    };
+    expect(await run(3)).toEqual(await run(1));
+  });
+
   test('pause holds the batch, skip cancels one image, stop drops the rest @compress', async ({ page }) => {
     await openWizard(page, [sample, scene, orient6]);
+    await page.evaluate(() => { window.__batchOptimizer.limits.images = 1; });
     await page.click('#batch-start-btn');
     await expect(batchStatus(page)).toContainText('Optimizing');
     await page.click('#batch-pause-btn');
@@ -561,7 +584,8 @@ test('a different metadata plan is a different trial: new cache key, bytes count
 });
 
 test('a trial whose file was dropped is encoded again before its full check @compress', async ({ page }) => {
-  const r = await withRunner(page, scene, 'image/jpeg', async ({ makeRunner }) => {
+  const r = await withRunner(page, scene, 'image/jpeg', async ({ makeRunner, trials }) => {
+    trials.setMaxBlobs(4);
     const runner = await makeRunner();
     const first = await runner.encode(80);
     const id = first.candidateIdentity;
@@ -582,7 +606,8 @@ test('a trial whose file was dropped is encoded again before its full check @com
 
 test('Thorough re-encodes an evicted winner and checks it is the same bytes @compress', async ({ page }) => {
   test.setTimeout(240_000);
-  const r = await withRunner(page, sample, 'image/jpeg', async ({ item, policyMod, load }) => {
+  const r = await withRunner(page, sample, 'image/jpeg', async ({ item, trials, policyMod, load }) => {
+    trials.setMaxBlobs(4);
     const { optimizeImage } = await load('/js/optimizer/controller.js');
     const { sha256Hex } = await load('/js/report.js');
     const policy = { ...policyMod.DEFAULT_POLICY, mode: 'thorough', minQuality: 60, minSavedPct: 0 };

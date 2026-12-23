@@ -1,12 +1,13 @@
 // ---------------------------------
 // BATCH OPTIMIZATION QUEUE (Phase 2, O05)
 // ---------------------------------
-// Runs one optimization at a time over a list of images. Rules from spec 2.4:
-// - Conservative concurrency: one job at a time, one trial runner at a time.
+// Runs optimizations over a list of images. Rules from spec 2.4:
+// - Several images at a time, as many as batchLimits() allows for this
+//   computer, and fewer when they are large (docs/phase4/parallel-batch.md).
 // - The image on screen comes first. Each job waits at its gate, before each
 //   encode and each score, while the batch is paused or while the foreground
 //   is busy (the slider's encode or the comparison's score).
-// - Pause, resume, skip the current image, and stop.
+// - Pause, resume, skip the image that has run longest, and stop.
 // - A recommendation is not a review decision. Images the user has decided
 //   are never queued, and an image decided while queued is dropped.
 //
@@ -69,7 +70,18 @@ export function batchSummary(files) {
   return { counts, files: files.length, originalBytes, projectedSavedBytes, actualSavedBytes, unprocessed };
 }
 
+// How many images to optimize at once. Half the logical cores, at most four,
+// leaves room for the page and other programs. megapixels limits the images in
+// progress together: one takes up to about 45 MB of memory per megapixel.
+// memoryGb is navigator.deviceMemory, which only Chromium has.
+export function batchLimits({ cores = 2, memoryGb = 8 } = {}) {
+  const images = Math.max(1, Math.min(4, Math.floor(cores / 2)));
+  return { images: memoryGb < 8 ? 1 : images, megapixels: 60 };
+}
+
 // Options:
+//   limits                { images, megapixels } from batchLimits
+//   megapixels(fileItem)  the size of one image
 //   run(fileItem, gate)   starts one optimization: { promise, cancel }; the
 //                         promise never rejects
 //   eligible(fileItem)    checked again just before an image starts
@@ -78,6 +90,8 @@ export function batchSummary(files) {
 //   sleep(ms)             tests pass a fake
 export function createBatch({
   run,
+  limits = { images: 1, megapixels: Infinity },
+  megapixels = () => 0,
   eligible = () => true,
   foregroundBusy = () => false,
   onChange = () => {},
@@ -88,35 +102,60 @@ export function createBatch({
   let paused = false;
   let stopped = false;
   let queue = [];
-  let current = null; // { fileItem, job }
+  const running = []; // { fileItem, job }, longest running first
   let total = 0;
   let finished = 0;
-  let waiting = false; // at the gate because of the foreground or a pause
+  let waiting = 0; // runs at the gate because of the foreground or a pause
 
   const changed = () => onChange();
 
   async function gate() {
-    while (!stopped && (paused || foregroundBusy())) {
-      if (!waiting) { waiting = true; changed(); }
-      await sleep(pollMs);
-    }
-    if (waiting) { waiting = false; changed(); }
+    if (stopped || !(paused || foregroundBusy())) return;
+    waiting++;
+    changed();
+    while (!stopped && (paused || foregroundBusy())) await sleep(pollMs);
+    waiting--;
+    changed();
+  }
+
+  // An image larger than the whole limit still runs, alone.
+  function hasRoom(fileItem) {
+    if (!running.length) return true;
+    if (running.length >= limits.images) return false;
+    const sum = running.reduce((s, r) => s + megapixels(r.fileItem), 0);
+    return sum + megapixels(fileItem) <= limits.megapixels;
+  }
+
+  function startOne(fileItem) {
+    const entry = { fileItem, job: run(fileItem, gate) };
+    running.push(entry);
+    entry.done = entry.job.promise.then(() => {
+      running.splice(running.indexOf(entry), 1);
+      finished++;
+      changed();
+    });
+    changed();
   }
 
   async function loop() {
     while (queue.length && !stopped) {
       await gate();
       if (stopped) break;
+      if (!eligible(queue[0])) {
+        queue.shift().batchQueued = false;
+        finished++;
+        changed();
+        continue;
+      }
+      if (!hasRoom(queue[0])) {
+        await Promise.race(running.map(r => r.done));
+        continue;
+      }
       const fileItem = queue.shift();
       fileItem.batchQueued = false;
-      if (!eligible(fileItem)) { finished++; changed(); continue; }
-      current = { fileItem, job: run(fileItem, gate) };
-      changed();
-      await current.job.promise;
-      current = null;
-      finished++;
-      changed();
+      startOne(fileItem);
     }
+    await Promise.all(running.map(r => r.done));
     status = stopped ? 'stopped' : 'done';
     paused = false;
     changed();
@@ -149,17 +188,18 @@ export function createBatch({
       status = 'running';
       changed();
     },
-    // Cancels the image being optimized; the batch goes on with the next.
+    // Cancels the image that has run longest, the one the panel names. The
+    // batch goes on.
     skip() {
-      if (current) current.job.cancel();
+      if (running.length) running[0].job.cancel();
     },
-    // Cancels the current image and drops the rest of the queue.
+    // Cancels the images in progress and drops the rest of the queue.
     stop() {
       if (status !== 'running' && status !== 'paused') return;
       stopped = true;
       for (const f of queue) f.batchQueued = false;
       queue = [];
-      if (current) current.job.cancel();
+      for (const r of [...running]) r.job.cancel();
       changed();
     },
     state() {
@@ -168,8 +208,9 @@ export function createBatch({
         total,
         finished,
         remaining: queue.length,
-        current: current ? current.fileItem : null,
-        waiting,
+        current: running.length ? running[0].fileItem : null,
+        running: running.map(r => r.fileItem),
+        waiting: waiting > 0,
       };
     },
   };

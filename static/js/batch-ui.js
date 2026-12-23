@@ -2,7 +2,7 @@
 // BATCH OPTIMIZATION PANEL (Phase 2, O05)
 // ---------------------------------
 // "Optimize all pending" in the filmstrip sidebar. Runs the per-image
-// optimizer (optimizer-ui.js) over every image not yet reviewed, one at a
+// optimizer (optimizer-ui.js) over every image not yet reviewed, several at a
 // time, through the queue in optimizer/batch.js. The image on screen comes
 // first: the batch waits while its encode or score runs.
 //
@@ -14,8 +14,8 @@ import { state } from './state.js';
 import { formatBytes, escapeHtml } from './format.js';
 import { validatePolicy } from './optimizer/policy.js';
 import { qualityCap } from './jpeg/encoder.js';
-import { createBatch, batchSummary, QUEUE_STATES } from './optimizer/batch.js';
-import { runOptimization, policyFor, thoroughWarning, allowAbove85, renderOptimizer } from './optimizer-ui.js';
+import { createBatch, batchLimits, batchSummary, QUEUE_STATES } from './optimizer/batch.js';
+import { runOptimization, policyFor, thoroughWarning, allowAbove85, renderOptimizer, megapixels } from './optimizer-ui.js';
 import { foregroundBusy } from './wizard.js';
 import { renderFilmstrip, onFilmstripRender } from './filmstrip.js';
 
@@ -36,15 +36,19 @@ function eligible(fileItem) {
     !(fileItem.optimizer && fileItem.optimizer.status === 'optimizing');
 }
 
+const limits = batchLimits({ cores: navigator.hardwareConcurrency, memoryGb: navigator.deviceMemory });
+
 const batch = createBatch({
+  limits,
+  megapixels,
   run: (fileItem, gate) => runOptimization(fileItem, { gate }),
   eligible,
   foregroundBusy,
   onChange: () => scheduleRender(),
 });
 
-// Test and diagnostics hook.
-window.__batchOptimizer = batch;
+// Test and diagnostics hook. A test may change the limits before it starts.
+window.__batchOptimizer = Object.assign(batch, { limits });
 
 function startBatch() {
   const files = state.files.filter(eligible);
@@ -81,7 +85,9 @@ function statusText(b) {
   const p = f.optimizer && f.optimizer.progress;
   const where = p ? `, quality ${p.quality}` : '';
   const wait = b.waiting ? ' Waiting for the image on screen.' : '';
-  return `Optimizing ${f.name}${where}: ${n}.${wait}`;
+  const others = b.running.length - 1;
+  const more = others ? ` and ${others} more` : '';
+  return `Optimizing ${f.name}${where}${more}: ${n}.${wait}`;
 }
 
 const ROWS = ['recommended', 'no-qualifying-result', 'needs-review', 'failed', 'cancelled', 'accepted', 'kept-original'];

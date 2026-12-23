@@ -1,7 +1,7 @@
 // Phase 2 O05: the batch queue, with fake jobs and a fake clock.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createBatch, queueState, batchSummary } from '../../static/js/optimizer/batch.js';
+import { createBatch, batchLimits, queueState, batchSummary } from '../../static/js/optimizer/batch.js';
 import { runSearch } from '../../static/js/optimizer/search.js';
 import { DEFAULT_POLICY } from '../../static/js/optimizer/policy.js';
 
@@ -47,6 +47,71 @@ test('runs one image at a time, in order', async () => {
   await settle();
   assert.equal(batch.state().status, 'done');
   assert.equal(batch.state().finished, 3);
+});
+
+test('runs several images at a time, and skip cancels the one that has run longest', async () => {
+  const { run, started } = fakeJobs();
+  const files = ['a', 'b', 'c', 'd'].map(n => file(n));
+  const batch = createBatch({ run, limits: { images: 2, megapixels: 100 }, sleep: tick });
+  batch.start(files);
+  await settle();
+  assert.deepEqual(started.map(j => j.fileItem.name), ['a', 'b']);
+  assert.deepEqual(batch.state().running, [files[0], files[1]]);
+  started[1].finish(); // out of order
+  await settle();
+  assert.deepEqual(started.map(j => j.fileItem.name), ['a', 'b', 'c']);
+  assert.equal(batch.state().current, files[0]);
+  batch.skip();
+  await settle();
+  assert.deepEqual(started.map(j => j.cancelled), [true, false, false, false]);
+  started[2].finish();
+  assert.notEqual(batch.state().status, 'done');
+  started[3].finish();
+  await settle();
+  assert.equal(batch.state().status, 'done');
+  assert.equal(batch.state().finished, 4);
+});
+
+test('stop cancels every image in progress', async () => {
+  const { run, started } = fakeJobs();
+  const batch = createBatch({ run, limits: { images: 3, megapixels: 100 }, sleep: tick });
+  batch.start(['a', 'b', 'c', 'd'].map(n => file(n)));
+  await settle();
+  batch.stop();
+  await settle();
+  assert.deepEqual(started.map(j => j.cancelled), [true, true, true]);
+  assert.equal(batch.state().status, 'stopped');
+});
+
+test('large images share the megapixel limit, and one above it runs alone', async () => {
+  const { run, started } = fakeJobs();
+  const files = [60, 60, 30, 150, 10].map((mp, i) => file(String(i), { mp }));
+  const batch = createBatch({ run, megapixels: f => f.mp, limits: { images: 4, megapixels: 100 }, sleep: tick });
+  batch.start(files);
+  await settle();
+  assert.equal(started.length, 1); // 60 + 60 is too much
+  started[0].finish();
+  await settle();
+  assert.equal(started.length, 3); // 60 + 30, then 150 waits
+  started[1].finish();
+  await settle();
+  assert.equal(started.length, 3);
+  started[2].finish();
+  await settle();
+  assert.equal(started.length, 4); // 150, alone
+  started[3].finish();
+  await settle();
+  started[4].finish();
+  await settle();
+  assert.equal(batch.state().status, 'done');
+});
+
+test('the limits follow the cores, and little memory means one image at a time', () => {
+  assert.equal(batchLimits({ cores: 1 }).images, 1);
+  assert.equal(batchLimits({ cores: 4 }).images, 2);
+  assert.ok(batchLimits({ cores: 32, memoryGb: 32 }).images <= 4);
+  assert.equal(batchLimits({ cores: 16, memoryGb: 4 }).images, 1);
+  assert.equal(batchLimits({ cores: undefined, memoryGb: undefined }).images, 1);
 });
 
 test('never queues a decided image, and drops one decided while queued', async () => {

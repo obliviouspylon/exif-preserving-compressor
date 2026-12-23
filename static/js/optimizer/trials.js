@@ -17,15 +17,16 @@
 // Every other JPEG trial takes that photo's checked metadata blocks, which
 // costs no server call. finish() has ExifTool check the winner itself.
 //
-// Scoring runs in the optimizer's own analysis worker, so it never cancels or
-// delays the comparison of the image on screen (docs/phase2/o01-audit.md).
+// Each run has its own compression worker and its own analysis worker, so it
+// never cancels or delays the image on screen (docs/phase2/o01-audit.md), and
+// a batch can run several (docs/phase4/parallel-batch.md).
 //
 // Trials are cached by original identity, encoder identity, format, quality
 // and metadata, never by file name. The cache keeps every trial record but
-// only the most recent MAX_BLOBS candidate files; a trial whose file was
+// only the most recent maxBlobs candidate files; a trial whose file was
 // evicted must be encoded again before anyone can approve it.
 
-import { runWorkerTask, cancelWorkerTask } from '../worker-client.js';
+import { WorkerClient } from '../worker-client.js';
 import { ensureDigest } from '../report.js';
 import { isTooLarge, canvasAreaLimit, TOO_LARGE_MESSAGE } from '../canvas-limit.js';
 import {
@@ -41,7 +42,8 @@ import { replaceHeader } from '../jpeg/extra-data.js';
 
 export { CANCELLED };
 
-const MAX_BLOBS = 4;
+// Four per run, for the four runs a batch may have at once.
+let maxBlobs = 16;
 const MAX_RECORDS = 200;
 
 // ---- cache ----
@@ -63,7 +65,7 @@ function touchBlob(trial) {
   if (at !== -1) blobOrder.splice(at, 1);
   if (!trial.blob) return;
   blobOrder.push(trial.key);
-  while (blobOrder.length > MAX_BLOBS) {
+  while (blobOrder.length > maxBlobs) {
     const old = trialCache.get(blobOrder.shift());
     if (old && old !== trial) {
       old.blob = null;
@@ -72,7 +74,11 @@ function touchBlob(trial) {
   }
 }
 
-// Test hook.
+// Test hooks.
+export function setMaxBlobs(n) {
+  maxBlobs = n;
+}
+
 export function trialCacheState() {
   return { records: trialCache.size, blobs: blobOrder.length };
 }
@@ -155,8 +161,8 @@ export async function createTrialRunner(fileItem, policy) {
   const serverCalls = new AbortController();
   let reference = null; // { bytes, metadata } of the first written photo
   const analysis = new AnalysisClient();
+  const compressor = new WorkerClient();
   let cancelled = false;
-  let encodeTaskId = null;
   const stats = { encodes: 0, fullChecks: 0 };
 
   const check = () => {
@@ -228,16 +234,13 @@ export async function createTrialRunner(fileItem, policy) {
     const t0 = performance.now();
     let raw;
     try {
-      raw = await runWorkerTask('compress', {
+      raw = await compressor.run('compress', {
         file: original, quality, originalSegments: fileItem.originalSegments, type: outType,
         sourceType: fileItem.type, convert, pngLevel, encoder: encoderChoice,
-      }, id => { encodeTaskId = id; });
+      });
     } catch (err) {
-      // The compression worker reports its own message for a cancelled task.
       if (cancelled) throw new Error(CANCELLED);
       throw err;
-    } finally {
-      encodeTaskId = null;
     }
     check();
     stats.encodes++;
@@ -331,16 +334,20 @@ export async function createTrialRunner(fileItem, policy) {
     return judge(trial);
   }
 
+  function dispose() {
+    compressor.dispose();
+    analysis.dispose();
+  }
+
   function cancel() {
     cancelled = true;
     serverCalls.abort();
-    if (encodeTaskId !== null) cancelWorkerTask(encodeTaskId);
-    analysis.dispose();
+    dispose();
   }
 
   return {
     encoder, originalIdentity, stats,
     encode, full, finish, cancel,
-    dispose: () => analysis.dispose(),
+    dispose,
   };
 }
