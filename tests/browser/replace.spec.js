@@ -1,4 +1,4 @@
-// A07 to A09: photos prepared for replacement and uploaded, in real browsers
+// A07 to A10: photos prepared for replacement and uploaded, in real browsers
 // with real IndexedDB. Only the tests under "upload" may change Immich, on a
 // mock of their own each. Every test ends by checking that the other saw no write.
 import { readFileSync } from 'node:fs';
@@ -19,12 +19,12 @@ test.afterEach(async ({ request }) => {
   expect(log.writes).toEqual([]);
 });
 
-async function openLibrary(page, { app = APP, replace = false } = {}) {
+async function openLibrary(page, { app = APP, replace = false, key = replace ? 'test-write-key' : 'test-read-key' } = {}) {
   await page.goto(app);
   await page.getByRole('tab', { name: 'Immich library' }).click();
   await expect(page.getByRole('button', { name: 'Test and connect' })).toBeEnabled();
   if (replace) await page.getByRole('radio', { name: /^Replace originals/ }).check();
-  await page.locator('#immich-api-key').fill(replace ? 'test-write-key' : 'test-read-key');
+  await page.locator('#immich-api-key').fill(key);
   await page.getByRole('button', { name: 'Test and connect' }).click();
   await page.getByRole('button', { name: 'Open library' }).click();
   await expect(page.locator('#gallery-status')).toContainText('loaded');
@@ -223,7 +223,10 @@ test.describe('upload', () => {
   test.beforeEach(async () => {
     mock = await startMockImmich({
       uploads: true, extractMs: 300,
-      keys: { 'test-write-key': { name: 'Upload', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload'] } },
+      keys: {
+        'test-write-key': { name: 'Full', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload', 'asset.copy', 'asset.update', 'tag.asset', 'album.update', 'sharedLink.read'] },
+        'test-upload-key': { name: 'Upload', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload'] },
+      },
     });
     photo = await startPhotoServer(mock.origin);
     connection = { app: `${photo.origin}/`, replace: true };
@@ -238,10 +241,10 @@ test.describe('upload', () => {
     return mock.state.assets.find(a => a.dto.id === id).dto;
   };
 
-  test('a confirmed photo is uploaded, checked and kept in the journal @compress', async ({ page }) => {
+  test('a confirmed photo is uploaded, gets its Immich values and is kept in the journal @compress', async ({ page }) => {
     test.setTimeout(150_000);
     await prepareScene(page, connection);
-    await expect(page.locator('#replace-readiness')).toContainText('Warning The steps after the upload also need: asset.copy');
+    await expect(page.locator('#replace-readiness')).toContainText('Ready The API key can upload photos and copy their Immich values.');
     await page.getByRole('button', { name: 'Upload to Immich…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Upload to Immich' });
     await expect(dialog).toContainText('1 photo,');
@@ -256,10 +259,12 @@ test.describe('upload', () => {
     await start.click();
     expect((await downloading).suggestedFilename()).toMatch(/^immich-journal-/);
     await expect(page.locator('#replace-status')).toHaveText('1 photo uploaded and checked. The originals were not changed.', { timeout: 30_000 });
-    await expect(page.locator('#replace-started-rows li')).toContainText('scene.jpg: Uploaded and checked. New asset ID');
+    await expect(page.locator('#replace-started-rows li')).toContainText('scene.jpg: Uploaded, values copied, and checked. New asset ID');
     await expect(page.locator('#replace-rows tr')).toHaveCount(0);
     const asset = await newAsset(page);
-    expect(mock.writes.map(w => w.route)).toEqual(['POST /assets']);
+    expect(mock.writes.map(w => w.route)).toEqual(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}']);
+    expect(asset).toMatchObject({ isFavorite: true, tags: [{ name: 'Landscape' }] });
+    expect(asset.exifInfo).toMatchObject({ rating: 4, description: 'Harbour at dusk', latitude: 38.7 });
     expect(asset.originalFileName).toBe('scene.jpg');
     expect(asset.exifInfo.fileSizeInByte).toBeLessThan(170_000);
     expect(await databaseText(page)).not.toContain('test-write-key');
@@ -275,11 +280,13 @@ test.describe('upload', () => {
       return route.abort('connectionreset');
     });
     await page.route('**/api/immich/assets/bulk-upload-check', route => (sent ? route.abort('connectionreset') : route.continue()));
+    connection.key = 'test-upload-key';
     await prepareScene(page, connection);
+    await expect(page.locator('#replace-readiness')).toContainText('Warning The upload will stop before copying');
     await page.getByRole('button', { name: 'Upload to Immich…' }).click();
     await page.getByRole('checkbox', { name: 'I have read this' }).check();
     await page.getByRole('button', { name: 'Upload 1 photo' }).click();
-    await expect(page.locator('#replace-status')).toContainText('0 photos uploaded and checked. 1 not uploaded or not checked. The upload stopped:', { timeout: 30_000 });
+    await expect(page.locator('#replace-status')).toContainText('0 photos uploaded and checked. 1 not finished. The upload stopped:', { timeout: 30_000 });
     await expect(page.locator('#replace-started-rows li')).toContainText('Outcome of the upload not known');
     await expect(page.locator('#replace-upload-btn')).toBeDisabled();
 
@@ -287,9 +294,18 @@ test.describe('upload', () => {
     await openLibrary(page, connection);
     await page.getByRole('button', { name: 'Prepared photos (1)' }).click();
     await page.getByRole('button', { name: 'Check again scene.jpg' }).click();
-    await expect(page.locator('#replace-status')).toHaveText('scene.jpg: Uploaded and checked.', { timeout: 30_000 });
+    await expect(page.locator('#replace-status')).toHaveText('scene.jpg: Uploaded and checked. The key cannot copy the Immich values.', { timeout: 30_000 });
     expect((await newAsset(page)).originalFileName).toBe('scene.jpg');
     expect(sent).toBe(1);
     expect(mock.writes).toHaveLength(1);
+
+    // The same record with a key that may copy.
+    connection.key = 'test-write-key';
+    await openLibrary(page, connection);
+    await page.getByRole('button', { name: 'Prepared photos (1)' }).click();
+    await page.getByRole('button', { name: 'Copy values scene.jpg' }).click();
+    await expect(page.locator('#replace-status')).toHaveText('scene.jpg: Uploaded, values copied, and checked.', { timeout: 30_000 });
+    expect((await newAsset(page)).exifInfo.rating).toBe(4);
+    expect(sent).toBe(1);
   });
 });

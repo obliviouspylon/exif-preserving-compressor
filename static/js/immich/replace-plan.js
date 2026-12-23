@@ -4,9 +4,9 @@
 import { summarize } from './gallery-model.js';
 import { sha256Hex } from '../report.js';
 import { outputType } from '../output-format.js';
-import { UPLOAD_PERMISSIONS, missingPermissions } from './permissions.js';
+import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, missingPermissions } from './permissions.js';
 
-export { REPLACE_PERMISSIONS, UPLOAD_PERMISSIONS, missingPermissions } from './permissions.js';
+export { COPY_PERMISSIONS, REPLACE_PERMISSIONS, UPLOAD_PERMISSIONS, missingPermissions } from './permissions.js';
 
 // What has to be true before an upload may start. Each entry is
 // { level: 'ok' | 'warning' | 'blocked', text }.
@@ -18,8 +18,11 @@ export function readiness({ info, trash, persistent, jobs, unfinished }) {
   const later = missingPermissions(info.permissions).filter(p => !cannotUpload.includes(p));
   if (info.mode !== 'replace') add('blocked', 'You are connected read only. Disconnect, then connect again with "Replace originals".');
   if (cannotUpload.length) add('blocked', `The API key cannot upload. It also needs: ${cannotUpload.join(', ')}.`);
-  if (later.length) add('warning', `The steps after the upload also need: ${later.join(', ')}.`);
-  if (!cannotUpload.length && !later.length) add('ok', 'The API key has every permission a replacement needs.');
+  const cannotCopy = later.filter(p => COPY_PERMISSIONS.includes(p));
+  if (cannotCopy.length) add('warning', `The upload will stop before copying albums, tags and other values. For that the key also needs: ${cannotCopy.join(', ')}.`);
+  if (!cannotUpload.length && !cannotCopy.length) {
+    add('ok', `The API key can upload photos and copy their Immich values.${later.length ? ` Moving originals to the trash, which is not built yet, will also need ${later.join(' and ')}.` : ''}`);
+  }
   if (info.versionStatus === 'tested') add('ok', `Immich ${info.version} is a tested version.`);
   else add('warning', `Immich ${info.version} is not a tested version. Try it on photos you can lose first.`);
   if (!trash) add('blocked', 'The trash settings of Immich could not be read.');

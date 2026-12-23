@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   NEXT, advance, exportJournal, isUnfinished, journalEvent, readJournal, recordStep, shouldImport,
 } from '../../static/js/immich/journal.js';
-import { fingerprintOf, isUncommitted, readiness, REPLACE_PERMISSIONS } from '../../static/js/immich/replace-plan.js';
+import { COPY_PERMISSIONS, fingerprintOf, isUncommitted, readiness, REPLACE_PERMISSIONS } from '../../static/js/immich/replace-plan.js';
 import { BusyError, hasRoomFor, requestPersistence, withAssetLock, withBatchLock } from '../../static/js/immich/browser-guards.js';
 import { uuid } from '../helpers/mock-immich.js';
 import { memoryStore } from '../helpers/memory-store.js';
@@ -144,7 +144,8 @@ test('readiness: a read-only key, no trash and unfinished work each block, an un
   const levels = over => readiness({ ...good, ...over }).filter(r => r.level !== 'ok').map(r => `${r.level}: ${r.text}`);
   assert.deepEqual(levels({}), []);
   assert.match(levels({ info: { ...good.info, permissions: ['asset.read'] } })[0], /^blocked: .*asset\.upload/);
-  assert.match(levels({ info: { ...good.info, permissions: ['asset.upload', 'face.read'] } })[0], /^warning: .*asset\.delete/);
+  assert.match(levels({ info: { ...good.info, permissions: ['asset.upload', 'face.read'] } })[0], /^warning: .*before copying .*asset\.copy/);
+  assert.match(readiness({ ...good, info: { ...good.info, permissions: [...COPY_PERMISSIONS, 'asset.upload'] } })[0].text, /will also need asset\.delete/);
   assert.match(levels({ info: { ...good.info, mode: 'read' } })[0], /^blocked: You are connected read only/);
   assert.match(levels({ info: { ...good.info, versionStatus: 'unverified' } })[0], /^warning/);
   assert.match(levels({ trash: null })[0], /^blocked/);

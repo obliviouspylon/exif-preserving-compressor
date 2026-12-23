@@ -739,7 +739,7 @@
       <div class="gallery-header">
         <div>
           <h2 id="replace-title" class="immich-heading" tabindex="-1">Photos prepared for Immich</h2>
-          <p class="muted">Preparing photos only reads from Immich. Immich changes when you confirm an upload, and then only by the new files. Copying albums and other values and moving the originals to the trash is not built yet.</p>
+          <p class="muted">Preparing photos only reads from Immich. Immich changes when you confirm an upload: the new files are added and get the albums, tags and other values of their originals. Moving the originals to the trash is not built yet.</p>
         </div>
         <div class="gallery-header-actions">
           <button type="button" id="replace-back-btn" class="immich-secondary-btn">Back</button>
@@ -768,7 +768,7 @@
                 <th scope="col">New file</th>
                 <th scope="col">Picture</th>
                 <th scope="col">Metadata changed in the file</th>
-                <th scope="col">Copied from Immich later</th>
+                <th scope="col">Copied from Immich after the upload</th>
                 <th scope="col">Action</th>
               </tr>
             </thead>
@@ -778,7 +778,8 @@
 
         <div id="replace-started" hidden>
           <h3>Uploads</h3>
-          <p class="field-note">The original and the new file are both in Immich. These records stay here for the later steps, because they say which file belongs to which original.</p>
+          <p class="field-note">The original and the new file are both in Immich. These records stay here for the later steps, because they say which file belongs to which original. A photo with people is finished when Immich has recognised the same people on the new file, which can take hours.</p>
+          <button type="button" id="replace-finish-btn" class="immich-secondary-btn" hidden>Finish photos</button>
           <ul id="replace-started-rows" class="replace-started"></ul>
         </div>
 
@@ -854,8 +855,10 @@
       <h2 id="upload-dialog-title">Upload to Immich</h2>
       <p id="upload-dialog-summary"></p>
       <ul class="upload-notice">
-        <li>Each new file becomes a new asset. The originals are not changed, moved or deleted.</li>
-        <li>This version stops after the upload. Both files then show in Immich, and the new ones have no albums, tags or favorites yet.</li>
+        <li>Each new file becomes a new asset. The original files are not changed, moved or deleted.</li>
+        <li>The new asset gets the original's albums, tags, favorite, rating, description, date, location and shared links. If the original is the cover of an album, the new asset becomes the cover.</li>
+        <li>This version stops there. Until the originals are in the trash, both photos show in Immich and in the same albums and shared links.</li>
+        <li>Immich finds the people on the new photo by itself. Memories cannot be copied, so a memory may lose the photo later.</li>
         <li>Try it first with a test user or photos you can lose.</li>
         <li>A phone that still has a photo and backs up to Immich uploads the original again once Immich empties it from the trash. To avoid that later, delete the photo from the phone or turn off backup for its album first.</li>
         <li>Immich's Duplicates tool may list the pairs. It suggests keeping the larger file, which is the original. Do not use "Deduplicate All".</li>

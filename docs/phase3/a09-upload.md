@@ -1,10 +1,10 @@
 # A09: upload and check
 
-This ticket adds the first request that changes Immich: uploading a prepared photo as a new asset. The app then reads the new asset back and checks it. The original is not changed. Each photo stops at `UPLOAD_VERIFIED`, with both files in Immich, until A10 and A11 are built.
+This ticket adds the first request that changes Immich: uploading a prepared photo as a new asset. The app then reads the new asset back and checks it. The original is not changed. The upload part ends at `UPLOAD_VERIFIED`, and A10 goes on from there.
 
 The automated tests use the mock of Immich v4.0.0.
 
-The owner also uploaded photos to a real Immich 4.0.0 server on 2026-12-23, as a test user. The new photos had the same date, location, file name and picture as the originals. They were in no album, as expected before A10. An interrupted upload could not be tried by hand, because the upload finished too fast. Only the automated tests cover it.
+The owner also uploaded photos to a real Immich 4.0.0 server on 2026-12-23, as a test user. The new photos had the same date, location, file name and picture as the originals. They were in no album, because A10 was not built then. An interrupted upload could not be tried by hand, because the upload finished too fast. Only the automated tests cover it.
 
 ## Files
 
@@ -64,4 +64,4 @@ The page holds the batch lock and one lock for the original. It keeps the screen
 
 ## Not built yet
 
-Copying albums, tags, favorites and other values is A10. Moving the original to the trash is A11.
+[A10](a10-copy-values.md) copies albums, tags, favorites and other values. Moving the original to the trash is A11.

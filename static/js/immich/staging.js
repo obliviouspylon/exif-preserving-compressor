@@ -79,7 +79,7 @@ export async function preparePhoto(fileItem, { client = defaultClient, store = d
       quality: fileItem.decision === 'accepted_compressed' ? blob.qualityTag ?? null : null,
       encoder: fileItem.decision === 'accepted_compressed' && fileItem.type === 'image/jpeg' ? encoderFor(fileItem) : null,
       score: e.ssimulacra2 ?? null, algorithm: e.algorithm, scope: e.scope,
-      metadataFields: (blob.metadata?.fields ?? []).map(({ id, label, display }) => ({ id, label, display })),
+      metadataFields: (blob.metadata?.fields ?? []).map(({ id, label, display }) => ({ id, label, display, value: fileItem.metadataPlan[id].value })),
     },
     snapshot,
     fingerprint: await fingerprintOf(snapshot),

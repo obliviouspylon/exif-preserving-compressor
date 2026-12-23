@@ -18,7 +18,8 @@ export const NEXT = Object.freeze({
   UPLOAD_INTENT: ['UPLOADED', 'NEEDS_RECONCILIATION', 'FAILED_SAFE'],
   UPLOADED: ['UPLOAD_VERIFIED', 'PAUSED', 'NEEDS_RECONCILIATION', 'FAILED_SAFE'],
   UPLOAD_VERIFIED: ['MIGRATING', 'PAUSED', 'FAILED_SAFE'],
-  MIGRATING: ['MIGRATED', 'PAUSED', 'NEEDS_RECONCILIATION', 'FAILED_SAFE'],
+  // MIGRATING follows itself: one event for each change that is sent.
+  MIGRATING: ['MIGRATING', 'MIGRATED', 'PAUSED', 'NEEDS_RECONCILIATION', 'FAILED_SAFE'],
   MIGRATED: ['VERIFYING', 'PAUSED', 'FAILED_SAFE'],
   VERIFYING: ['VERIFIED', 'PAUSED', 'NEEDS_RECONCILIATION', 'FAILED_SAFE'],
   VERIFIED: ['TRASH_INTENT', 'PAUSED', 'FAILED_SAFE'],
@@ -37,11 +38,13 @@ export const NEXT = Object.freeze({
   REJECTED: [],
 });
 
-// UPLOAD_VERIFIED is where this version stops: the new file is checked and
-// both files are in Immich.
-const SETTLED = new Set(['UPLOAD_VERIFIED', 'COMPLETE', 'RESTORED', 'FAILED_SAFE']);
-// Something was sent to Immich and its outcome is not known yet.
+// VERIFIED is where this version stops: the new asset has every value and both
+// files are in Immich. UPLOAD_VERIFIED is the end when the key cannot copy.
+const SETTLED = new Set(['UPLOAD_VERIFIED', 'VERIFIED', 'COMPLETE', 'RESTORED', 'FAILED_SAFE']);
+// Something is left to do or to find out.
 export const isUnfinished = job => !isUncommitted(job.state) && !SETTLED.has(job.state);
+// The outcome of a request is not known. PAUSED is not one of these.
+export const isUnclear = job => isUnfinished(job) && job.state !== 'PAUSED';
 
 // The only details an event may hold. Anything else, such as request
 // headers, is left out, so a key can never end up in the journal.
@@ -85,7 +88,7 @@ function plainJob(job) {
     source: pick(job.source, FIELDS.source),
     candidate: {
       ...pick(job.candidate, FIELDS.candidate),
-      metadataFields: job.candidate.metadataFields.map(f => pick(f, ['id', 'label', 'display'])),
+      metadataFields: job.candidate.metadataFields.map(f => pick(f, ['id', 'label', 'display', 'value'])),
     },
     events: job.events.map(e => journalEvent(e.state, e.at, e)),
   };
@@ -103,6 +106,15 @@ const isMime = v => v === 'image/jpeg' || v === 'image/png';
 const hex = length => v => typeof v === 'string' && new RegExp(`^[0-9a-f]{${length}}$`).test(v);
 const isRelation = r => ['present', 'absent', 'unknown'].includes(r?.status) && Array.isArray(r.ids) && r.ids.every(id => UUID.test(String(id)));
 
+// What the user wrote into the file. Records from before A10 have no value.
+const isFieldValue = ({ id, value }) => {
+  if (value === undefined || value === null) return true;
+  if (id === 'gps') return Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
+  if (id === 'date') return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(value);
+  if (id === 'offset') return /^(Z|[+-]\d\d:\d\d)$/.test(value);
+  return typeof value === 'string';
+};
+
 async function validJob(j) {
   const shape = j && UUID.test(String(j.id)) && isText(j.server) && UUID.test(String(j.accountId))
     && Object.hasOwn(NEXT, j.state) && isTime(j.createdAt) && isTime(j.updatedAt)
@@ -111,7 +123,7 @@ async function validJob(j) {
     && j.candidate && isText(j.candidate.name) && isMime(j.candidate.mime) && isSize(j.candidate.bytes)
     && hex(40)(j.candidate.sha1) && hex(64)(j.candidate.sha256) && ['compressed', 'metadata'].includes(j.candidate.kind)
     && (j.candidate.score === null || Number.isFinite(j.candidate.score))
-    && Array.isArray(j.candidate.metadataFields) && j.candidate.metadataFields.every(f => isText(f?.label) && typeof f.display === 'string')
+    && Array.isArray(j.candidate.metadataFields) && j.candidate.metadataFields.every(f => isText(f?.label) && typeof f.display === 'string' && isFieldValue(f))
     && j.snapshot && ['albums', 'tags', 'people', 'sharedLinks'].every(k => isRelation(j.snapshot[k]))
     && Array.isArray(j.events) && j.events.length > 0 && j.events.every(e => Object.hasOwn(NEXT, e?.state) && isTime(e.at))
     && j.events.at(-1).state === j.state;

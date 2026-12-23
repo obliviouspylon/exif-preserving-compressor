@@ -8,9 +8,9 @@ import { preparePhotos } from './staging.js';
 import {
   approvedBlob, isRemovable, isUncommitted, manifestTotals, readiness, replacementChoice, restoreList, scopeOf,
 } from './replace-plan.js';
-import { MAX_JOURNAL_BYTES, exportJournal, isUnfinished, readJournal, shouldImport } from './journal.js';
+import { MAX_JOURNAL_BYTES, exportJournal, isUnclear, readJournal, shouldImport } from './journal.js';
 import { hasRoomFor, isPersistent, requestPersistence, withBatchLock } from './browser-guards.js';
-import { finishUpload, newAssetId, uploadBatch } from './upload.js';
+import { canFinish, finishBatch, newAssetId, uploadBatch } from './upload.js';
 import { sha1Hex } from './verify-original.js';
 import { onApprovalChange } from '../approval.js';
 import { state } from '../state.js';
@@ -40,6 +40,7 @@ const readinessEl = $('replace-readiness');
 const startedEl = $('replace-started');
 const startedRows = $('replace-started-rows');
 const uploadBtn = $('replace-upload-btn');
+const finishBtn = $('replace-finish-btn');
 const dialog = $('upload-dialog');
 const dialogCheck = $('upload-dialog-check');
 const dialogStart = $('upload-dialog-start');
@@ -80,10 +81,17 @@ const STATE_TEXT = {
   UPLOAD_INTENT: 'Upload started, outcome not known',
   NEEDS_RECONCILIATION: 'Outcome of the upload not known',
   UPLOADED: 'Uploaded, not checked yet',
-  UPLOAD_VERIFIED: 'Uploaded and checked',
+  UPLOAD_VERIFIED: 'Uploaded and checked, Immich values not copied yet',
+  MIGRATING: 'Copying the Immich values was interrupted',
+  MIGRATED: 'Immich values copied, not checked yet',
+  VERIFYING: 'Immich values copied, not checked yet',
+  VERIFIED: 'Uploaded, values copied, and checked',
+  PAUSED: 'Uploaded, but not finished',
   FAILED_SAFE: 'Stopped, the original was not touched',
 };
 const lastMessage = job => job.events.at(-1).message;
+// Uploaded photos with something left to do or to check.
+const finishable = () => all.filter(j => canFinish(j, immich.state()));
 // Prepared photos that can go into an upload now.
 const uploadable = () => jobs.filter(j => j.state === 'CANDIDATE_STAGED' && withFiles.has(j.id));
 
@@ -139,7 +147,7 @@ function renderReadiness() {
     uploadBtn.disabled = true;
     return;
   }
-  const list = readiness({ info, trash, persistent, jobs: uploadable(), unfinished: all.filter(isUnfinished).length });
+  const list = readiness({ info, trash, persistent, jobs: uploadable(), unfinished: all.filter(isUnclear).length });
   uploadBtn.disabled = !!controller || list.some(r => r.level === 'blocked');
   readinessEl.replaceChildren(...list.map(({ level, text }) => {
     const li = el('li');
@@ -160,7 +168,7 @@ function startedRow(job) {
     button.addEventListener('click', fn);
     li.append(button);
   };
-  if (isUnfinished(job)) add('Check again', () => checkAgain(job));
+  if (canFinish(job, immich.state())) add(job.state === 'UPLOAD_VERIFIED' ? 'Copy values' : 'Check again', () => finish([job]));
   if (isRemovable(job.state)) add('Remove', () => removeJobs([job.id]));
   return li;
 }
@@ -171,6 +179,10 @@ function render() {
   const started = all.filter(j => !isUncommitted(j.state));
   startedEl.hidden = started.length === 0;
   startedRows.replaceChildren(...started.map(startedRow));
+  const open = finishable();
+  finishBtn.hidden = open.length < 2;
+  finishBtn.disabled = !!controller;
+  finishBtn.textContent = `Finish ${photos(open.length)}`;
   const stored = jobs.some(j => withFiles.has(j.id));
   backupBtn.disabled = !!controller || !stored;
   journalExportBtn.disabled = !!controller || all.length === 0;
@@ -413,12 +425,12 @@ dialogStart.addEventListener('click', async () => {
       signal,
       onProgress: ({ done, total }) => {
         progress.value = done;
-        statusEl.textContent = `Uploading and checking: ${done.toLocaleString()} of ${total.toLocaleString()} done…`;
+        statusEl.textContent = `Uploading, copying and checking: ${done.toLocaleString()} of ${total.toLocaleString()} done…`;
       },
     }));
     const ok = results.filter(r => r.ok).length;
     const rest = confirmed.length - ok;
-    end = `${photos(ok)} uploaded and checked.${rest ? ` ${rest.toLocaleString()} not uploaded or not checked.` : ''}`;
+    end = `${photos(ok)} uploaded and checked.${rest ? ` ${rest.toLocaleString()} not finished.` : ''}`;
     const last = results.at(-1);
     if (last?.stop) end += ` The upload stopped: ${last.message}`;
     end += ' The originals were not changed.';
@@ -431,17 +443,36 @@ dialogStart.addEventListener('click', async () => {
   statusEl.focus();
 });
 
-async function checkAgain(job) {
-  statusEl.textContent = `Asking Immich about ${job.source.name}…`;
+// Goes on with photos that are uploaded and not finished.
+async function finish(list) {
+  if (controller || !list.length) return;
+  progress.hidden = false;
+  progress.value = 0;
+  progress.max = list.length;
+  cancelBtn.hidden = false;
   let end;
   try {
-    end = `${job.source.name}: ${(await runTask(signal => finishUpload(job, { signal }))).message}`;
+    const results = await runTask(signal => finishBatch(list, {
+      signal,
+      onProgress: ({ done, total }) => {
+        progress.value = done;
+        statusEl.textContent = total === 1 ? `Checking ${list[0].source.name}…` : `Copying and checking: ${done.toLocaleString()} of ${total.toLocaleString()} done…`;
+      },
+    }));
+    if (list.length === 1) end = `${list[0].source.name}: ${results[0]?.message ?? 'Stopped.'}`;
+    else {
+      const ok = results.filter(r => r.ok).length;
+      end = `${photos(ok)} finished. ${(list.length - ok).toLocaleString()} not finished.`;
+      if (results.at(-1)?.stop) end += ` It stopped: ${results.at(-1).message}`;
+    }
   } catch (err) {
-    end = `${job.source.name} could not be checked: ${err?.message || err}`;
+    end = `The check did not start: ${err?.message || err}`;
   }
   await reload();
   statusEl.textContent = end;
+  statusEl.focus();
 }
+finishBtn.addEventListener('click', () => finish(finishable()));
 
 const today = () => new Date().toISOString().slice(0, 10);
 

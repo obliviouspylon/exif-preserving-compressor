@@ -2,13 +2,13 @@
 // v4.0.0 server, with lost answers, refusals and changes in between.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { startMockImmich, defaultLibrary, uuid, READ_ONLY_PERMISSIONS } from '../helpers/mock-immich.js';
 import { startPhotoServer } from '../helpers/photo-server.js';
 import { memoryStore } from '../helpers/memory-store.js';
+import { preparedJob, sha } from '../helpers/prepared-job.js';
 import { createImmichClient } from '../../static/js/immich/client.js';
-import { fingerprintOf, scopeOf, snapshotOf } from '../../static/js/immich/replace-plan.js';
-import { journalEvent, recordStep } from '../../static/js/immich/journal.js';
+import { scopeOf } from '../../static/js/immich/replace-plan.js';
+import { recordStep } from '../../static/js/immich/journal.js';
 import { finishUpload, newAssetId, uploadBatch } from '../../static/js/immich/upload.js';
 
 const KEYS = {
@@ -39,27 +39,7 @@ beforeEach(async () => {
   await connect();
 });
 
-const sha = (kind, bytes) => createHash(kind).update(bytes).digest('hex');
-
-// A prepared record for asset n, whose new file is the original with a
-// changed last byte: a real JPEG with another checksum.
-async function prepared(n) {
-  const scope = scopeOf(client.state());
-  const id = uuid('asset', n);
-  const [asset, albums, faces] = await Promise.all([client.asset(id), client.albums({ assetId: id }), client.faces(id)]);
-  const original = Buffer.from(mock.state.assets.find(a => a.dto.id === id).bytes);
-  const candidate = Buffer.concat([original.subarray(0, original.length - 20), original.subarray(original.length - 10)]);
-  const snapshot = snapshotOf(asset, albums, faces);
-  const at = '2026-12-23T10:00:00.000Z';
-  const job = {
-    id: `70000000-0000-4000-8000-${String(n).padStart(12, '0')}`, ...scope, state: 'CANDIDATE_STAGED', createdAt: at, updatedAt: at,
-    source: { assetId: id, name: asset.originalFileName, mime: asset.originalMimeType, bytes: original.length, sha1: sha('sha1', original), checksum: asset.checksum },
-    candidate: { name: asset.originalFileName, mime: asset.originalMimeType, bytes: candidate.length, sha1: sha('sha1', candidate), sha256: sha('sha256', candidate), kind: 'compressed', score: 90, metadataFields: [] },
-    snapshot, fingerprint: await fingerprintOf(snapshot), events: [journalEvent('CANDIDATE_STAGED', at)],
-  };
-  await store.stage(job, { original: new Blob([original]), candidate: new Blob([candidate], { type: asset.originalMimeType }) });
-  return job;
-}
+const prepared = n => preparedJob({ client, store, mock }, n);
 const options = extra => ({ client, store, wait: async ms => { waits.push(ms); }, lock: (scope, id, fn) => fn(), ...extra });
 const confirm = jobs => jobs.map(j => ({ id: j.id, sha256: j.candidate.sha256, assetId: j.source.assetId }));
 const upload = (jobs, extra) => uploadBatch(confirm(jobs), options(extra));

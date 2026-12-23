@@ -37,7 +37,7 @@ export const READ_ONLY_PERMISSIONS = [
 
 // Deterministic version 4 UUIDs, so fixtures and assertions can name them.
 export const uuid = (kind, n) => {
-  const prefix = { asset: 'a', album: 'b', tag: 'c', user: 'd', key: 'e', stack: 'f', library: '1' }[kind];
+  const prefix = { asset: 'a', album: 'b', tag: 'c', user: 'd', key: 'e', stack: 'f', library: '1', link: '2' }[kind];
   return `${prefix}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 };
 
@@ -202,7 +202,14 @@ function buildState(library) {
     };
   });
 
-  return { owner, users, tags, assets, albums, makeAsset };
+  // Links to single assets. An album link would be of type ALBUM.
+  const sharedLinks = (library.sharedLinks || []).map(link => ({
+    id: uuid('link', link.n), type: 'INDIVIDUAL', key: 'secret-link-key', slug: null, password: 'secret-link-password',
+    userId: OWNER_ID, description: null, createdAt: created, expiresAt: null,
+    allowDownload: true, allowUpload: false, showMetadata: true, assetIds: link.assets.map(n => uuid('asset', n)),
+  }));
+
+  return { owner, users, tags, assets, albums, sharedLinks, makeAsset };
 }
 
 // ---------------------------------------------------------------------------
@@ -380,6 +387,8 @@ function routeTable(spec) {
   return routes;
 }
 
+// What an account with uploads allowed may change. Every other write is 501.
+const WRITES = new Set(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}']);
 const READ_POSTS = new Set(['POST /search/metadata', 'POST /assets/bulk-upload-check']);
 const CHECKSUM_HEX = /^[0-9a-f]{40}$/i;
 const toBase64 = sha1 => (CHECKSUM_HEX.test(sha1) ? Buffer.from(sha1, 'hex').toString('base64') : sha1);
@@ -396,7 +405,7 @@ export function createMockImmich({
   // truncate: the connection drops halfway through the body.
   // html: a 200 answer holding a proxy error page.
   damage = {},
-  // Lets uploads through. Every other write route still answers 501.
+  // Lets uploads and the writes after them through (WRITES).
   uploads = false,
   // How long after an upload Immich has read the file's metadata.
   extractMs = 0,
@@ -456,6 +465,20 @@ export function createMockImmich({
 
   const ownWithChecksum = (checksum, user) => state.assets.find(a => a.dto.ownerId === user.id && a.dto.checksum === toBase64(checksum));
   let uploaded = 0;
+  const check = (path, method, body) => {
+    const problems = validator.validate(validator.requestSchema(path, method), body);
+    if (problems.length) throw new MockError(400, problems.join('; '));
+  };
+  const own = (id, auth) => {
+    const asset = state.assets.find(a => a.dto.id === id && a.dto.ownerId === auth.user.id);
+    if (!asset) throw new MockError(400, 'Not found or no access');
+    return asset;
+  };
+  const addToAlbum = (asset, albumId) => {
+    if (asset.albumIds.includes(albumId)) return;
+    asset.albumIds.push(albumId);
+    state.albums.find(al => al.id === albumId).assetCount++;
+  };
 
   const handlers = {
     'POST /assets/bulk-upload-check': ({ body, auth }) => {
@@ -489,6 +512,11 @@ export function createMockImmich({
         n: 900000 + ++uploaded, name: form.get('filename') || file.name, bytes, mime: bytes[0] === 0xff ? 'image/jpeg' : 'image/png',
         taken: new Date(form.get('fileCreatedAt')).toISOString(), visibility: form.get('visibility') || 'timeline',
       });
+      // The mock reads no EXIF. The camera values come from the asset of the
+      // same name and time, as if the new file held the same tags. Values that
+      // were only edited in Immich are not in the file, so they stay empty.
+      const twin = state.assets.find(a => a.dto.originalFileName === asset.dto.originalFileName && a.dto.fileCreatedAt === asset.dto.fileCreatedAt);
+      if (twin) for (const k of ['make', 'model', 'lensModel', 'fNumber', 'focalLength', 'iso', 'exposureTime', 'timeZone']) asset.dto.exifInfo[k] = twin.dto.exifInfo[k];
       const { exifImageWidth, exifImageHeight } = asset.dto.exifInfo;
       if (extractMs) {
         Object.assign(asset.dto.exifInfo, { exifImageWidth: null, exifImageHeight: null });
@@ -500,6 +528,62 @@ export function createMockImmich({
       }
       state.assets.push(asset);
       return { status: 201, json: { id: asset.dto.id, status: 'created' } };
+    },
+    'GET /shared-links': () => state.sharedLinks.map(({ assetIds, ...link }) => ({
+      ...link, assets: assetIds.map(id => state.assets.find(a => a.dto.id === id).dto),
+    })),
+    'PUT /assets/copy': ({ body, auth }) => {
+      check('/assets/copy', 'put', body);
+      const [source, target] = [own(body.sourceId, auth), own(body.targetId, auth)];
+      if (body.stack !== false || body.sidecar !== false) throw notImplemented('copying a stack or a sidecar');
+      if (body.albums !== false) for (const id of source.albumIds) addToAlbum(target, id);
+      if (body.sharedLinks !== false) {
+        for (const link of state.sharedLinks) if (link.assetIds.includes(source.dto.id) && !link.assetIds.includes(target.dto.id)) link.assetIds.push(target.dto.id);
+      }
+      if (body.favorite !== false) target.dto.isFavorite = source.dto.isFavorite;
+      return { empty: true };
+    },
+    'PATCH /assets/{id}': ({ body, params, auth }) => {
+      check('/assets/{id}', 'patch', body);
+      const { dto } = own(params.id, auth);
+      const x = dto.exifInfo;
+      for (const k of ['latitude', 'longitude', 'rating']) if (body[k] !== undefined) x[k] = body[k];
+      if (body.description !== undefined) x.description = body.description ?? '';
+      if (body.isFavorite !== undefined) dto.isFavorite = body.isFavorite;
+      if (body.visibility !== undefined || body.livePhotoVideoId !== undefined) throw notImplemented('changing the visibility or the live photo');
+      if (body.dateTimeOriginal !== undefined) {
+        const m = /^(.{19})([+-])(\d\d):(\d\d)$/.exec(body.dateTimeOriginal);
+        if (!m) throw new MockError(400, 'dateTimeOriginal needs an offset');
+        x.dateTimeOriginal = new Date(body.dateTimeOriginal).toISOString();
+        x.timeZone = `UTC${m[2]}${Number(m[3])}${m[4] === '00' ? '' : `:${m[4]}`}`;
+        dto.fileCreatedAt = x.dateTimeOriginal;
+        dto.localDateTime = `${m[1]}.000Z`;
+      }
+      return dto;
+    },
+    'PUT /tags/assets': ({ body, auth }) => {
+      check('/tags/assets', 'put', body);
+      let count = 0;
+      for (const id of body.assetIds) {
+        const { dto } = own(id, auth);
+        for (const tagId of body.tagIds) {
+          const tag = state.tags.find(t => t.id === tagId);
+          if (!tag) throw new MockError(400, 'Not found or no tag.asset access');
+          if (dto.tags.some(t => t.id === tagId)) continue;
+          dto.tags = [...dto.tags, tag];
+          count++;
+        }
+      }
+      return { count };
+    },
+    'PATCH /albums/{id}': ({ body, params, auth }) => {
+      check('/albums/{id}', 'patch', body);
+      const album = state.albums.find(al => al.id === params.id && al.albumUsers[0].user.id === auth.user.id);
+      if (!album) throw new MockError(400, 'Not found or no album.update access');
+      if (Object.keys(body).join() !== 'albumThumbnailAssetId') throw notImplemented('changing an album other than its cover');
+      if (!own(body.albumThumbnailAssetId, auth).albumIds.includes(album.id)) throw new MockError(400, 'Invalid album thumbnail');
+      album.albumThumbnailAssetId = body.albumThumbnailAssetId;
+      return album;
     },
     'GET /server/ping': () => ({ res: 'pong' }),
     'GET /server/version': () => ({ ...version, prerelease: null, featureLevel }),
@@ -652,7 +736,7 @@ export function createMockImmich({
     const isRead = req.method === 'GET' || READ_POSTS.has(routeKey);
     if (!isRead) {
       writes.push({ route: routeKey, keyName: auth?.key?.name ?? null });
-      if (!uploads || routeKey !== 'POST /assets') return fail(501, `The mock refuses write requests (${routeKey})`);
+      if (!uploads || !WRITES.has(routeKey)) return fail(501, `The mock refuses write requests (${routeKey})`);
     }
     const handler = handlers[routeKey];
     if (!handler) return fail(501, `The mock does not implement ${routeKey}`);
@@ -675,7 +759,7 @@ export function createMockImmich({
       } catch {
         return fail(400, 'Expected multipart/form-data');
       }
-    } else if (req.method === 'POST') {
+    } else if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
       const raw = await readBody(req);
       if (!/^application\/json/.test(req.headers['content-type'] || '')) return fail(400, 'Expected application/json');
       try {
@@ -692,6 +776,10 @@ export function createMockImmich({
       // The upload arrived and was stored, but its answer is lost.
       if (fault?.loseAnswer) return req.socket.destroy();
       if (result?.json) return reply(result.status, result.json);
+      if (result?.empty) {
+        res.writeHead(204);
+        return res.end();
+      }
       if (result?.truncate) {
         // Announce the full length, send half, then drop the connection.
         res.writeHead(200, { ...result.headers, 'Content-Length': result.raw.length });

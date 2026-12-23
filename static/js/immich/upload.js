@@ -1,5 +1,6 @@
 // Uploads prepared photos to Immich as new assets and checks each one (A09,
-// spec 10.1 and 10.3). The originals are not touched.
+// spec 10.1 and 10.3), then has their Immich values copied (A10,
+// copy-values.js). The originals are not touched.
 //
 // Every step is in the journal before the request it is about. An upload is
 // never repeated because its answer got lost: the app asks Immich whether the
@@ -7,9 +8,10 @@
 // upload, on the stored record, and do not rely on what the page showed.
 import { immich as defaultClient } from './client.js';
 import { stageStore as defaultStore } from './stage-store.js';
-import { recordStep } from './journal.js';
+import { isUnfinished, recordStep } from './journal.js';
 import { fingerprintOf, remoteBlockers, sameScope, scopeOf, snapshotOf } from './replace-plan.js';
-import { UPLOAD_PERMISSIONS, missingPermissions } from './permissions.js';
+import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, missingPermissions } from './permissions.js';
+import { canCopy, copyValues } from './copy-values.js';
 import { withAssetLock } from './browser-guards.js';
 import { checksumToHex, sha1Hex } from './verify-original.js';
 import { sha256Hex } from '../report.js';
@@ -100,8 +102,9 @@ function assetProblem(asset, job, scope) {
   return null;
 }
 
-// From UPLOADED to UPLOAD_VERIFIED. Stays at UPLOADED when Immich needs
-// longer; finishUpload() goes on from there.
+// From UPLOADED to UPLOAD_VERIFIED, and on to the copying when the key allows
+// it. Stays at UPLOADED when Immich needs longer; finishUpload() goes on from
+// there.
 async function verify(c, job, assetId) {
   let problem;
   for (const ms of [0, ...READ_WAITS]) {
@@ -121,7 +124,9 @@ async function verify(c, job, assetId) {
     const message = `${problem} Both files are kept in Immich.`;
     return { ok: false, stop: true, job: await c.step(job, 'FAILED_SAFE', { assetId, message }), message };
   }
-  return { ok: true, job: await c.step(job, 'UPLOAD_VERIFIED', { assetId }), message: 'Uploaded and checked.' };
+  const checked = await c.step(job, 'UPLOAD_VERIFIED', { assetId });
+  if (canCopy(c.client.state())) return copyValues(c, checked, assetId);
+  return { ok: true, job: checked, message: 'Uploaded and checked. The key cannot copy the Immich values.' };
 }
 
 export const newAssetId = job => job.events.findLast(e => e.state === 'UPLOADED')?.assetId ?? null;
@@ -228,16 +233,40 @@ export async function uploadBatch(confirmed, { onProgress = () => {}, ...options
   return results;
 }
 
+// Whether finishUpload() has something to do for this record.
+export const canFinish = (job, info) => isUnfinished(job) || (job.state === 'UPLOAD_VERIFIED' && canCopy(info));
+
 // Goes on with a record an earlier run left behind: a closed tab, a lost
-// answer, or a file Immich had not read yet.
+// answer, a file Immich had not read yet, or values that are not copied.
 export async function finishUpload(job, options = {}) {
   const c = context(options);
   return guarded(c, job.id, job.source.assetId, async () => {
     const now = (await c.store.jobs(c.scope)).find(j => j.id === job.id);
-    if (now?.state === 'UPLOADED') return verify(c, now, newAssetId(now));
+    const assetId = now && newAssetId(now);
+    if (now?.state === 'UPLOADED') return verify(c, now, assetId);
+    if (assetId && now.state !== 'VERIFIED' && canFinish(now, c.client.state())) {
+      if (canCopy(c.client.state())) return copyValues(c, now, assetId);
+      const { mode, permissions } = c.client.state();
+      const message = mode === 'replace' ? `The API key lacks ${missingPermissions(permissions, COPY_PERMISSIONS).join(', ')}.` : 'This connection only reads from Immich.';
+      return { ok: false, stop: true, job: now, message };
+    }
     if (now?.state === 'UPLOAD_INTENT' || now?.state === 'NEEDS_RECONCILIATION') {
       return reconcile(c, now, { lost: true, reason: 'The upload was interrupted.' });
     }
     return { ok: false, job: now ?? null, message: 'There is nothing to check for this photo.' };
   });
+}
+
+// The same for several records, one after the other. Stops like uploadBatch.
+export async function finishBatch(jobs, { onProgress = () => {}, ...options } = {}) {
+  const results = [];
+  for (const job of jobs) {
+    if (options.signal?.aborted) break;
+    onProgress({ done: results.length, total: jobs.length });
+    const r = await finishUpload(job, options);
+    results.push(r);
+    if (r.stop) break;
+  }
+  onProgress({ done: results.length, total: jobs.length });
+  return results;
 }

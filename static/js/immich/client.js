@@ -1,5 +1,6 @@
 // Browser client for the Immich REST API (A02, S02). It only reads, unless the
-// user connected to replace photos, and then upload() is the only write (A09).
+// user connected to replace photos. Then upload() and the four writes after
+// it are the only changes (A09, A10).
 //
 // - Requests go to the photo server's pass-through, `api/immich/` on the
 //   page's own origin, which forwards them to the Immich server it was set up
@@ -259,6 +260,22 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     emit();
   }
 
+  // Every request that changes Immich goes through here or upload(). It is
+  // sent once: the caller reads Immich again when the answer is lost.
+  function writable() {
+    const s = current();
+    if (s.info.mode !== 'replace') throw new ImmichRequestError('read-only', 'This connection only reads from Immich.');
+    return s;
+  }
+  async function write(routeName, options) {
+    const res = await rawRequest(writable(), routeName, options);
+    if (!res.ok) throw await errorFor(res);
+    await res.arrayBuffer();
+  }
+  const requireIds = (...ids) => {
+    if (!ids.every(id => UUID.test(String(id)))) throw new ImmichRequestError('invalid-request', 'An ID must be a UUID');
+  };
+
   function validateSearch(body) {
     for (const k of Object.keys(body)) {
       if (!SEARCH_FIELDS.has(k)) throw new Error(`Search field ${k} is not used by this client`);
@@ -327,8 +344,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     // status is 'duplicate' when Immich already had the file. Refuses in a
     // read-only session. Never repeated on its own: see upload.js.
     async upload({ blob, name, sha1, fileCreatedAt, fileModifiedAt, visibility }, { signal } = {}) {
-      const s = current();
-      if (s.info.mode !== 'replace') throw new ImmichRequestError('read-only', 'This connection only reads from Immich.');
+      const s = writable();
       const form = new FormData();
       form.append('fileCreatedAt', fileCreatedAt);
       form.append('fileModifiedAt', fileModifiedAt);
@@ -340,6 +356,32 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
       const data = await res.json();
       if (!UUID.test(String(data?.id)) || !['created', 'duplicate'].includes(data.status)) throw new ImmichRequestError('invalid-response', 'Immich gave no usable answer to the upload.');
       return { id: data.id, status: data.status, httpStatus: res.status };
+    },
+    // The shared links that list single assets, as { id, assetIds }. The
+    // links' keys and passwords are dropped here.
+    async sharedLinks({ signal } = {}) {
+      const links = await requestJson(current(), 'sharedLinks', { signal });
+      return links.filter(l => l.type === 'INDIVIDUAL').map(l => ({ id: l.id, assetIds: l.assets.map(a => a.id) }));
+    },
+    // Adds the target to the albums and shared links that hold the source.
+    // The favorite is set with updateAsset. Stacks are blocked earlier, and a
+    // sidecar could turn the new picture, so neither is copied.
+    async copyRelations(sourceId, targetId) {
+      requireIds(sourceId, targetId);
+      await write('copyAsset', { body: { sourceId, targetId, albums: true, sharedLinks: true, favorite: false, sidecar: false, stack: false } });
+    },
+    async updateAsset(id, values) {
+      const allowed = ['dateTimeOriginal', 'latitude', 'longitude', 'description', 'rating', 'isFavorite'];
+      for (const k of Object.keys(values)) if (!allowed.includes(k)) throw new Error(`This client does not change ${k}`);
+      await write('updateAsset', { params: { id }, body: values });
+    },
+    async tagAsset(id, tagIds) {
+      requireIds(id, ...tagIds);
+      await write('tagAssets', { body: { assetIds: [id], tagIds } });
+    },
+    async setAlbumCover(albumId, assetId) {
+      requireIds(assetId);
+      await write('updateAlbum', { params: { id: albumId }, body: { albumThumbnailAssetId: assetId } });
     },
     // Downloads the unedited original and verifies it (verify-original.js).
     // expected: { checksum, bytes, mime } from the asset record. Returns
