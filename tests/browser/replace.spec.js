@@ -269,6 +269,58 @@ test.describe('upload', () => {
     return mock.state.assets.find(a => a.dto.id === id).dto;
   };
 
+  test('after a whole replacement the key is nowhere, and names from Immich stay text @compress', async ({ page }) => {
+    test.setTimeout(150_000);
+    // Text that would become an element if the page ever used it as HTML.
+    const evil = part => `<b class="evil" onclick="x">${part}</b>&amp;'`;
+    const source = mock.state.assets.find(a => a.dto.originalFileName === 'scene.jpg');
+    mock.state.assets.splice(0, mock.state.assets.length, source);
+    source.dto.originalFileName = `${evil('name')}.jpg`;
+    source.dto.exifInfo.description = evil('description');
+    source.dto.exifInfo.make = evil('make');
+    for (const t of mock.state.tags) t.name = t.value = evil('tag');
+    for (const a of mock.state.albums) a.albumName = evil('album');
+    mock.state.owner.name = evil('owner');
+
+    const said = [];
+    page.on('console', m => said.push(m.text()));
+    page.on('pageerror', e => said.push(e.message));
+    const addresses = [];
+    page.on('request', r => addresses.push(r.url()));
+    const check = async where => {
+      expect(await page.locator('.evil').count(), where).toBe(0);
+      const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, document.documentElement.outerHTML, [...document.querySelectorAll('input')].map(i => i.value)]));
+      expect(kept, where).not.toContain('test-write-key');
+    };
+
+    await openLibrary(page, connection);
+    await expect(page.locator('#gallery-grid .gallery-card-name')).toHaveText([source.dto.originalFileName]);
+    await check('library');
+    await page.locator('#gallery-grid').getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Open in compressor' }).click();
+    await expect(page.locator('#wizard-file-name')).toHaveText(source.dto.originalFileName);
+    await approve(page);
+    await check('compressor');
+    await page.click('#complete-wizard-btn');
+    await openSummaryDetails(page);
+    await check('summary');
+    await page.getByRole('button', { name: 'Replace in Immich' }).click();
+    const dialog = page.locator('#run-dialog');
+    await expect(dialog).toBeVisible();
+    await check('dialog');
+    await dialog.getByRole('button', { name: /^Replace/ }).click();
+    await expect.poll(() => source.dto.isTrashed, { timeout: 60_000 }).toBe(true);
+    await expect(page.locator('#run-title')).toHaveText('1 photo replaced', { timeout: 30_000 });
+    await expect(page.locator('#history-title')).toHaveText('Replaced photos (1)');
+    await check('replaced photos');
+    await page.getByRole('button', { name: 'Choose more photos' }).click();
+    await openDetailsPage(page);
+    await check('replacement details');
+    expect(await databaseText(page)).not.toContain('test-write-key');
+    expect(said.join('\n')).not.toContain('test-write-key');
+    expect(addresses.join('\n')).not.toContain('test-write-key');
+  });
+
   test('a confirmed photo is uploaded, gets its Immich values and is kept in the journal @compress', async ({ page }) => {
     test.setTimeout(150_000);
     await prepareScene(page, connection);

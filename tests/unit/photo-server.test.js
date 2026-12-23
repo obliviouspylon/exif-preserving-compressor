@@ -193,6 +193,25 @@ test('pass-through: Set-Cookie and other Immich headers are not passed back', as
   }, { fetchImpl: fake });
 });
 
+test('every answer carries the security headers, also those from Immich', async () => {
+  await withServer({ IMMICH_URL: mock.origin }, async origin => {
+    for (const path of ['/', '/nope.js', '/api/status', '/api/other', '/api/immich/admin', '/api/immich/server/ping', `/api/immich/assets/${uuid('asset', 1)}/original`, '/api/metadata/read']) {
+      const { headers } = await fetch(`${origin}${path}`, { headers: { 'x-api-key': KEY } });
+      assert.match(headers.get('content-security-policy') ?? '', /default-src 'self'/, path);
+      assert.equal(headers.get('x-content-type-options'), 'nosniff', path);
+      assert.equal(headers.get('cross-origin-resource-policy'), 'same-origin', path);
+    }
+  });
+});
+
+test('pass-through: a busy Immich says how long to wait', async () => {
+  const fetchImpl = async () => new Response('{}', { status: 429, headers: { 'retry-after': '3', 'content-type': 'application/json' } });
+  await withServer({ IMMICH_URL: 'http://immich.invalid' }, async origin => {
+    const res = await fetch(`${origin}/api/immich/server/ping`);
+    assert.deepEqual([res.status, res.headers.get('retry-after')], [429, '3']);
+  }, { fetchImpl });
+});
+
 test('pass-through: each failure to reach Immich has its own kind', async () => {
   const kindOf = async (env, options) => withServer(env, async origin => {
     const res = await fetch(`${origin}/api/immich/server/ping`);
@@ -227,6 +246,15 @@ test('the server never writes the key to its console', async () => {
     await withServer({ IMMICH_URL: `http://127.0.0.1:${await closedPort()}` }, async origin => {
       await fetch(`${origin}/api/immich/users/me`, { headers: { 'x-api-key': KEY } });
     });
+    // A fault inside the server itself, which is the one thing it logs.
+    const broken = { get ok() { throw new Error('broken'); } };
+    const server = createPhotoServer({ ...readConfig({}), immich: broken });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/immich/users/me`, { headers: { 'x-api-key': KEY } });
+    assert.equal(res.status, 500);
+    server.closeAllConnections();
+    await new Promise(r => server.close(r));
+    assert.deepEqual(lines, ['Photo server error: broken']);
   } finally {
     Object.assign(console, original);
   }

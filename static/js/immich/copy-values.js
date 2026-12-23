@@ -14,6 +14,8 @@ import { Halt, halting, isAbort, isGone, isRefusal } from './steps.js';
 // again in the background, which can take a while and can undo a value for a
 // moment. So two clean reads in a row are needed. About two minutes in all.
 const CHECK_WAITS = [2000, 3000, 5000, 10000, 20000, 30000, 60000];
+// Before asking again for an asset that Immich says it does not have.
+const GONE_WAIT = 2000;
 
 // How long a photo waits for Immich to look for faces on it, half a minute in
 // all. After that the batch goes on, and "Check again" finishes the photo.
@@ -145,11 +147,20 @@ async function read(c, assetId) {
 }
 
 // The new asset with its albums and faces, or null when Immich has it no more.
+// A record ends for good on that, so one "not found" is not enough: a proxy
+// that restarts can answer that too.
 export async function readTarget(c, assetId) {
   try {
     return await read(c, assetId);
   } catch (err) {
-    if (isGone(err)) return null;
+    if (!isGone(err)) throw err;
+    await c.wait(GONE_WAIT, c.signal);
+    try {
+      await c.client.asset(assetId, { signal: c.signal });
+    } catch (again) {
+      if (isGone(again)) return null;
+      throw again;
+    }
     throw err;
   }
 }

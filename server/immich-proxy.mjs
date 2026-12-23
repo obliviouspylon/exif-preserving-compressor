@@ -10,10 +10,11 @@
 // - Redirects are not followed. Bodies are streamed both ways.
 import { Readable } from 'node:stream';
 import { matchRoute } from '../static/js/immich/routes.js';
+import { SECURITY_HEADERS } from './static-files.mjs';
 
 export const PREFIX = '/api/immich';
 const FORWARD_REQUEST = ['x-api-key', 'accept', 'content-type', 'content-length', 'user-agent', 'x-immich-checksum'];
-const FORWARD_RESPONSE = ['content-type', 'content-length', 'content-disposition'];
+const FORWARD_RESPONSE = ['content-type', 'content-length', 'content-disposition', 'retry-after'];
 const MAX_JSON_BYTES = 1024 * 1024;
 const MAX_UPLOAD_BYTES = 1024 ** 3;
 
@@ -33,7 +34,7 @@ const MESSAGES = {
 
 const json = (res, status, body, headers = {}) => {
   const text = JSON.stringify(body);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(text), 'Cache-Control': 'no-store', ...headers });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(text), 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...headers });
   res.end(text);
 };
 
@@ -152,7 +153,9 @@ export async function proxyImmich(req, res, immich, { fetchImpl = fetch } = {}) 
     return failure(res, 'redirect');
   }
 
-  const out = { 'Cache-Control': 'no-store' };
+  // The headers of the other answers too: opened as a page, an original from
+  // Immich must not run anything on this origin.
+  const out = { 'Cache-Control': 'no-store', ...SECURITY_HEADERS };
   for (const name of FORWARD_RESPONSE) {
     const value = upstream.headers.get(name);
     if (value !== null) out[name] = value;

@@ -5,19 +5,7 @@ import { stageStore as defaultStore } from './stage-store.js';
 import { recordStep } from './journal.js';
 import { sameScope, scopeOf } from './replace-plan.js';
 import { withAssetLock } from './browser-guards.js';
-
-const sleep = (ms, signal) => new Promise((resolve, reject) => {
-  const stop = () => {
-    clearTimeout(timer);
-    reject(new DOMException('Stopped', 'AbortError'));
-  };
-  if (signal?.aborted) return stop();
-  const timer = setTimeout(() => {
-    signal?.removeEventListener('abort', stop);
-    resolve();
-  }, ms);
-  signal?.addEventListener('abort', stop, { once: true });
-});
+import { sleep } from './wait.js';
 
 export function context(options) {
   const { client = defaultClient, store = defaultStore, wait = sleep, lock = withAssetLock, onStage = () => {}, now = Date.now, signal } = options;

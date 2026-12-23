@@ -27,4 +27,9 @@ services:
     ports:
       - "${PORT:-8080}:${PORT:-8080}"
     read_only: true
+    # The server needs no special rights, and cannot gain any.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped

@@ -122,12 +122,13 @@ The photo server sends its own security headers, so the proxy needs to add none.
 
 ## Security headers
 
-The photo server sends these on every page and file:
+The photo server sends these with every answer, also the ones it passes on from Immich:
 
 ```
 Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
+Cross-Origin-Resource-Policy: same-origin
 ```
 
 `index.html` carries the same policy in a meta tag for static hosts, without `frame-ancestors`, which works only in a header. Workers take their policy from their own response header, not from the page, so `'wasm-unsafe-eval'` in the header is what lets oxipng run in the worker. `tests/unit/immich-deployment.test.js` keeps the two policies in step.

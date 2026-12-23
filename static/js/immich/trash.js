@@ -34,12 +34,14 @@ async function whereIs(c, assetId) {
     throw err;
   }
 }
+// Believes "gone" only when Immich says it twice in a row.
 export async function waitFor(c, assetId, wanted) {
   let where;
   for (const ms of [0, ...READ_WAITS]) {
     if (ms) await c.wait(ms, c.signal);
+    const before = where;
     where = await whereIs(c, assetId);
-    if (where === wanted || where === 'gone') break;
+    if (where === wanted || (where === 'gone' && before === 'gone')) break;
   }
   return where;
 }

@@ -38,7 +38,7 @@ export function createPhotoServer(config, { fetchImpl, exiftool, metadataEngine 
     try {
       const path = new URL(req.url, 'http://localhost').pathname;
       if (path === '/api/status') {
-        if (req.method !== 'GET') return void res.writeHead(405, { Allow: 'GET' }).end();
+        if (req.method !== 'GET') return void res.writeHead(405, { Allow: 'GET', ...SECURITY_HEADERS }).end();
         const text = JSON.stringify(statusBody(config, exiftool));
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
         return void res.end(text);

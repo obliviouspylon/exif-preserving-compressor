@@ -16,6 +16,7 @@
 import { connectionError, kindForStatus, CONNECTION_ERRORS } from './connection-errors.js';
 import { verifyOriginal } from './verify-original.js';
 import { ROUTES, UUID } from './routes.js';
+import { sleep } from './wait.js';
 import { REPLACE_PERMISSIONS } from './permissions.js';
 
 export const TESTED_VERSIONS = ['4.0.0'];
@@ -48,6 +49,24 @@ const TIMEOUT_MS = 30_000;
 const ORIGINAL_TIMEOUT_MS = 10 * 60_000;
 const MAX_THUMBNAIL_BYTES = 10 * 1024 * 1024;
 
+// A request that only reads is sent again when the server says it is busy: 429
+// or 503. Requests that change something never are. A server that asks for a
+// longer wait than MAX_BUSY_WAIT gets its answer passed on as an error.
+const READ_POSTS = new Set(['search', 'uploadCheck']);
+const BUSY_WAITS = [1000, 3000];
+const MAX_BUSY_WAIT = 10_000;
+function busyWait(res, attempt) {
+  if ((res.status !== 429 && res.status !== 503) || attempt >= BUSY_WAITS.length) return null;
+  const asked = res.headers.get('retry-after');
+  if (asked === null) return BUSY_WAITS[attempt];
+  const ms = /^\d+$/.test(asked) ? Number(asked) * 1000 : Date.parse(asked) - Date.now();
+  return ms <= MAX_BUSY_WAIT ? Math.max(ms, BUSY_WAITS[0]) : null;
+}
+
+// An HTTP header holds printable ASCII. Anything else, such as the dots a
+// password field shows, cannot be a key.
+const isKeyText = v => /^[\x21-\x7e]+$/.test(v);
+
 // Search request fields this client sends. The v4.0.0 document allows more;
 // the mock server implements these, and the contract tests cover them.
 const SEARCH_FIELDS = new Set(['size', 'withExif', 'filter', 'orderBy', 'cursor']);
@@ -77,7 +96,7 @@ export class ImmichRequestError extends Error {
 
 // One client per page. Tests pass their own fetch and the address of a photo
 // server's pass-through.
-export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a), apiBase = null } = {}) {
+export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a), apiBase = null, wait = sleep } = {}) {
   // { server, key, controller, info }. Null when disconnected.
   let session = null;
   const listeners = new Set();
@@ -103,7 +122,18 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     return { method: route[0], url: url.href };
   }
 
-  async function rawRequest(s, routeName, { params, query, body, form, checksum, signal, key = s.key, timeoutMs = TIMEOUT_MS } = {}) {
+  async function rawRequest(s, routeName, options = {}) {
+    const reads = ROUTES[routeName]?.[0] === 'GET' || READ_POSTS.has(routeName);
+    for (let attempt = 0; ; attempt++) {
+      const res = await sendOnce(s, routeName, options);
+      const ms = reads ? busyWait(res, attempt) : null;
+      if (ms === null) return res;
+      res.body?.cancel().catch(() => {});
+      await wait(ms, options.signal ? AbortSignal.any([s.controller.signal, options.signal]) : s.controller.signal);
+    }
+  }
+
+  async function sendOnce(s, routeName, { params, query, body, form, checksum, signal, key = s.key, timeoutMs = TIMEOUT_MS } = {}) {
     const { method, url } = buildUrl(s, routeName, params, query);
     const headers = { Accept: body === undefined && routeName !== 'thumbnail' && routeName !== 'original' ? 'application/json' : '*/*' };
     if (key) headers['x-api-key'] = key;
@@ -165,6 +195,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     disconnect();
     const keyText = String(key ?? '').trim();
     if (!keyText) return connectionError('auth', { message: 'Enter an API key.' });
+    if (!isKeyText(keyText)) return connectionError('auth', { message: 'This is not an API key: it holds a space or a special character. Copy the key from Immich again.' });
 
     const base = String(apiBase || defaultApiBase()).replace(/\/+$/, '');
     const server = { apiBase: base, origin: new URL(base).origin, display: immichUrl || 'Immich' };

@@ -168,6 +168,44 @@ test('an HTTP error carries the kind and the server message', async () => {
   await assert.rejects(c.asset(uuid('asset', 999)), err => err.kind === 'unavailable' || err.status === 400);
 });
 
+test('a busy server: reads wait and are sent again, changes are not', async () => {
+  const waits = [];
+  let busy = null; // { left, status, after }
+  const sent = [];
+  const fetchImpl = async (url, init) => {
+    sent.push(init.method);
+    if (!busy?.left) return fetch(url, init);
+    busy.left--;
+    return Response.json({ message: 'Busy' }, { status: busy.status, headers: busy.after === undefined ? {} : { 'retry-after': busy.after } });
+  };
+  const c = createImmichClient({ fetchImpl, apiBase: photo.apiBase, wait: async ms => { waits.push(ms); } });
+  await c.connect('all-key', { mode: 'replace' });
+  const run = async (state, request) => {
+    busy = state;
+    waits.length = sent.length = 0;
+    const result = await request().then(() => 'ok', err => err.status);
+    return [result, sent.length, [...waits]];
+  };
+  assert.deepEqual(await run({ left: 1, status: 429, after: '4' }, () => c.albums()), ['ok', 2, [4000]]);
+  assert.deepEqual(await run({ left: 2, status: 503 }, () => c.search({ size: 5 })), ['ok', 3, [1000, 3000]]);
+  assert.deepEqual(await run({ left: 9, status: 429 }, () => c.albums()), [429, 3, [1000, 3000]]);
+  assert.deepEqual(await run({ left: 9, status: 429, after: '3600' }, () => c.albums()), [429, 1, []], 'too long to wait');
+  assert.deepEqual(await run({ left: 9, status: 500 }, () => c.albums()), [500, 1, []]);
+  assert.deepEqual(await run({ left: 1, status: 503 }, () => c.trashAsset(uuid('asset', 1))), [503, 1, []]);
+});
+
+test('text that cannot be a key is refused before anything is sent', async () => {
+  let sent = 0;
+  const c = client(async (...a) => { sent++; return fetch(...a); });
+  for (const bad of ['\u2022\u2022\u2022\u2022', 'two words', 'caf\u00e9', 'a\nb']) {
+    const r = await c.connect(bad);
+    assert.equal(r.kind, 'auth');
+    assert.match(r.message, /not an API key/);
+    assert.equal(r.message.includes(bad), false);
+  }
+  assert.equal(sent, 0);
+});
+
 test('disconnect drops the key and cancels a request in flight', async () => {
   const c = client();
   await c.connect('read-key');

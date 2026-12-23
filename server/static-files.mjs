@@ -26,6 +26,8 @@ export const SECURITY_HEADERS = Object.freeze({
   'Content-Security-Policy': CSP,
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
+  // Pages of other sites cannot load anything from this server.
+  'Cross-Origin-Resource-Policy': 'same-origin',
 });
 
 const TYPES = {
