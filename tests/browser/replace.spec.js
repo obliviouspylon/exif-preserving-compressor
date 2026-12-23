@@ -394,10 +394,17 @@ test.describe('upload', () => {
     const downloads = [];
     page.on('download', d => downloads.push(d.suggestedFilename()));
     await openLibrary(page, connection);
-    await importPhotos(page, ['scene.jpg', 'orient_6.jpg']);
-    await approve(page);
-    await expect(page.locator('#wizard-step-index')).toContainText('2 of 2');
-    await approve(page);
+    await importPhotos(page, ['scene.jpg', 'orient_6.jpg', 'png_icc.png']);
+    const open = async name => {
+      await page.locator(`.filmstrip-item[aria-label^="${name},"]`).click();
+      await expect(page.locator('#wizard-file-name')).toHaveText(name);
+    };
+    await open('png_icc.png');
+    await page.click('#accept-original-btn');
+    for (const name of ['scene.jpg', 'orient_6.jpg']) {
+      await open(name);
+      await approve(page);
+    }
     await page.click('#complete-wizard-btn');
     await expect(page.locator('#ready-title')).toHaveText('2 photos ready');
     await expect(page.locator('#summary-details')).not.toHaveAttribute('open', '');
@@ -466,7 +473,8 @@ test.describe('upload', () => {
 
     await page.getByRole('button', { name: 'Choose more photos' }).click();
     await expect(page.locator('#view-gallery')).toBeVisible();
-    // The photo that cannot be replaced left the compressor too.
+    // The photo that cannot be replaced left the compressor too, and so did the
+    // one whose original was accepted.
     await expect(page.locator('#gallery-return-btn')).toBeHidden();
 
     // A photo added in Immich meanwhile shows after "Refresh".

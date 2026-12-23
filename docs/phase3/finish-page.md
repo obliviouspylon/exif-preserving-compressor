@@ -2,7 +2,7 @@
 
 The last page of the compressor has one main button. For photos from Immich it is "Replace in Immich", and otherwise "Download ZIP". Everything else is under "Details".
 
-The one-button replacement passed on a real Immich server with a test user (2026-12-23). That was before the list of replaced photos was added, which has run against the mock of Immich v4.0.0 only.
+The one-button replacement passed on a real Immich server with a test user (2026-12-23). The list of replaced photos passed there too.
 
 ## Files
 
@@ -32,7 +32,7 @@ What changes with more photos at the same time:
 - Each photo under way needs memory and browser storage for its original and its new file.
 - The limit is 4, because a browser opens six connections to a server at most, and each photo reads several things at once.
 
-The unit tests run two photos at once against the mock of Immich. Several at once have not run on a real server yet.
+The unit tests run two photos at once against the mock of Immich. Four at once passed on a real server with a test user, also with photos of one album (2026-12-23).
 
 ## What the user sees
 
@@ -49,9 +49,9 @@ During a run the page shows a bar for the whole batch. Below it are the picture 
 
 On every other page a tray at the bottom shows the progress. After a closed tab, it offers to finish the photos that were left behind, with a new confirmation.
 
-## Photos that cannot be replaced
+## Photos that are not replaced
 
-A photo that a check turns down, such as a live photo, leaves the compressor when the user goes to another page. The finish page still names it with the reason. A photo stays in the compressor when the run stopped before it, or when Immich or the connection failed, because it can be tried again.
+A photo that a check turns down, such as a live photo, leaves the compressor when the user goes to another page. So does a photo from Immich whose original the user accepted before the replacement started. The finish page still names it with the reason. A photo stays in the compressor when the run stopped before it, or when Immich or the connection failed, because it can be tried again.
 
 ## Replaced photos
 

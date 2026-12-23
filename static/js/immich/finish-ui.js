@@ -112,6 +112,8 @@ $('run-dialog-start').addEventListener('click', () => {
   // Firefox asks the user, so this does not hold up the run.
   requestPersistence();
   const items = asked;
+  // Photos of this batch that stay as they are in Immich are settled with it.
+  if (items.some(i => i.fileItem)) for (const f of state.files) f.settled = keptAsIs(f);
   // Photos of the last run that wait for Immich stay part of this one.
   const left = having('waiting').filter(w => !items.some(i => i.jobId === w.jobId));
   run = { items: [...left, ...items], active: false, value: 0, stopped: null };
@@ -353,7 +355,7 @@ $('run-retry-btn').addEventListener('click', () => {
 });
 $('run-more-btn').addEventListener('click', () => {
   // Photos that are done leave the compressor, the others stay.
-  removeFiles(f => f.source?.kind === 'immich' && (f.replaced || f.rejected || f.decision === 'accepted_original'));
+  removeFiles(f => f.replaced || f.rejected || keptAsIs(f));
   if (run && run.items.every(i => ['done', 'restored'].includes(i.status))) run = null;
   openLibrary();
 });
@@ -396,10 +398,11 @@ always.addEventListener('change', () => {
   } catch { /* storage is blocked */ }
 });
 
-// Photos that are replaced, or that cannot be, leave the compressor. They
-// stay on the finish page until the user goes on.
+// Photos that are replaced, that cannot be, or whose original the user kept
+// leave the compressor. They stay on the finish page until the user goes on.
+const keptAsIs = f => f.source?.kind === 'immich' && f.decision === 'accepted_original';
 function dropHandled() {
-  const handled = f => f.replaced || f.rejected;
+  const handled = f => f.replaced || f.rejected || (f.settled && keptAsIs(f));
   if (run?.active || !state.files.some(handled)) return;
   removeFiles(handled);
   if (state.currentView !== 'wizard') return;
