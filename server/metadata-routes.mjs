@@ -2,8 +2,8 @@
 // section 4.2, ticket M01b). They need no Immich key: they see only the bytes
 // the browser sends, and they keep nothing.
 //
-// read:  the file as the body (image/jpeg, image/png or
-//        application/octet-stream). Answers JSON { type, tags,
+// read:  the file as the body (image/jpeg, image/png,
+//        image/webp or application/octet-stream). Answers JSON { type, tags,
 //        imageDataSha256, warnings }.
 // write: multipart/form-data with `file` and `tags`, a JSON object of tag
 //        names and values (server/metadata.mjs, ALLOWED_TAGS). Answers the
@@ -14,7 +14,7 @@ import { SECURITY_HEADERS } from './static-files.mjs';
 export const METADATA_PREFIX = '/api/metadata';
 // Multipart adds its boundaries and the tags field to the file.
 const MAX_BODY_BYTES = MAX_FILE_BYTES + 1024 * 1024;
-const FILE_TYPES = ['image/jpeg', 'image/png', 'application/octet-stream'];
+const FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/octet-stream'];
 
 function sendJson(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
@@ -53,7 +53,7 @@ async function readBody(req, limit) {
 const mediaType = req => String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
 
 async function handleRead(req, res, engine) {
-  if (!FILE_TYPES.includes(mediaType(req))) throw new MetadataError(415, 'unsupported-type', 'Send the file itself as image/jpeg, image/png or application/octet-stream.');
+  if (!FILE_TYPES.includes(mediaType(req))) throw new MetadataError(415, 'unsupported-type', 'Send the file itself as image/jpeg, image/png, image/webp or application/octet-stream.');
   const bytes = await readBody(req, MAX_FILE_BYTES);
   sendJson(res, 200, await engine.read(bytes));
 }

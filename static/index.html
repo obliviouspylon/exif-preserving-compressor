@@ -957,6 +957,10 @@
         <label for="convert-background">Background colour for transparent pixels</label>
         <input id="convert-background" type="color" value="#ffffff" />
       </div>
+      <div id="convert-text-row" hidden>
+        <label><input id="convert-text" type="checkbox" checked /> Add the text in the PNG to the description</label>
+      </div>
+      <p id="convert-text-note" class="field-note" hidden>The text can also go into the description when the app runs on the photo server with ExifTool.</p>
       <ul id="convert-list" class="convert-list"></ul>
       <div class="convert-actions">
         <button id="convert-cancel-btn" type="button" class="nav-btn">Cancel</button>

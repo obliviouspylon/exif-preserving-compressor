@@ -63,6 +63,8 @@ const STRUCTURAL = new Set([
 // The data itself is compared through its length tags, which must not change.
 // The exception is MPImage1, the main image, whose length includes its metadata.
 const POSITION = /^(IFD1:ThumbnailOffset|MPImage\d+:MPImageStart|MPImage1:MPImageLength)$/;
+// A WebP without metadata gets the extended container with its first block.
+const becameExtended = (key, before, after) => key === 'RIFF:WebP_Flags' || (key === 'File:FileType' && before === 'WEBP' && after === 'Extended WEBP');
 const isDerived = key => key.startsWith('Composite:') || STRUCTURAL.has(key) || POSITION.test(key);
 
 const has = (tags, readName) => tags[readName] !== undefined && tags[readName] !== null && tags[readName] !== '';
@@ -112,7 +114,8 @@ export function parseManual(id, text) {
 // --- Tags ------------------------------------------------------------------------
 
 // before: the /api/metadata/read answer for the photo the tags go into.
-// type: 'image/jpeg' or 'image/png'. Returns { tag: value or null }, null to
+// type: 'image/jpeg', 'image/png' or 'image/webp', which has no IPTC and is
+// otherwise treated like a JPEG. Returns { tag: value or null }, null to
 // delete. Throws PlanError when the plan cannot be written into this type.
 export function buildTags(plan, before, type) {
   const tags = before.tags || {};
@@ -272,7 +275,7 @@ export function checkWrite(plan, tags, before, after) {
     const b = JSON.stringify(after.tags[key]);
     if (a === b) continue;
     changed.push(key);
-    if (!written.has(key) && !isDerived(key)) problems.push(`${key} changed, but it was not meant to.`);
+    if (!written.has(key) && !isDerived(key) && !becameExtended(key, before.tags[key], after.tags[key])) problems.push(`${key} changed, but it was not meant to.`);
   }
   // Only new warnings count: a compressed photo may already carry one, such
   // as an index pointing to an HDR gain map that compression dropped.

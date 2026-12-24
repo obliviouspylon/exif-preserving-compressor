@@ -6,6 +6,8 @@
 //   iTXt "XML:com.adobe.xmp"     JPEG APP1 XMP, WebP "XMP " chunk
 //   iCCP                         JPEG APP2 ICC_PROFILE, WebP ICCP chunk
 //   pHYs                         JPEG APP0 JFIF density; WebP has no field
+//   text chunks                  the blocks above or XMP, see text.js
+//   IPTC in a text chunk         JPEG APP13; WebP keeps some of it in XMP
 // Everything else is listed as lost before the user confirms, and the output
 // is read back after writing: each mapped block must match the PNG's.
 //
@@ -13,6 +15,7 @@
 // and the unit tests run the same code in Node.
 
 import { readChunks, readHeader, decodePng, pixelReader, inflate } from './lossless.js';
+import { addIptc, addTexts, decodeRawProfile, decodeText, isRawProfile } from './text.js';
 
 export const TARGETS = {
   'image/jpeg': { label: 'JPEG', ext: 'jpg' },
@@ -23,6 +26,7 @@ const XMP_KEYWORD = 'XML:com.adobe.xmp';
 const EXIF_HEADER = bytesOf('Exif\0\0');
 const XMP_HEADER = bytesOf('http://ns.adobe.com/xap/1.0/\0');
 const ICC_HEADER = bytesOf('ICC_PROFILE\0');
+const IPTC_HEADER = bytesOf('Photoshop 3.0\0');
 const MAX_SEGMENT_PAYLOAD = 65533; // a JPEG segment length counts itself
 const MAX_ICC_PART = MAX_SEGMENT_PAYLOAD - ICC_HEADER.length - 2;
 const IMAGE_CHUNKS = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS']);
@@ -82,11 +86,13 @@ export function exifOrientation(tiff) {
   return 1;
 }
 
+// text: the bytes, or null when the chunk is damaged.
 async function readText(type, d) {
   const k = d.indexOf(0);
   if (k < 1) return { type, keyword: '', text: null };
   const keyword = latin1(d.subarray(0, k));
-  if (type !== 'iTXt') return { type, keyword, text: null };
+  if (type === 'tEXt') return { type, keyword, text: d.slice(k + 1) };
+  if (type === 'zTXt') return { type, keyword, text: await inflate(d.subarray(k + 2)) };
   const compressed = d[k + 1] === 1;
   const lang = d.indexOf(0, k + 3);
   const translated = lang === -1 ? -1 : d.indexOf(0, lang + 1);
@@ -108,6 +114,15 @@ async function anyTransparent(bytes, header, hasTrns) {
   return false;
 }
 
+// Puts EXIF, XMP or IPTC stored as text where the real block would be.
+// Returns false when it is damaged, or when the PNG has another such block.
+function takeProfile(meta, { keyword, text }) {
+  const profile = isRawProfile(keyword) ? decodeRawProfile(keyword, text) : null;
+  if (!profile) return false;
+  if (!meta[profile.kind]) meta[profile.kind] = profile.bytes;
+  return equalBytes(meta[profile.kind], profile.bytes);
+}
+
 // Everything the conversion needs to know about one PNG.
 export async function readPngMetadata(bytes) {
   const chunks = readChunks(bytes);
@@ -116,7 +131,7 @@ export async function readPngMetadata(bytes) {
     width: header.width, height: header.height,
     bitDepth: header.bitDepth, colorType: header.colorType,
     animated: false, hasTransparency: false,
-    exif: null, orientation: 1, xmp: null,
+    exif: null, orientation: 1, xmp: null, iptc: null,
     icc: null, iccName: null, iccSpace: null,
     phys: null, srgb: false, gama: null, chrm: null, cicp: null,
     texts: [], other: [],
@@ -136,9 +151,14 @@ export async function readPngMetadata(bytes) {
         } else meta.other.push(c.type);
         break;
       case 'iTXt': case 'tEXt': case 'zTXt': {
-        const t = await readText(c.type, d);
+        let t;
+        try {
+          t = await readText(c.type, d);
+        } catch { // compressed text that cannot be unpacked
+          t = { type: c.type, keyword: latin1(d.subarray(0, Math.max(d.indexOf(0), 0))), text: null };
+        }
         if (c.type === 'iTXt' && t.keyword === XMP_KEYWORD && t.text && !meta.xmp) meta.xmp = t.text;
-        else meta.texts.push({ type: t.type, keyword: t.keyword });
+        else meta.texts.push({ type: t.type, keyword: t.keyword, text: t.text && decodeText(t.text) });
         break;
       }
       case 'iCCP': {
@@ -160,6 +180,8 @@ export async function readPngMetadata(bytes) {
       default: meta.other.push(c.type);
     }
   }
+  meta.texts = meta.texts.filter(t => !takeProfile(meta, t));
+  if (meta.exif) meta.orientation = exifOrientation(meta.exif);
   meta.hasTransparency = await anyTransparent(bytes, header, hasTrns);
   return meta;
 }
@@ -197,6 +219,48 @@ export function jfifDensity(meta) {
 const fitsJpegSegment = (header, body) => header.length + body.length <= MAX_SEGMENT_PAYLOAD;
 const iccFits = meta => meta.icc && meta.iccSpace !== 'GRAY';
 
+// The blocks the new file gets: { exif, xmp, iptc, keeps, loses }. The PNG's
+// text goes into the XMP as far as it fits.
+export function mappedBlocks(meta, target) {
+  const jpeg = target === 'image/jpeg';
+  const { label } = TARGETS[target];
+  const keeps = [];
+  const loses = [];
+  const fits = (header, block) => !jpeg || fitsJpegSegment(header, block);
+  const take = (name, header, block) => {
+    if (!block) return null;
+    const ok = fits(header, block);
+    if (ok) keeps.push(name);
+    else loses.push(`${name}: too large for one JPEG segment`);
+    return ok ? block : null;
+  };
+  const exif = take('EXIF', EXIF_HEADER, meta.exif);
+  let xmp = take('XMP', XMP_HEADER, meta.xmp);
+  let iptc = null;
+  if (jpeg) iptc = take('IPTC', IPTC_HEADER, meta.iptc);
+  else if (meta.iptc) {
+    const r = addIptc(xmp, meta.iptc);
+    if (r.xmp !== xmp) keeps.push('IPTC caption and keywords in the XMP');
+    xmp = r.xmp;
+    loses.push(...r.lost.map(l => `${l}: WebP has no place for IPTC`));
+  }
+
+  const before = xmp;
+  const kept = [];
+  for (const t of meta.texts) {
+    const next = t.text === null ? null : addTexts(before, [...kept, t]);
+    if (next && fits(XMP_HEADER, next)) {
+      kept.push(t);
+      xmp = next;
+      keeps.push(`Text "${t.keyword}" in the XMP`);
+    } else {
+      const why = t.text === null ? 'it is damaged' : next ? `too large for one JPEG segment` : `the XMP cannot be read, and ${label} has no other place for it`;
+      loses.push(`Text chunk ${t.type} "${t.keyword}": ${why}`);
+    }
+  }
+  return { exif, xmp, iptc, keeps, loses };
+}
+
 // What the conversion keeps and loses. refused: why it cannot run at all.
 // needsBackground: JPEG has no transparency, so the user must pick a colour.
 export function planConversion(meta, target) {
@@ -214,14 +278,8 @@ export function planConversion(meta, target) {
   if (needsBackground) loses.push('Transparency: JPEG has none, so the image is flattened onto the background colour you pick');
   if (meta.bitDepth === 16) loses.push('16-bit samples become 8-bit');
 
-  if (meta.exif) {
-    if (!jpeg || fitsJpegSegment(EXIF_HEADER, meta.exif)) keeps.push('EXIF');
-    else loses.push('EXIF: too large for one JPEG segment');
-  }
-  if (meta.xmp) {
-    if (!jpeg || fitsJpegSegment(XMP_HEADER, meta.xmp)) keeps.push('XMP');
-    else loses.push('XMP: too large for one JPEG segment');
-  }
+  const blocks = mappedBlocks(meta, target);
+  keeps.push(...blocks.keeps);
   if (meta.icc) {
     if (iccFits(meta)) keeps.push(`ICC profile "${meta.iccName}"`);
     else loses.push(`ICC profile "${meta.iccName}": a greyscale profile cannot describe a colour ${t.label}`);
@@ -234,9 +292,7 @@ export function planConversion(meta, target) {
   for (const type of nonSrgbColourChunks(meta)) {
     loses.push(`Colour chunk ${type}: it describes colours other than sRGB, and the ${t.label} is read as sRGB`);
   }
-  for (const { type, keyword } of meta.texts) {
-    loses.push(`Text chunk ${type} "${keyword}": ${t.label} has no place for PNG text`);
-  }
+  loses.push(...blocks.loses);
   for (const type of meta.other) loses.push(`PNG chunk ${type}: no ${t.label} equivalent`);
   return { target, refused, needsBackground, keeps, loses };
 }
@@ -249,14 +305,16 @@ function segment(marker, payload) {
 }
 
 // The segments that go after SOI, in order: APP0 JFIF, APP1 Exif, APP1 XMP,
-// APP2 ICC profile in as many parts as it needs.
+// APP13 IPTC, APP2 ICC profile in as many parts as it needs.
 export function jpegSegments(meta) {
   const d = jfifDensity(meta);
   const out = [segment(0xe0, Uint8Array.of(
     0x4a, 0x46, 0x49, 0x46, 0, 1, 1, d.units, d.x >> 8, d.x & 0xff, d.y >> 8, d.y & 0xff, 0, 0,
   ))];
-  if (meta.exif && fitsJpegSegment(EXIF_HEADER, meta.exif)) out.push(segment(0xe1, concat([EXIF_HEADER, meta.exif])));
-  if (meta.xmp && fitsJpegSegment(XMP_HEADER, meta.xmp)) out.push(segment(0xe1, concat([XMP_HEADER, meta.xmp])));
+  const { exif, xmp, iptc } = mappedBlocks(meta, 'image/jpeg');
+  if (exif) out.push(segment(0xe1, concat([EXIF_HEADER, exif])));
+  if (xmp) out.push(segment(0xe1, concat([XMP_HEADER, xmp])));
+  if (iptc) out.push(segment(0xed, concat([IPTC_HEADER, iptc])));
   if (iccFits(meta)) {
     const count = Math.ceil(meta.icc.length / MAX_ICC_PART);
     if (count > 255) throw new Error('ICC profile too large for a JPEG');
@@ -297,7 +355,7 @@ export function buildJpeg(encoded, meta) {
 }
 
 function readJpeg(bytes) {
-  const got = { exif: null, xmp: null, icc: null, density: null, width: null, height: null };
+  const got = { exif: null, xmp: null, iptc: null, icc: null, density: null, width: null, height: null };
   const iccParts = [];
   for (const s of jpegHeaderSegments(bytes)) {
     const p = s.payload;
@@ -307,6 +365,8 @@ function readJpeg(bytes) {
       got.exif = p.subarray(EXIF_HEADER.length);
     } else if (s.marker === 0xe1 && startsWith(p, XMP_HEADER)) {
       got.xmp = p.subarray(XMP_HEADER.length);
+    } else if (s.marker === 0xed && startsWith(p, IPTC_HEADER)) {
+      got.iptc = p.subarray(IPTC_HEADER.length);
     } else if (s.marker === 0xe2 && startsWith(p, ICC_HEADER)) {
       iccParts[p[ICC_HEADER.length] - 1] = p.subarray(ICC_HEADER.length + 2);
     } else if (s.marker >= 0xc0 && s.marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(s.marker)) {
@@ -375,16 +435,17 @@ export function buildWebp(encoded, meta) {
   const image = chunks.filter(c => ['ALPH', 'VP8 ', 'VP8L'].includes(c.fourcc));
   const g = webpGeometry(chunks);
   const icc = iccFits(meta) ? meta.icc : null;
+  const { exif, xmp } = mappedBlocks(meta, 'image/webp');
   const parts = [];
-  if (icc || meta.exif || meta.xmp || chunks.some(c => c.fourcc === 'VP8X')) {
+  if (icc || exif || xmp || chunks.some(c => c.fourcc === 'VP8X')) {
     const alpha = g.alpha || image.some(c => c.fourcc === 'ALPH');
-    const flags = (icc ? 0x20 : 0) | (alpha ? 0x10 : 0) | (meta.exif ? 0x08 : 0) | (meta.xmp ? 0x04 : 0);
+    const flags = (icc ? 0x20 : 0) | (alpha ? 0x10 : 0) | (exif ? 0x08 : 0) | (xmp ? 0x04 : 0);
     parts.push(riffChunk('VP8X', concat([Uint8Array.of(flags, 0, 0, 0), u24(g.width - 1), u24(g.height - 1)])));
   }
   if (icc) parts.push(riffChunk('ICCP', icc));
   for (const c of image) parts.push(riffChunk(c.fourcc, c.data));
-  if (meta.exif) parts.push(riffChunk('EXIF', meta.exif));
-  if (meta.xmp) parts.push(riffChunk('XMP ', meta.xmp));
+  if (exif) parts.push(riffChunk('EXIF', exif));
+  if (xmp) parts.push(riffChunk('XMP ', xmp));
   const body = concat(parts);
   const head = new Uint8Array(12);
   head.set(bytesOf('RIFF'));
@@ -422,10 +483,11 @@ export function convertedFailure(meta, output, target) {
   if (got.width !== meta.width || got.height !== meta.height) {
     return `Output is ${got.width}x${got.height}, expected ${meta.width}x${meta.height}`;
   }
-  const plan = planConversion(meta, target);
+  const blocks = mappedBlocks(meta, target);
   const expect = [
-    ['EXIF', plan.keeps.includes('EXIF') ? meta.exif : null, got.exif],
-    ['XMP', plan.keeps.includes('XMP') ? meta.xmp : null, got.xmp],
+    ['EXIF', blocks.exif, got.exif],
+    ['XMP', blocks.xmp, got.xmp],
+    ['IPTC', blocks.iptc, got.iptc ?? null],
     ['ICC profile', iccFits(meta) ? meta.icc : null, got.icc],
   ];
   for (const [name, want, have] of expect) {

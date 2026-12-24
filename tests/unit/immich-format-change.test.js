@@ -134,8 +134,8 @@ test('a converted file that is not what the user confirmed is blocked', async ()
   await rejects(await converted('image/jpeg'), /no background colour/);
   assert.equal((await preparePhoto(await converted('image/jpeg', { background: '#ffffff' }), { client, store })).ok, true);
 
-  await open(png(jpegSize(SCENE), { chunks: [chunk('tEXt', Buffer.from('Raw profile type exif\0\nexif\n 4\n00000000', 'latin1'))] }));
-  await rejects(await converted('image/jpeg'), /stored as PNG text/);
+  await open(png(jpegSize(SCENE), { chunks: [chunk('tEXt', Buffer.from('Raw profile type exif\0\nexif\n 4\n00', 'latin1'))] }));
+  await rejects(await converted('image/jpeg'), /stored as PNG text that cannot be read/);
 });
 
 test('a WebP is accepted only where it was sent, not as an original', async () => {

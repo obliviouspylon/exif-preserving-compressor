@@ -23,10 +23,10 @@ const PNG = fixture('phase0', 'png_icc.png');
 
 // --- Pure parts --------------------------------------------------------------
 
-test('file type comes from the bytes: JPEG and PNG only', () => {
+test('file type comes from the bytes: JPEG, PNG and WebP', () => {
   assert.equal(sniffType(JPEG), 'image/jpeg');
   assert.equal(sniffType(PNG), 'image/png');
-  assert.equal(sniffType(fixture('phase0', 'webp_renamed.jpg')), null);
+  assert.equal(sniffType(fixture('phase0', 'webp_renamed.jpg')), 'image/webp');
   assert.equal(sniffType(Buffer.from('<html>')), null);
 });
 

@@ -7,6 +7,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../helpers/tagged-user-agent.js';
 import { startMockImmich, defaultLibrary, READ_ONLY_PERMISSIONS } from '../helpers/mock-immich.js';
 import { startPhotoServer } from '../helpers/photo-server.js';
+import { chunk, makePng, rowsOf } from '../helpers/png-writer.js';
 import { databaseText, openSummaryDetails } from '../helpers/browser.js';
 
 // Downloaded by hand into .cache/tools; the Phase 4 test skips without it.
@@ -583,6 +584,41 @@ test.describe('upload', () => {
     expect([original.dto.originalFileName, replaced.dto.originalFileName, replaced.dto.originalMimeType]).toEqual(['alpha_scene.png', 'alpha_scene.jpg', 'image/jpeg']);
     expect([...replaced.bytes.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
     await expect(page.locator('#history-rows tr')).toContainText('alpha_scene.png');
+  });
+
+  test('the text in a PNG goes into the description when it is converted @compress', async ({ page }) => {
+    test.skip(!existsSync(`${EXIFTOOL}/exiftool`), 'ExifTool is not in .cache/tools');
+    await photo.close();
+    photo = await startPhotoServer(mock.origin, { exiftoolDir: EXIFTOOL });
+    const all = defaultLibrary();
+    const bytes = Buffer.from(makePng(200, 150, 2, 8, rowsOf(200, 150, (x, y) => [(x * 7919 + y * 104729) % 251, x, y]), { before: [chunk('tEXt', Buffer.from('Comment\0from a test', 'latin1'))] }));
+    mock.reset({ library: { ...all, assets: [{ n: 50, name: 'shot.png', bytes, mime: 'image/png', taken: '2024-05-18T09:00:00.000Z', description: 'A receipt' }] } });
+    await openLibrary(page, { app: `${photo.origin}/`, replace: true });
+    await importPhotos(page, ['shot.png']);
+    const webp = await page.locator('#output-format option[value="image/webp"]').isEnabled();
+    await page.selectOption('#output-format', webp ? 'image/webp' : 'image/jpeg');
+    const add = page.getByRole('checkbox', { name: 'Add the text in the PNG to the description' });
+    await expect(add).toBeChecked();
+    await expect(page.locator('.convert-description')).toHaveText('A receipt\nComment: from a test');
+    await add.uncheck();
+    await expect(page.locator('.convert-description')).toHaveCount(0);
+    await add.check();
+    await page.click('#convert-confirm-btn');
+    await expect(page.locator('#metadata-panel-badge')).toHaveText('1 change');
+    // Going back to PNG takes the description back too.
+    await page.selectOption('#output-format', 'image/png');
+    await expect(page.locator('#metadata-panel-badge')).toBeHidden();
+    await page.selectOption('#output-format', webp ? 'image/webp' : 'image/jpeg');
+    await expect(add).toBeVisible();
+    await page.click('#convert-confirm-btn');
+    await approve(page);
+    await page.click('#complete-wizard-btn');
+    await page.getByRole('button', { name: 'Replace in Immich' }).click();
+    await page.locator('#run-dialog').getByRole('button', { name: /^Replace/ }).click();
+    await expect(page.locator('#run-title')).toHaveText('1 photo replaced', { timeout: 60_000 });
+    const replaced = mock.state.assets.find(a => !a.dto.isTrashed);
+    expect(replaced.dto.exifInfo.description).toBe('A receipt\nComment: from a test');
+    expect(replaced.bytes.includes('from a test')).toBe(true);
   });
 
   test('a photo left behind by a closed tab is offered in the tray, the list and a new batch, and finished @compress', async ({ page }) => {

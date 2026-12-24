@@ -21,6 +21,6 @@ A PNG that a phone uploads again has another extension than its compressed photo
 ## Limits
 
 - Only a PNG can change its format.
-- A PNG whose EXIF, XMP or IPTC is stored as text ("Raw profile type") is left out. Immich reads that text, and the new format has no place for it.
+- A PNG with EXIF, XMP or IPTC stored as text is left out only when that text is damaged or differs from its other metadata ([PNG text](png-text.md)).
 - If Immich reads other camera values from the new file, the app stops after the copying and leaves both photos in Immich.
 - Immich shows a WebP that replaced a PNG, but the compressor cannot open it again.

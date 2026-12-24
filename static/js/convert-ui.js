@@ -7,6 +7,10 @@
 // format keeps and loses. A transparent PNG converts to JPEG only onto a
 // background colour the user picks.
 //
+// Readable text in the PNG always goes into the new file's XMP. With ExifTool on
+// the photo server, the user may also add it to the description, which Immich
+// can search. It is then one of the photo's metadata changes.
+//
 // Changing the format discards the current candidate, any approval of it and
 // the optimizer's result, because they describe other bytes.
 
@@ -18,6 +22,8 @@ import { convertedName } from './png/convert.js';
 import { resetCandidate, renderWizardItem } from './wizard.js';
 import { cancelOptimizationFor } from './optimizer-ui.js';
 import { renderFilmstrip, onFilmstripRender } from './filmstrip.js';
+import { describe } from './png/text.js';
+import { currentDescriptions, metadataEditingAvailable, setPlan } from './metadata/wizard-panel.js';
 
 const $ = id => document.getElementById(id);
 const els = {
@@ -33,6 +39,9 @@ const els = {
   intro: $('convert-intro'),
   backgroundRow: $('convert-background-row'),
   background: $('convert-background'),
+  textRow: $('convert-text-row'),
+  text: $('convert-text'),
+  textNote: $('convert-text-note'),
   list: $('convert-list'),
   cancel: $('convert-cancel-btn'),
   confirm: $('convert-confirm-btn'),
@@ -59,13 +68,28 @@ function currentFile() {
 
 // ---- the format of one image ----
 
-export function setConversion(fileItem, convert) {
+// The photo's plan without the description an earlier conversion put in it.
+function ownPlan(fileItem) {
+  const { metadataPlan: plan, textDescription: added } = fileItem;
+  if (!added || plan?.description?.value !== added.value) return plan || null;
+  const { description, ...rest } = plan;
+  const own = added.before ? { ...rest, description: added.before } : rest;
+  return Object.keys(own).length ? own : null;
+}
+
+// description: the text for the description field, or null to leave it alone.
+export function setConversion(fileItem, convert, description = null) {
+  const own = ownPlan(fileItem);
+  const plan = description === null ? own : { ...own, description: { choice: 'manual', value: description } };
+  const samePlan = JSON.stringify(plan) === JSON.stringify(fileItem.metadataPlan || null);
   const before = JSON.stringify(fileItem.convert || null);
-  if (before === JSON.stringify(convert || null)) return;
+  if (samePlan && before === JSON.stringify(convert || null)) return;
   cancelOptimizationFor(fileItem);
   fileItem.optimizer = null;
   fileItem.convert = convert || null;
-  resetCandidate(fileItem);
+  fileItem.textDescription = description === null ? null : { value: description, before: own?.description ?? null };
+  if (samePlan) resetCandidate(fileItem);
+  else setPlan(fileItem, plan);
 }
 
 // Called by the wizard for the image on screen.
@@ -107,6 +131,18 @@ function plansFor(fileItem) {
   return fileItem.conversionPlans;
 }
 
+// The description with the PNG's text added: { text } (null when there is
+// nothing to add) or { error }.
+async function describeFile(fileItem, texts) {
+  if (!texts.length || !metadataEditingAvailable()) return { text: null };
+  try {
+    const planned = ownPlan(fileItem)?.description;
+    return { text: describe(planned ? [planned.value] : await currentDescriptions(fileItem), texts) };
+  } catch (err) {
+    return { text: null, error: err.message };
+  }
+}
+
 async function openDialog(files, target) {
   const run = { files, plans: new Map(), loading: true };
   dialogState = run;
@@ -114,11 +150,17 @@ async function openDialog(files, target) {
   els.title.textContent = files.length === 1 ? 'Convert PNG' : `Convert ${files.length} pending PNGs`;
   renderDialog();
   if (!els.dialog.open) els.dialog.showModal();
-  await Promise.all(files.map(async f => {
-    try {
-      run.plans.set(f, await plansFor(f));
-    } catch (err) {
-      run.plans.set(f, { error: err.message });
+  // Few at a time: the photo server reads two files at once and queues some.
+  const rest = [...files];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (rest.length && dialogState === run) {
+      const f = rest.shift();
+      try {
+        const plans = await plansFor(f);
+        run.plans.set(f, { ...plans, description: await describeFile(f, plans.texts) });
+      } catch (err) {
+        run.plans.set(f, { error: err.message });
+      }
     }
   }));
   if (dialogState !== run) return;
@@ -130,7 +172,7 @@ function planOf(f) {
   const p = dialogState.plans.get(f);
   if (!p) return null;
   if (p.error) return { refused: `The PNG could not be read: ${p.error}`, keeps: [], loses: [], needsBackground: false };
-  return p[els.target.value];
+  return { ...p[els.target.value], hasText: p.texts.length > 0, description: p.description };
 }
 
 function renderDialog() {
@@ -143,6 +185,8 @@ function renderDialog() {
       'The PNG stays the original: you still choose which file to keep.';
   const plans = files.map(planOf);
   els.backgroundRow.hidden = !plans.some(p => p && p.needsBackground);
+  els.textRow.hidden = !plans.some(p => p && !p.refused && p.description?.text);
+  els.textNote.hidden = metadataEditingAvailable() || !plans.some(p => p && !p.refused && p.hasText);
   els.confirm.disabled = loading || !plans.some(p => p && !p.refused);
   els.list.innerHTML = files.map((f, i) => {
     const p = plans[i];
@@ -153,11 +197,16 @@ function renderDialog() {
     const loses = p.loses.length
       ? `<p>Loses:</p><ul>${p.loses.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
       : '<p>Loses nothing.</p>';
-    return `<li>${name}<p>${keeps}</p>${loses}</li>`;
+    const d = p.description;
+    const added = d?.error ? `<p class="convert-refused">The text is not added to the description: ${escapeHtml(d.error)}</p>`
+      : d?.text && els.text.checked ? `<p>Description:</p><p class="convert-description">${escapeHtml(d.text)}</p>` : '';
+    return `<li>${name}<p>${keeps}</p>${loses}${added}</li>`;
   }).join('');
 }
 
 els.target.addEventListener('change', () => { if (dialogState) renderDialog(); });
+
+els.text.addEventListener('change', () => { if (dialogState) renderDialog(); });
 
 els.cancel.addEventListener('click', () => els.dialog.close());
 
@@ -175,7 +224,7 @@ els.confirm.addEventListener('click', () => {
   for (const f of dialogState.files) {
     const p = planOf(f);
     if (!p || p.refused) continue;
-    setConversion(f, { target, background: p.needsBackground ? els.background.value : null });
+    setConversion(f, { target, background: p.needsBackground ? els.background.value : null }, els.text.checked ? p.description?.text ?? null : null);
     if (f === shown) shownChanged = true;
   }
   els.dialog.close();

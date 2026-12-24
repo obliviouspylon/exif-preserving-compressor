@@ -1,5 +1,5 @@
 // The metadata engine (spec, Phase 4 section 4.2, ticket M01b): reads and
-// writes JPEG and PNG metadata with the user's ExifTool.
+// writes JPEG, PNG and WebP metadata with the user's ExifTool.
 //
 // Each call starts its own ExifTool process (owner decision 2026-12-21). The
 // file goes in through stdin and comes out through stdout, so nothing is
@@ -35,6 +35,7 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 export function sniffType(bytes) {
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
   if (bytes.length >= 8 && PNG_SIGNATURE.every((b, i) => bytes[i] === b)) return 'image/png';
+  if (bytes.length >= 12 && bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
   return null;
 }
 
@@ -161,7 +162,7 @@ export function createMetadataEngine(tool, { timeoutMs = TIMEOUT_MS, concurrency
   function checkFile(bytes) {
     if (bytes.length > MAX_FILE_BYTES) throw new MetadataError(413, 'too-large', `The file is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
     const type = sniffType(bytes);
-    if (!type) throw new MetadataError(415, 'unsupported-type', 'Only JPEG and PNG files are supported.');
+    if (!type) throw new MetadataError(415, 'unsupported-type', 'Only JPEG, PNG and WebP files are supported.');
     return type;
   }
 

@@ -2285,6 +2285,13 @@ td {
   padding-left: 18px;
 }
 
+.convert-list .convert-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 8em;
+  overflow-y: auto;
+}
+
 .convert-list .convert-refused {
   color: var(--error);
 }

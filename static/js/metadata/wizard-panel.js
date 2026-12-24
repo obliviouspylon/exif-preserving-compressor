@@ -7,6 +7,7 @@ import { immich } from '../immich/client.js';
 import { metadataAvailable, onServerInfo } from '../immich/server-status.js';
 import { readEmbeddedMetadata } from './read.js';
 import { renderMessage, renderMetadata } from './panel.js';
+import { normalizeEmbedded } from './normalize.js';
 import { renderChoices, renderWriteStatus } from './choices.js';
 
 const STORAGE_KEY = 'compressor-metadata-open';
@@ -24,6 +25,9 @@ let planHandler = () => {};
 export function onPlanChange(fn) {
   planHandler = fn;
 }
+
+// Changes a photo's plan the way "Apply changes" does.
+export const setPlan = (fileItem, plan) => planHandler(fileItem, plan);
 
 export const metadataEditingAvailable = () => available;
 
@@ -56,6 +60,16 @@ async function immichAssetFor(fileItem) {
   } catch {
     return null;
   }
+}
+
+// The descriptions a photo has now, Immich's first. Throws when one of them
+// cannot be read, so that nobody writes over a description unseen.
+export async function currentDescriptions(fileItem) {
+  const fromImmich = fileItem.source?.kind === 'immich';
+  const [read, asset] = await Promise.all([embeddedFor(fileItem), immichAssetFor(fileItem)]);
+  if (fromImmich && !asset) throw new Error('Immich did not give the description it has. Connect to it first.');
+  const file = normalizeEmbedded(read.tags).description.sources.map(s => s.display);
+  return [asset?.exifInfo?.description ?? '', ...file];
 }
 
 function updateBadge(fileItem) {

@@ -218,12 +218,13 @@ export function normalizeEmbedded(tags = {}) {
 
   // The real size, and what the EXIF block claims. They differ after a crop
   // or rotation that left the EXIF block alone.
-  const w = num(tags['File:ImageWidth'] ?? tags['PNG:ImageWidth']);
-  const h = num(tags['File:ImageHeight'] ?? tags['PNG:ImageHeight']);
+  const group = ['File', 'PNG', 'RIFF'].find(g => tags[`${g}:ImageWidth`] !== undefined) ?? 'File';
+  const w = num(tags[`${group}:ImageWidth`]);
+  const h = num(tags[`${group}:ImageHeight`]);
   const ew = num(tags['ExifIFD:ExifImageWidth']);
   const eh = num(tags['ExifIFD:ExifImageHeight']);
   out.dimensions = fromCandidates([
-    { tag: tags['File:ImageWidth'] !== undefined ? 'File:ImageWidth' : 'PNG:ImageWidth', value: w && h ? [w, h] : null, display: w && h ? `${w} × ${h}` : null },
+    { tag: `${group}:ImageWidth`, value: w && h ? [w, h] : null, display: w && h ? `${w} × ${h}` : null },
     { tag: 'ExifIFD:ExifImageWidth', value: ew && eh ? [ew, eh] : null, display: ew && eh ? `${ew} × ${eh}` : null },
   ], sameList);
 

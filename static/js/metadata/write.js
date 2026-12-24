@@ -42,7 +42,7 @@ export async function writeTags(blob, tags, { fetchImpl = (...a) => globalThis.f
 // check fails; nothing half-written is returned.
 export async function applyPlan(blob, plan, options = {}) {
   const type = blob.type;
-  if (type !== 'image/jpeg' && type !== 'image/png') throw new MetadataWriteError('unsupported-type', 'Only JPEG and PNG photos can take metadata changes.');
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) throw new MetadataWriteError('unsupported-type', 'Only JPEG, PNG and WebP photos can take metadata changes.');
   try {
     const before = await readEmbeddedMetadata(blob, options);
     let tags;

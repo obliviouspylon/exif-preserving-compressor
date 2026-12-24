@@ -107,8 +107,10 @@ test('a PNG converted to JPEG keeps its EXIF, XMP, ICC profile and density, and 
 
   await page.selectOption('#output-format', 'image/jpeg');
   await expect(dialog(page)).toBeVisible();
-  await expect(page.locator('#convert-list')).toContainText('Keeps: EXIF, XMP, ICC profile');
-  await expect(page.locator('#convert-list')).toContainText('Text chunk tEXt "Comment"');
+  await expect(page.locator('#convert-list')).toContainText('Keeps: EXIF, XMP, Text "Comment" in the XMP, ICC profile');
+  await expect(page.locator('#convert-list')).toContainText('Text "Comment" in the XMP');
+  await expect(page.locator('#convert-text-row')).toBeHidden(); // no ExifTool here
+  await expect(page.locator('#convert-text-note')).toBeVisible();
   await expect(page.locator('#convert-background-row')).toBeHidden(); // opaque
   await page.click('#convert-confirm-btn');
   await expect(dialog(page)).toBeHidden();
@@ -132,7 +134,7 @@ test('a PNG converted to JPEG keeps its EXIF, XMP, ICC profile and density, and 
   const jfif = segs.find(s => s.marker === 0xe0).data;
   expect([jfif[7], jfif.readUInt16BE(8)]).toEqual([2, 28]);
   expect(exifIfd0(jpg).get(0x010f)).toBe('TestCam');
-  expect(xmpText(jpg)).toBe(XMP);
+  expect(xmpText(jpg)).toContain('from a test');
   expect(segs.filter(s => s.marker === 0xe2).length).toBe(1);
 
   await openSummaryDetails(page);

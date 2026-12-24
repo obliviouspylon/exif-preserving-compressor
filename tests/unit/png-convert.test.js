@@ -71,16 +71,14 @@ test('reads EXIF, XMP, ICC, density and lists text chunks by keyword', async () 
   assert.ok(meta.icc.length > 100);
   assert.equal(meta.iccSpace, 'RGB ');
   assert.deepEqual(meta.phys, { x: 2835, y: 2835, unit: 1 });
-  assert.deepEqual(meta.texts, [{ type: 'tEXt', keyword: 'Comment' }, { type: 'iTXt', keyword: 'Description' }]);
+  assert.deepEqual(meta.texts, [{ type: 'tEXt', keyword: 'Comment', text: 'made in a test' }, { type: 'iTXt', keyword: 'Description', text: 'not XMP' }]);
   assert.deepEqual(meta.other, ['tIME']);
   assert.equal(meta.hasTransparency, false);
 
   const plan = planConversion(meta, 'image/jpeg');
   assert.equal(plan.refused, null);
   assert.equal(plan.needsBackground, false);
-  assert.deepEqual(plan.keeps, ['EXIF', 'XMP', `ICC profile "${meta.iccName}"`, 'Pixel density, as JFIF density']);
-  assert.ok(plan.loses.some(l => l.includes('"Comment"')));
-  assert.ok(plan.loses.some(l => l.includes('"Description"')));
+  assert.deepEqual(plan.keeps, ['EXIF', 'XMP', 'Text "Comment" in the XMP', 'Text "Description" in the XMP', `ICC profile "${meta.iccName}"`, 'Pixel density, as JFIF density']);
   assert.ok(plan.loses.some(l => l.includes('tIME')));
 });
 
@@ -95,7 +93,7 @@ test('JPEG: every mapped block reads back the same as in the PNG', async () => {
   assert.equal(segs[0].data.toString('latin1', 0, 5), 'JFIF\0');
   assert.deepEqual([segs[0].data[7], segs[0].data.readUInt16BE(8), segs[0].data.readUInt16BE(10)], [2, 28, 28]);
   assert.equal(exifIfd0(out).get(0x0112), 1);
-  assert.equal(xmpText(out), XMP);
+  assert.match(xmpText(out), /made in a test.*not XMP/s);
   const icc = Buffer.concat(segs.filter(s => s.marker === 0xe2).map(s => s.data.subarray(14)));
   assert.deepEqual(icc, Buffer.from(meta.icc));
   // The encoder's own EXIF (scene.jpg has one) is replaced, not kept twice.

@@ -15,6 +15,7 @@ import { journalEvent } from './journal.js';
 import { ensureDigest, sha256Hex } from '../report.js';
 import { encoderFor } from '../jpeg/encoder.js';
 import { convertedFailure, planConversion, readPngMetadata, sniffOutput } from '../png/convert.js';
+import { isRawProfile } from '../png/text.js';
 import { isEmptyPlan, planKey } from '../metadata/plan.js';
 
 const blocked = (fileItem, blockers) => ({ ok: false, fileItem, name: fileItem.name, blockers });
@@ -27,9 +28,9 @@ async function conversionProblem(fileItem, blob) {
   const plan = planConversion(meta, target);
   if (plan.refused) return `${plan.refused}.`;
   if (plan.needsBackground && !background) return 'It has transparent pixels and no background colour was chosen.';
-  // Immich reads these text chunks as EXIF, XMP or IPTC, so the copied photo
-  // would lack values the original has.
-  if (meta.texts.some(t => /^raw profile type /i.test(t.keyword))) return 'Its metadata is stored as PNG text, which the new format cannot hold.';
+  // Immich may read values from such a text that the app could not decode, so
+  // the new photo would lack them. Nothing reads a colour profile there.
+  if (meta.texts.some(t => isRawProfile(t.keyword) && !/ ic[cm]$/i.test(t.keyword))) return 'It has EXIF, XMP or IPTC stored as PNG text that cannot be read, or that differs from its other metadata.';
   const bytes = new Uint8Array(await blob.arrayBuffer());
   // ExifTool compared the other tags when it wrote the changes.
   if (blob.metadata?.fields.length) return sniffOutput(bytes) === target ? null : 'The new file does not have the chosen format.';

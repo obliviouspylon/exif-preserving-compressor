@@ -249,7 +249,7 @@ async function encodeJpeg(canvas, ctx, quality, encoder) {
 let convertToolsPromise = null;
 function loadConvertTools() {
   if (!convertToolsPromise) {
-    convertToolsPromise = import('./js/png/convert.js');
+    convertToolsPromise = Promise.all([import('./js/png/convert.js'), import('./js/png/text.js')]).then(([convert, text]) => ({ ...convert, ...text }));
     convertToolsPromise.catch(() => { convertToolsPromise = null; });
   }
   return convertToolsPromise;
@@ -260,6 +260,7 @@ async function conversionPlan({ file }) {
   const tools = await loadConvertTools();
   const meta = await tools.readPngMetadata(new Uint8Array(await file.arrayBuffer()));
   return {
+    texts: tools.readableTexts(meta.texts),
     'image/jpeg': tools.planConversion(meta, 'image/jpeg'),
     'image/webp': tools.planConversion(meta, 'image/webp'),
   };

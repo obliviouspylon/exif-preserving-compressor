@@ -12,7 +12,7 @@ export async function readEmbeddedMetadata(blob, { fetchImpl = (...a) => globalT
   try {
     res = await fetchImpl(new URL('api/metadata/read', base).href, {
       method: 'POST',
-      headers: { 'content-type': blob.type === 'image/jpeg' || blob.type === 'image/png' ? blob.type : 'application/octet-stream' },
+      headers: { 'content-type': ['image/jpeg', 'image/png', 'image/webp'].includes(blob.type) ? blob.type : 'application/octet-stream' },
       body: blob,
       credentials: 'omit',
       cache: 'no-store',
