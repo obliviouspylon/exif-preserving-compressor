@@ -10,9 +10,11 @@ import { state } from './state.js';
 import { comparisonContainer } from './dom.js';
 import { getComparisonMode } from './comparison.js';
 import { GAINS, gainLut } from './difference.js';
+import { visibleRect } from './viewport.js';
 
 const STORAGE_KEY = 'compressor-difference-gain';
 const DEFAULT_GAIN = 8;
+const TILE = 512; // image pixels
 
 const pane = document.getElementById('viewport-single');
 const canvas = document.getElementById('diff-canvas');
@@ -25,7 +27,7 @@ const gainButtons = [...document.querySelectorAll('#gain-group [data-gain]')];
 const showOriginalBtn = document.getElementById('diff-show-original');
 
 let gain = readStoredGain();
-let drawn = { data: null, gain: 0 }; // what the canvas shows now
+let drawn = { data: null, gain: 0 }; // the map on the canvas, and which tiles of it are drawn
 
 function readStoredGain() {
   const v = Number(localStorage.getItem(STORAGE_KEY));
@@ -48,29 +50,66 @@ function currentAnalysis() {
   return fileItem ? fileItem.analysis : null;
 }
 
+// The canvas is as large as the image, but only tiles in view are drawn, so a
+// gain change on a large photo costs what the screen shows.
 function draw(diff) {
-  if (drawn.data === diff.data && drawn.gain === gain) return;
+  if (drawn.data !== diff.data || drawn.gain !== gain) {
+    if (canvas.width !== diff.width || canvas.height !== diff.height) {
+      canvas.width = diff.width;
+      canvas.height = diff.height;
+    }
+    const across = Math.ceil(diff.width / TILE);
+    const down = Math.ceil(diff.height / TILE);
+    drawn = { data: diff.data, gain, width: diff.width, height: diff.height, across, done: new Uint8Array(across * down), grey: grey32(gain) };
+  }
+  drawVisible();
+}
+
+// Draws the tiles in view that are missing. While the image or the pane has no
+// size yet, nothing shows, and a 'viewportchange' follows once they have one.
+function drawVisible() {
+  if (!drawn.data) return;
+  const { width, height, across, done } = drawn;
+  const r = visibleRect(pane);
+  if (!r) return;
   const t0 = performance.now();
-  if (canvas.width !== diff.width || canvas.height !== diff.height) {
-    canvas.width = diff.width;
-    canvas.height = diff.height;
+  const firstX = Math.max(0, Math.floor(r.left / TILE));
+  const firstY = Math.max(0, Math.floor(r.top / TILE));
+  const endX = Math.min(across, Math.ceil(r.right / TILE));
+  const endY = Math.min(done.length / across, Math.ceil(r.bottom / TILE));
+  let count = 0;
+  for (let ty = firstY; ty < endY; ty++) {
+    // Missing tiles next to each other are drawn in one go.
+    for (let tx = firstX; tx < endX; tx++) {
+      if (done[ty * across + tx]) continue;
+      let end = tx;
+      while (end < endX && !done[ty * across + end]) done[ty * across + end++] = 1;
+      drawPart(tx * TILE, ty * TILE, Math.min(end * TILE, width), Math.min((ty + 1) * TILE, height));
+      count += end - tx;
+      tx = end;
+    }
   }
-  const lut = gainLut(gain);
-  // One 32-bit write per pixel: grey value in R, G and B, alpha 255.
-  const pixels32 = new Uint32Array(diff.width * diff.height);
-  const grey32 = new Uint32Array(256);
-  const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
-  for (let v = 0; v < 256; v++) {
-    const g = lut[v];
-    grey32[v] = littleEndian
-      ? ((255 << 24) | (g << 16) | (g << 8) | g) >>> 0
-      : ((g << 24) | (g << 16) | (g << 8) | 255) >>> 0;
-  }
-  const d = diff.data;
-  for (let i = 0; i < d.length; i++) pixels32[i] = grey32[d[i]];
-  ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels32.buffer), diff.width, diff.height), 0, 0);
-  drawn = { data: diff.data, gain };
+  if (!count) return;
+  pane.dataset.diffTiles = `${count}/${done.length}`;
   pane.dataset.diffDrawMs = (performance.now() - t0).toFixed(1);
+}
+
+function drawPart(left, top, right, bottom) {
+  const { data, width, grey } = drawn;
+  const w = right - left;
+  const pixels = new Uint32Array(w * (bottom - top));
+  let o = 0;
+  for (let y = top; y < bottom; y++) {
+    for (let i = y * width + left, end = i + w; i < end; i++) pixels[o++] = grey[data[i]];
+  }
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), w, bottom - top), left, top);
+}
+
+// One 32-bit value per raw difference: grey in R, G and B, alpha 255.
+function grey32(gain) {
+  const bytes = new Uint8ClampedArray(256 * 4);
+  gainLut(gain).forEach((g, v) => bytes.set([g, g, g, 255], v * 4));
+  return new Uint32Array(bytes.buffer);
 }
 
 function clearCanvas() {
@@ -131,7 +170,10 @@ export function render() {
 function updateSmoothing() {
   canvas.classList.toggle('pixelated', Number(comparisonContainer.dataset.scale) >= 1);
 }
-new MutationObserver(updateSmoothing).observe(comparisonContainer, { attributes: true, attributeFilter: ['data-scale'] });
+comparisonContainer.addEventListener('viewportchange', () => {
+  updateSmoothing();
+  if (getComparisonMode() === 'difference') drawVisible();
+});
 
 gainButtons.forEach(btn => btn.addEventListener('click', () => setGain(Number(btn.dataset.gain))));
 

@@ -23,7 +23,63 @@ async function openDifference(page, paths) {
   await page.click('#start-wizard-btn');
   await page.click('#comparison-mode-group [data-mode="difference"]');
   await expect(pane(page)).toHaveAttribute('data-diff-key', /^\d+:\d+$/, { timeout: 20_000 });
+  // The map is drawn once the size of the original is known.
+  await expect(pane(page)).toHaveAttribute('data-diff-tiles', /\d/);
 }
+
+// Large photos: only the tiles in view are drawn, and moving the view adds the
+// missing ones. The map drawn whole at the same gain is the reference.
+test('zoomed in, a gain change draws only what is in view, and panning fills in the rest @compress', async ({ page }) => {
+  await openDifference(page, ['static/samples/mesh-gradient-2000x1225.jpg']);
+  await expect(pane(page)).toHaveAttribute('data-diff-tiles', '12/12');
+  await page.evaluate(() => {
+    const c = document.getElementById('diff-canvas');
+    const box = document.getElementById('comparison-container');
+    const whole = () => new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer);
+    window.keepMap = () => { window.reference = whole(); };
+    // How many of the pixels in view differ from the reference.
+    window.wrongInView = () => {
+      const { scale, centerX, centerY } = box.dataset;
+      const p = document.getElementById('viewport-single');
+      const [w, h] = [p.clientWidth / 2 / scale, p.clientHeight / 2 / scale];
+      const now = whole();
+      let wrong = 0;
+      for (let y = Math.max(0, Math.floor(centerY - h)); y < Math.min(c.height, centerY - -h); y++) {
+        for (let x = Math.max(0, Math.floor(centerX - w)); x < Math.min(c.width, centerX - -w); x++) if (now[y * c.width + x] !== window.reference[y * c.width + x]) wrong++;
+      }
+      return wrong;
+    };
+    window.wrongAnywhere = () => whole().reduce((n, v, i) => n + (v !== window.reference[i]), 0);
+  });
+  await page.click('#gain-group [data-gain="32"]');
+  await page.evaluate(() => window.keepMap());
+  await page.click('#gain-group [data-gain="1"]');
+  expect(await page.evaluate(() => window.wrongAnywhere())).toBeGreaterThan(1000);
+
+  await page.click('#zoom-val');
+  await expect(page.locator('#zoom-val')).toHaveText('100%');
+  for (let i = 0; i < 5; i++) await page.click('#zoom-in-btn');
+  await expect(page.locator('#zoom-val')).toHaveText('305%');
+  await page.click('#gain-group [data-gain="32"]');
+  const [count, total] = (await pane(page).getAttribute('data-diff-tiles')).split('/').map(Number);
+  expect(total).toBe(12);
+  expect(count).toBeLessThanOrEqual(4);
+  expect(await page.evaluate(() => window.wrongInView())).toBe(0);
+  expect(await page.evaluate(() => window.wrongAnywhere())).toBeGreaterThan(0);
+
+  const box = await pane(page).boundingBox();
+  const before = Number(await container(page).getAttribute('data-center-x'));
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.move(box.x + 100, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 100, box.y + box.height / 2);
+    await page.mouse.up();
+  }
+  await expect.poll(() => container(page).getAttribute('data-center-x').then(Number)).toBeLessThan(before - 300);
+  expect(await page.evaluate(() => window.wrongInView())).toBe(0);
+  await page.click('#zoom-fit-btn');
+  await expect.poll(() => page.evaluate(() => window.wrongAnywhere())).toBe(0);
+});
 
 // Grey values of the drawn map: [min, max, count of non-zero].
 const mapSummary = page => page.evaluate(() => {

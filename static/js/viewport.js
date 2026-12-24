@@ -99,6 +99,18 @@ function renderNow() {
   d.rel = view.rel.toFixed(6);
   d.centerX = view.centerX.toFixed(3);
   d.centerY = view.centerY.toFixed(3);
+  // Listeners run now, so what they draw shows in the same frame.
+  comparisonContainer.dispatchEvent(new CustomEvent('viewportchange'));
+}
+
+// The part of the image a pane shows, in image pixels, with a small margin
+// for smoothing at the edges. Null when the image or the pane has no size.
+export function visibleRect(pane) {
+  if (!view.imageW || !view.imageH || !pane.clientWidth || !pane.clientHeight) return null;
+  const scale = view.rel * fitFor(pane);
+  const halfW = (pane.clientWidth / 2 + 8) / scale;
+  const halfH = (pane.clientHeight / 2 + 8) / scale;
+  return { left: view.centerX - halfW, top: view.centerY - halfH, right: view.centerX + halfW, bottom: view.centerY + halfH };
 }
 
 // Size every image element to the image's displayed size, so one transform
