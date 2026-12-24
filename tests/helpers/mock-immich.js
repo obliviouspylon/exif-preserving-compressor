@@ -191,14 +191,15 @@ function buildState(library) {
     const members = assets.filter(a => a.albumIds.includes(id) && !a.dto.isTrashed);
     const ownerId = album.ownerId || OWNER_ID;
     const albumUsers = [{ role: 'owner', user: users[ownerId] }];
-    if (ownerId !== OWNER_ID) albumUsers.push({ role: 'viewer', user: users[OWNER_ID] });
+    if (ownerId !== OWNER_ID) albumUsers.push({ role: album.role || 'viewer', user: users[OWNER_ID] });
+    else if (album.shared) albumUsers.push({ role: 'viewer', user: other });
     const dates = members.map(a => a.dto.localDateTime).sort();
     return {
       id, albumName: album.albumName, description: album.description,
       albumThumbnailAssetId: members[0]?.dto.id ?? null, albumUsers,
       assetCount: members.length, createdAt: created, updatedAt: created,
       hasSharedLink: false, isActivityEnabled: true, isPinned: false,
-      shared: ownerId !== OWNER_ID, order: 'desc',
+      shared: albumUsers.length > 1, order: 'desc',
       ...(dates.length ? { startDate: dates[0], endDate: dates[dates.length - 1] } : {}),
     };
   });
@@ -215,7 +216,7 @@ function buildState(library) {
     .filter(s => assets.some(a => a.dto.id === s.primaryAssetId));
   for (const a of assets) if (!stacks.some(s => s.id === a.stackId)) a.stackId = null;
 
-  return { owner, users, tags, assets, albums, sharedLinks, stacks, makeAsset };
+  return { owner, users, tags, assets, albums, sharedLinks, stacks, activities: [], makeAsset };
 }
 
 // An asset as Immich v4.0.0 answers it: it names its stack only while a member
@@ -703,7 +704,7 @@ export function createMockImmich({
     },
     'PATCH /albums/{id}': ({ body, params, auth }) => {
       check('/albums/{id}', 'patch', body);
-      const album = state.albums.find(al => al.id === params.id && al.albumUsers[0].user.id === auth.user.id);
+      const album = state.albums.find(al => al.id === params.id && al.albumUsers.some(u => u.user.id === auth.user.id && u.role !== 'viewer'));
       if (!album) throw new MockError(400, 'Not found or no album.update access');
       if (Object.keys(body).join() !== 'albumThumbnailAssetId') throw notImplemented('changing an album other than its cover');
       if (!own(body.albumThumbnailAssetId, auth).albumIds.includes(album.id)) throw new MockError(400, 'Invalid album thumbnail');
@@ -790,6 +791,14 @@ export function createMockImmich({
       const album = state.albums.find(al => al.id === params.id && al.albumUsers.some(u => u.user.id === auth.user.id));
       if (!album) throw new MockError(400, 'Not found or no album.read access');
       return album;
+    },
+    // Immich keeps the ones on an asset in the trash but does not list them.
+    'GET /activities': ({ auth, query }) => {
+      for (const k of query.keys()) if (!['albumId', 'assetId'].includes(k)) throw notImplemented(`the activities query parameter ${k}`);
+      const [albumId, assetId] = [query.get('albumId'), query.get('assetId')];
+      if (!state.albums.some(al => al.id === albumId && al.albumUsers.some(u => u.user.id === auth.user.id))) throw new MockError(400, 'Not found or no album.read access');
+      return state.activities.filter(a => a.albumId === albumId && (!assetId || a.dto.assetId === assetId)
+        && !state.assets.find(x => x.dto.id === a.dto.assetId)?.dto.isTrashed).map(a => a.dto);
     },
     'GET /tags': () => state.tags,
     // The parameter is the asset ID, although the v4.0.0 document calls it

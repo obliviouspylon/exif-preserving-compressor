@@ -18,6 +18,10 @@ export const STACK_PERMISSIONS = Object.freeze({
   'stack.read': 'Find the stack of a photo',
   'stack.update': 'Make the new photo the main photo of its stack',
 });
+// Only for photos in a shared album, in the same way.
+export const SHARED_ALBUM_PERMISSIONS = Object.freeze({
+  'activity.read': 'Look for comments and likes in shared albums',
+});
 export const UPLOAD_PERMISSIONS = Object.freeze(['asset.upload', 'face.read']);
 // Copying the Immich values to the new asset and reading them back.
 export const COPY_PERMISSIONS = Object.freeze(['asset.copy', 'asset.update', 'tag.asset', 'album.update', 'sharedLink.read', 'face.read', 'face.update', 'face.create']);

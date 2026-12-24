@@ -16,7 +16,7 @@ The owner tried it on a real Immich 4.0.0 server on 2026-12-23, as a test user. 
 
 ## Permissions
 
-The key also needs `asset.copy`, `asset.update`, `tag.asset`, `album.update`, `sharedLink.read`, `face.update` and `face.create`. With a key that lacks one of them, the photo stops at `UPLOAD_VERIFIED`. It shows "Copy values" once the user connects with a key that has them. Photos in a stack also need `stack.read` and `stack.update` ([A13](a13-stacks.md)).
+The key also needs `asset.copy`, `asset.update`, `tag.asset`, `album.update`, `sharedLink.read`, `face.update` and `face.create`. With a key that lacks one of them, the photo stops at `UPLOAD_VERIFIED`. It shows "Copy values" once the user connects with a key that has them. Photos in a stack also need `stack.read` and `stack.update` ([A13](a13-stacks.md)), and photos in a shared album need `activity.read` ([A13](a13-shared-albums.md)).
 
 ## What is sent
 
@@ -70,7 +70,7 @@ Each change is written to the journal before it is sent.
 | Immich refuses a change | `PAUSED` with the reason, the batch stops |
 | A copied value does not appear | `PAUSED` with the names of the values, the batch stops |
 | The new asset has a value the original does not have | `PAUSED`, the batch goes on |
-| The original is in the trash, gone, or now in a shared album | `PAUSED`, nothing is sent |
+| The original is in the trash, gone, or now has a comment or like in a shared album | `PAUSED`, nothing is sent |
 | The new asset is in the trash or gone | `FAILED_SAFE`, nothing is sent |
 
 "Check again" compares the two assets as they are at that moment and sends only what is still missing. A change made to the original in Immich in the meantime is copied too.
@@ -78,6 +78,6 @@ Each change is written to the journal before it is sent.
 ## Not copied
 
 - Memories. Immich makes them from asset IDs, so a memory may lose the photo after A11 moves the original to the trash. The dialog says so.
-- Comments and likes. They exist in shared albums, and photos in shared albums are blocked.
+- Comments and likes. Photos that have any in a [shared album](a13-shared-albums.md) are blocked.
 - Edits made in Immich, and custom metadata. Photos with edits are blocked before the upload. [Live photos](a13-live-photos.md) and [stacks](a13-stacks.md) have their own pages. The app does not read custom metadata.
 - The asset ID and the date the photo was added to Immich.

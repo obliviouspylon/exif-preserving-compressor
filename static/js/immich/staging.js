@@ -9,6 +9,7 @@ import {
   approvedBlob, fingerprintOf, liveVideoOf, localBlockers, missingPermissions, remoteBlockers, scopeOf, snapshotOf,
 } from './replace-plan.js';
 import { readLiveVideo, videoMismatch } from './live-photo.js';
+import { sharedAlbumProblem } from './shared-albums.js';
 import { findStack } from './stack.js';
 import { journalEvent } from './journal.js';
 import { ensureDigest, sha256Hex } from '../report.js';
@@ -58,8 +59,11 @@ export async function preparePhoto(fileItem, { client = defaultClient, store = d
     client.albums({ assetId, signal }),
     canReadFaces ? client.faces(assetId, { signal }) : null,
   ]);
-  const remote = remoteBlockers(asset, albums, fileItem, scope.accountId);
+  const remote = remoteBlockers(asset, fileItem, scope.accountId);
   if (remote.length) return blocked(fileItem, remote);
+
+  const albumProblem = await sharedAlbumProblem(client, albums, assetId, { signal });
+  if (albumProblem) return blocked(fileItem, [albumProblem]);
 
   const { video, problem } = await readLiveVideo(client, asset.livePhotoVideoId, scope.accountId, { signal });
   const mismatch = problem ?? (video && await videoMismatch(blob, liveVideoOf(video)));

@@ -9,6 +9,7 @@
 import { isTrashStep, isUnfinished, newAssetId } from './journal.js';
 import { fingerprintOf, remoteBlockers, snapshotOf } from './replace-plan.js';
 import { readLiveVideo } from './live-photo.js';
+import { sharedAlbumProblem } from './shared-albums.js';
 import { findStack } from './stack.js';
 import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, missingPermissions } from './permissions.js';
 import { canCopy, copyValues } from './copy-values.js';
@@ -36,11 +37,12 @@ async function readSource(c, job) {
     c.client.albums({ assetId, signal: c.signal }),
     c.client.faces(assetId, { signal: c.signal }),
   ]);
-  const [live, stacked] = await Promise.all([
+  const [live, stacked, albumProblem] = await Promise.all([
     readLiveVideo(c.client, asset.livePhotoVideoId, c.scope.accountId, { signal: c.signal }),
     findStack(c.client, asset, { signal: c.signal }),
+    sharedAlbumProblem(c.client, albums, assetId, { signal: c.signal }),
   ]);
-  return { asset, albums, faces, video: live.video, stack: stacked.stack, problems: [live.problem, stacked.problem].filter(Boolean) };
+  return { asset, albums, faces, video: live.video, stack: stacked.stack, problems: [live.problem, stacked.problem, albumProblem].filter(Boolean) };
 }
 
 // Returns both stored files, or throws Blocked. Reads only.
@@ -55,7 +57,7 @@ async function preflight(c, job) {
     || (await sha256Hex(candidate)) !== job.candidate.sha256) throw new Blocked('Its stored files are damaged. Prepare it again.');
 
   const { asset, albums, faces, video, stack, problems } = await readSource(c, job);
-  const reasons = remoteBlockers(asset, albums, { source: job.source }, c.scope.accountId);
+  const reasons = remoteBlockers(asset, { source: job.source }, c.scope.accountId);
   reasons.push(...problems);
   if (reasons.length) throw new Blocked(reasons.join(' '));
   if ((await fingerprintOf(snapshotOf(asset, albums, faces, video, stack))) !== job.fingerprint) {

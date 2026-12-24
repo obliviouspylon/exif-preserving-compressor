@@ -131,14 +131,13 @@ test('preparing stops when cancelled and keeps going after one failure', async (
   await assert.rejects(preparePhotos([good], { client, store, signal: AbortSignal.abort() }), { name: 'AbortError' });
 });
 
-test('protection rules from the asset, its albums and faces', async () => {
+test('protection rules from the asset', async () => {
   const asset = await client.asset(uuid('asset', 1));
   const item = { source: { checksum: asset.checksum } };
   const me = client.state().account.id;
-  assert.deepEqual(remoteBlockers(asset, [], item, me), []);
-  assert.match(remoteBlockers({ ...asset, isEdited: true }, [], item, me)[0], /Has edits/);
-  assert.match(remoteBlockers(asset, [{ shared: true }], item, me)[0], /comments and likes/);
-  assert.match(remoteBlockers({ ...asset, isTrashed: true }, [], item, me)[0], /In trash/);
+  assert.deepEqual(remoteBlockers(asset, item, me), []);
+  assert.match(remoteBlockers({ ...asset, isEdited: true }, item, me)[0], /Has edits/);
+  assert.match(remoteBlockers({ ...asset, isTrashed: true }, item, me)[0], /In trash/);
 });
 
 test('the snapshot tells unknown from absent, and its fingerprint ignores order', async () => {

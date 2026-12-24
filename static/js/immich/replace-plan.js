@@ -93,14 +93,10 @@ export const isUncommitted = state => UNCOMMITTED.has(state);
 // not needed to bring an original back.
 export const isRemovable = state => isUncommitted(state) || state === 'FAILED_SAFE' || state === 'RESTORED';
 
-const BLOCKED_ALBUM = 'It is in an album shared with other people. Replacing it would lose their comments and likes.';
-
 // Reasons in what Immich says about the original now. asset: AssetResponseDto.
-// albums: the albums that hold it.
-export function remoteBlockers(asset, albums, fileItem, accountId) {
+export function remoteBlockers(asset, fileItem, accountId) {
   const out = summarize(asset, accountId).protection.map(p => `${p.label}.`);
   if (asset.checksum !== fileItem.source.checksum) out.push('The original changed in Immich after it was downloaded.');
-  if (albums.some(al => al.shared || (al.albumUsers || []).length > 1)) out.push(BLOCKED_ALBUM);
   return out;
 }
 

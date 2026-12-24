@@ -17,7 +17,7 @@ import { connectionError, kindForStatus, CONNECTION_ERRORS } from './connection-
 import { verifyOriginal } from './verify-original.js';
 import { ROUTES, UUID } from './routes.js';
 import { sleep } from './wait.js';
-import { REPLACE_PERMISSIONS, STACK_PERMISSIONS } from './permissions.js';
+import { REPLACE_PERMISSIONS, SHARED_ALBUM_PERMISSIONS, STACK_PERMISSIONS } from './permissions.js';
 
 export const TESTED_VERSIONS = ['4.0.0'];
 
@@ -38,6 +38,8 @@ export const PERMISSION_USE = {
   'tag.read': 'Tag names',
   'face.read': 'Read the people on a photo',
 };
+
+const REPLACE_USE = { ...REPLACE_PERMISSIONS, ...STACK_PERMISSIONS, ...SHARED_ALBUM_PERMISSIONS };
 
 // A permission that only reads.
 const READ_SUFFIXES = ['.read', '.view', '.download', '.statistics'];
@@ -256,7 +258,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
           : `This key can also change your library (${writing.slice(0, 3).join(', ')}${writing.length > 3 ? ` and ${writing.length - 3} more` : ''}). Create a key with only the read permissions listed below.`);
       }
 
-      const extra = mode === 'replace' ? Object.keys({ ...REPLACE_PERMISSIONS, ...STACK_PERMISSIONS }).filter(p => !OPTIONAL_PERMISSIONS.includes(p)) : [];
+      const extra = mode === 'replace' ? Object.keys(REPLACE_USE).filter(p => !OPTIONAL_PERMISSIONS.includes(p)) : [];
       s.info = {
         mode,
         server: s.server,
@@ -267,7 +269,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
         permissions,
         capabilities: {
           required: REQUIRED_PERMISSIONS.map(name => ({ name, use: PERMISSION_USE[name], granted: true })),
-          optional: [...OPTIONAL_PERMISSIONS, ...extra].map(name => ({ name, use: PERMISSION_USE[name] ?? REPLACE_PERMISSIONS[name] ?? STACK_PERMISSIONS[name], granted: has(name) })),
+          optional: [...OPTIONAL_PERMISSIONS, ...extra].map(name => ({ name, use: PERMISSION_USE[name] ?? REPLACE_USE[name], granted: has(name) })),
         },
         warnings,
       };
@@ -336,6 +338,12 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     async albums({ assetId, signal } = {}) {
       if (assetId !== undefined && !UUID.test(String(assetId))) throw new ImmichRequestError('invalid-request', 'assetId must be a UUID');
       return requestJson(current(), 'albums', { signal, query: assetId ? { assetId } : null });
+    },
+    // The comments and likes on one asset in one album. Immich leaves out the
+    // ones on an asset in the trash.
+    async activities(albumId, assetId, { signal } = {}) {
+      requireIds(albumId, assetId);
+      return requestJson(current(), 'activities', { query: { albumId, assetId }, signal });
     },
     // Whether the trash is on and how long it keeps photos. Needs no key.
     async trashSettings({ signal } = {}) {

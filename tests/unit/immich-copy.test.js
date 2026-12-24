@@ -270,7 +270,7 @@ test('the new or the original asset changed by someone: nothing more is sent', a
     [j => { created(j).dto.isTrashed = true; }, 'FAILED_SAFE', /in the trash/],
     [j => { mock.state.assets.splice(mock.state.assets.indexOf(created(j)), 1); }, 'FAILED_SAFE', /no longer in Immich/],
     [() => { original(1).dto.isTrashed = true; }, 'PAUSED', /./],
-    [() => { mock.state.albums[0].shared = true; }, 'PAUSED', /shared with other people/],
+    [() => { mock.state.albums[0].shared = true; }, 'PAUSED', /shared album/],
   ];
   for (const [change, state, expected] of cases) {
     mock.reset({ library: defaultLibrary() });

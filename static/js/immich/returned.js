@@ -7,6 +7,7 @@
 // resumed after an interruption, the user just searches again.
 import { comparePeople } from './faces.js';
 import { readTarget } from './copy-values.js';
+import { sharedAlbumProblem } from './shared-albums.js';
 import { remoteBlockers } from './replace-plan.js';
 import { newAssetId } from './journal.js';
 import { ensureMark, markFor, readMark } from './origin-mark.js';
@@ -73,7 +74,9 @@ async function inspect(c, pair, links) {
   if (!kept || kept.asset.isTrashed || kept.asset.isOffline) return { gone: 'The compressed photo is not there any more, so the original stays.' };
   if (checksumToHex(returned.asset.checksum) !== pair.mark.originalSha1 || checksumToHex(kept.asset.checksum) !== pair.mark.sha1
     || pair.returnedId === pair.keptId || kept.asset.ownerId !== c.scope.accountId) return { gone: 'The two photos are no pair any more, so the original stays.' };
-  const blockers = remoteBlockers(returned.asset, returned.albums, { source: { checksum: returned.asset.checksum } }, c.scope.accountId);
+  const blockers = remoteBlockers(returned.asset, { source: { checksum: returned.asset.checksum } }, c.scope.accountId);
+  const albumProblem = await sharedAlbumProblem(c.client, returned.albums, pair.returnedId, { signal: c.signal });
+  if (albumProblem) blockers.push(albumProblem);
   const { reasons, notes } = comparePair(returned, kept, links);
   return { reasons: [...blockers, ...reasons], notes, name: returned.asset.originalFileName, bytes: returned.asset.exifInfo?.fileSizeInByte ?? pair.mark.originalBytes, keptBytes: kept.asset.exifInfo?.fileSizeInByte ?? null };
 }

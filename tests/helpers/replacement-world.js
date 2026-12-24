@@ -16,17 +16,17 @@ const VIDEO = uuid('asset', 13);
 const PERSON = '80000000-0000-4000-8000-000000000001';
 // A mock Immich and a photo server of its own, so the faults run side by side.
 export async function replacementWorld() {
-  const mock = await startMockImmich({ keys: { [KEY]: { name: 'Full', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload', ...COPY_PERMISSIONS, 'asset.delete', 'stack.read', 'stack.update'] } }, uploads: true });
+  const mock = await startMockImmich({ keys: { [KEY]: { name: 'Full', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload', ...COPY_PERMISSIONS, 'asset.delete', 'stack.read', 'stack.update', 'activity.read'] } }, uploads: true });
   const photo = await startPhotoServer(mock.origin);
 
   const inMock = id => mock.state.assets.find(a => a.dto.id === id);
   const copies = () => mock.state.assets.filter(a => a.dto.originalFileName === 'scene.jpg' && a.dto.id !== SOURCE && a.dto.fileCreatedAt === inMock(SOURCE).dto.fileCreatedAt);
 
-  // One photo with every value the app copies: albums, a cover, a tag, a shared
+  // One photo with every value the app copies: albums, one of them shared, a cover, a tag, a shared
   // link, the video of a live photo, a stack it is the main photo of, a favorite, a rating, a description, a place and a marked face.
   function freshLibrary() {
     const all = defaultLibrary();
-    mock.reset({ library: { ...all, assets: all.assets.filter(a => a.n < 9 || a.n === 13), sharedLinks: [{ n: 1, assets: [1] }], stacks: [{ n: 1, primaryN: 1 }] } });
+    mock.reset({ library: { ...all, albums: all.albums.map(al => (al.n === 1 ? { ...al, shared: true } : al)), assets: all.assets.filter(a => a.n < 9 || a.n === 13), sharedLinks: [{ n: 1, assets: [1] }], stacks: [{ n: 1, primaryN: 1 }] } });
     for (const id of [SOURCE, uuid('asset', 2)]) inMock(id).stackId = STACK;
     inMock(SOURCE).dto.livePhotoVideoId = VIDEO;
     Object.assign(inMock(SOURCE).faces[0], { sourceType: 'manual', person: { id: PERSON, name: 'x', birthDate: null, isHidden: false, thumbnailPath: '' } });

@@ -20,6 +20,7 @@ export const ROUTES = Object.freeze({
   album: ['GET', '/albums/{id}'],
   tags: ['GET', '/tags'],
   faces: ['GET', '/faces'],
+  activities: ['GET', '/activities'],
   sharedLinks: ['GET', '/shared-links'],
   metadata: ['GET', '/assets/{id}/metadata'],
   stacks: ['GET', '/stacks'],

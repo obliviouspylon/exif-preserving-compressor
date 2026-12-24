@@ -6,6 +6,7 @@
 // that was interrupted can be repeated.
 import { comparePeople } from './faces.js';
 import { readLiveVideo } from './live-photo.js';
+import { sharedAlbumProblem } from './shared-albums.js';
 import { compareStack, joinStack, stackNow } from './stack.js';
 import { remoteBlockers } from './replace-plan.js';
 import { COPY_PERMISSIONS, missingPermissions } from './permissions.js';
@@ -222,7 +223,9 @@ export async function compareNow(c, job, assetId, memo) {
     throw err;
   }
   [source.videoProblem, source.stack] = await Promise.all([liveProblem(c, job), stackNow(c.client, job, { signal: c.signal })]);
-  const reasons = remoteBlockers(source.asset, source.albums, { source: job.source }, c.scope.accountId);
+  const reasons = remoteBlockers(source.asset, { source: job.source }, c.scope.accountId);
+  const albumProblem = await sharedAlbumProblem(c.client, source.albums, source.asset.id, { signal: c.signal });
+  if (albumProblem) reasons.push(albumProblem);
   if (reasons.length) throw new Halt('PAUSED', reasons.join(' '), { stop: false });
   // The list of links can be long. It is read again only when it matters.
   if (memo.links === undefined || memo.links.some(l => l.assetIds.includes(source.asset.id))) memo.links = await c.client.sharedLinks({ signal: c.signal });
