@@ -1,13 +1,16 @@
 // A07 to A11: photos prepared for replacement, uploaded and trashed, in real browsers
 // with real IndexedDB. Only the tests under "upload" may change Immich, on a
 // mock of their own each. Every test ends by checking that the other saw no write.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../helpers/tagged-user-agent.js';
 import { startMockImmich, defaultLibrary, READ_ONLY_PERMISSIONS } from '../helpers/mock-immich.js';
 import { startPhotoServer } from '../helpers/photo-server.js';
 import { databaseText, openSummaryDetails } from '../helpers/browser.js';
 
+// Downloaded by hand into .cache/tools; the Phase 4 test skips without it.
+const EXIFTOOL = fileURLToPath(new URL('../../.cache/tools/exiftool/Image-ExifTool-13.70', import.meta.url));
 const MOCK = 'http://127.0.0.1:4174';
 const APP = 'http://127.0.0.1:4176/';
 
@@ -397,6 +400,33 @@ test.describe('upload', () => {
     await expect(page.locator('#replace-status')).toHaveText('scene.jpg: The original is back from the trash. The new photo is still in Immich too.', { timeout: 30_000 });
     expect(originalAsset().isTrashed).toBe(false);
     expect(mock.writes.slice(-2).map(w => w.route)).toEqual(['DELETE /assets', 'POST /trash/restore/assets']);
+  });
+
+  test('Phase 4 end to end: Immich\'s date and place are written into the file, and the photo in Immich holds them @compress', async ({ page }) => {
+    test.skip(!existsSync(`${EXIFTOOL}/exiftool`), 'ExifTool is not in .cache/tools');
+    test.setTimeout(150_000);
+    await photo.close();
+    photo = await startPhotoServer(mock.origin, { exiftoolDir: EXIFTOOL });
+    const tagsOf = async bytes => (await (await fetch(`${photo.origin}/api/metadata/read`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes })).json()).tags;
+    await openLibrary(page, { app: `${photo.origin}/`, replace: true });
+    await importPhotos(page, ['scene.jpg']);
+    const panel = page.locator('#metadata-panel');
+    if (await panel.getAttribute('open') === null) await panel.locator('summary').click();
+    for (const field of ['Capture date and time', 'UTC offset', 'Latitude and longitude', 'Description']) await panel.getByLabel(field, { exact: true }).selectOption('immich');
+    await panel.getByRole('button', { name: 'Apply changes' }).click();
+    await expect(panel.locator('.metadata-write-status')).toHaveClass(/is-ok/, { timeout: 30_000 });
+    await approve(page);
+    await page.click('#complete-wizard-btn');
+    await page.getByRole('button', { name: 'Replace in Immich' }).click();
+    await page.locator('#run-dialog').getByRole('button', { name: /^Replace/ }).click();
+    await expect(page.locator('#run-title')).toHaveText('1 photo replaced', { timeout: 60_000 });
+
+    const [original, replaced] = [true, false].map(trashed => mock.state.assets.find(a => a.dto.originalFileName === 'scene.jpg' && a.dto.isTrashed === trashed));
+    const [before, after] = await Promise.all([original, replaced].map(a => tagsOf(a.bytes)));
+    expect(before['ExifIFD:DateTimeOriginal']).toBeUndefined();
+    expect(after).toMatchObject({ 'ExifIFD:DateTimeOriginal': '2024:05:18 12:00:00', 'ExifIFD:OffsetTimeOriginal': '+01:00', 'GPS:GPSLatitude': 38.7, 'GPS:GPSLongitudeRef': 'W', 'IFD0:ImageDescription': 'Harbour at dusk' });
+    expect(replaced.bytes.length).toBeLessThan(original.bytes.length);
+    expect(replaced.dto.exifInfo).toMatchObject({ latitude: 38.7, description: 'Harbour at dusk', rating: 4 });
   });
 
   test('an answer lost with the connection is resolved after a reload, without a second upload @compress', async ({ page }) => {

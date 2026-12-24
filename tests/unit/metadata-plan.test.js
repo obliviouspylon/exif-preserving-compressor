@@ -2,6 +2,7 @@
 // tags each choice writes, and the read-back check. Only capture date and
 // time, location and description can change. The round trips at the end use the ExifTool
 // in .cache/tools and skip without it.
+import { chunk, makePng, rowsOf } from '../helpers/png-writer.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -177,6 +178,32 @@ test('round trip: date, offset and position into a JPEG and two PNGs, checked by
     assert.equal(r.ok, true, r.problems.join('\n'));
     assert.equal(r.fields.length, 4);
   }
+});
+
+// M07: all orientations, colour spaces and PNG pixel formats. checkWrite()
+// fails when the image data or a tag outside the plan changes.
+const viewer = (names, type) => names.map(n => [n, () => fixture('viewer', n), type]);
+const gradient = (channels, bytes) => rowsOf(16, 8, (x, y) => Array.from({ length: channels * bytes }, (_, i) => (x * 16 + y * 5 + i * 40) & 255));
+const KINDS = [
+  ...viewer([1, 2, 3, 4, 5, 6, 7, 8].map(n => `orient_${n}.jpg`), JPEG),
+  ...viewer(['p3_scene.jpg', 'adobe_rgb_scene.jpg', 'gradient_800.jpg'], JPEG),
+  ...viewer(['alpha_scene.png', 'orient_upright.png'], PNG),
+  ['a palette PNG', () => makePng(16, 8, 3, 8, rowsOf(16, 8, x => [x & 1]), { before: [chunk('PLTE', Buffer.from([255, 0, 0, 0, 0, 255]))] }), PNG],
+  ['a 16-bit PNG', () => makePng(16, 8, 2, 16, gradient(3, 2)), PNG],
+  ['a grey PNG with alpha', () => makePng(16, 8, 4, 8, gradient(2, 1)), PNG],
+];
+test('round trip: every kind of file takes all four fields, and one field alone changes nothing else', { ...needsReal, concurrency: 2 }, async t => {
+  await Promise.all(KINDS.map(([name, bytes, type]) => t.test(name, async () => {
+    const all = await roundTrip(bytes(), type, EVERYTHING);
+    assert.equal(all.ok, true, all.problems.join('\n'));
+    assert.equal(all.fields.length, 4);
+    assert.equal(all.after.imageDataSha256, all.before.imageDataSha256);
+    const one = await roundTrip(bytes(), type, { description: { value: 'Only this' } });
+    assert.equal(one.ok, true, one.problems.join('\n'));
+    // ExifTool reports the byte order once a file has its first EXIF block.
+    assert.deepEqual(one.changed.filter(k => !/Description|XMPToolkit|^File:ExifByteOrder$/.test(k)), []);
+    assert.equal(one.after.tags['IFD0:Orientation'], one.before.tags['IFD0:Orientation']);
+  })));
 });
 
 test('round trip: a JPEG with copies everywhere is updated, given a new offset, then emptied', needsReal, async () => {
