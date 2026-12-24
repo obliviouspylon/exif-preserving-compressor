@@ -6,6 +6,7 @@
 // that was interrupted can be repeated.
 import { comparePeople } from './faces.js';
 import { readLiveVideo } from './live-photo.js';
+import { compareStack, joinStack, stackNow } from './stack.js';
 import { remoteBlockers } from './replace-plan.js';
 import { COPY_PERMISSIONS, missingPermissions } from './permissions.js';
 import { checksumToHex } from './verify-original.js';
@@ -94,7 +95,8 @@ export async function liveProblem(c, job) {
 }
 
 // Compares the original and the new asset. each: { asset, albums, faces },
-// and videoProblem from liveProblem() on the original.
+// and on the original videoProblem from liveProblem() and stack from
+// stackNow().
 // Returns the changes that are still to send, the problems no change of this
 // app can fix, and what is known about the faces (faces.js).
 export function compareAssets(source, target, links, job) {
@@ -145,6 +147,11 @@ export function compareAssets(source, target, links, job) {
   else if (video && !to.livePhotoVideoId) need('live photo video', { livePhotoVideoId: video });
   else if (video && to.livePhotoVideoId !== video) problems.push('Immich linked the new photo to another video.');
 
+  const stack = compareStack(from, to, source.stack ?? null, job);
+  if (stack.join) missing.push('stack');
+  if (stack.main) missing.push('main photo of the stack');
+  if (stack.problem) problems.push(stack.problem);
+
   const camera = CAMERA.filter(k => (from.exifInfo?.[k] ?? null) !== (x[k] ?? null));
   if (camera.length) problems.push(`Immich reads other camera values from the new file: ${camera.join(', ')}.`);
   if (to.visibility !== from.visibility) problems.push('The new asset has another visibility than the original.');
@@ -152,7 +159,7 @@ export function compareAssets(source, target, links, job) {
   const faces = comparePeople(source.faces, target.faces);
   if (faces.assign.length || faces.add.length) missing.push('people');
   else if (faces.extra) problems.push('Immich shows a person on the new photo who is not on the original. Correct it in Immich, then check again.');
-  return { missing, problems, values, tags, covers, faces, relations: albumsLeft || linksLeft };
+  return { missing, problems, values, tags, covers, faces, stack, relations: albumsLeft || linksLeft };
 }
 
 // --- Running -----------------------------------------------------------------
@@ -214,7 +221,7 @@ export async function compareNow(c, job, assetId, memo) {
     if (isGone(err)) throw new Halt('PAUSED', 'The original is no longer in Immich.', { stop: false });
     throw err;
   }
-  source.videoProblem = await liveProblem(c, job);
+  [source.videoProblem, source.stack] = await Promise.all([liveProblem(c, job), stackNow(c.client, job, { signal: c.signal })]);
   const reasons = remoteBlockers(source.asset, source.albums, { source: job.source }, c.scope.accountId);
   if (reasons.length) throw new Halt('PAUSED', reasons.join(' '), { stop: false });
   // The list of links can be long. It is read again only when it matters.
@@ -248,6 +255,10 @@ async function send(c, job, assetId, diff) {
   if (diff.tags.length) await one('tags', () => c.client.tagAsset(assetId, diff.tags));
   // After the albums: a cover has to be in its album.
   for (const albumId of diff.covers) await one('album cover', () => c.client.setAlbumCover(albumId, assetId));
+  const stackId = job.snapshot?.stack?.id;
+  if (diff.stack.join) await one('stack', () => joinStack(c.client, stackId, id, assetId));
+  // After joining: the main photo has to be in the stack.
+  if (diff.stack.main) await one('main photo of the stack', () => c.client.setStackMain(stackId, assetId));
   return at;
 }
 

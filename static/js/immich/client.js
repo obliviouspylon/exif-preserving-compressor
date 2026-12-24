@@ -1,6 +1,6 @@
 // Browser client for the Immich REST API (A02, S02). It only reads, unless the
-// user connected to replace photos. Then upload() and the nine writes after
-// it are the only changes (A09 to A11b).
+// user connected to replace photos. Then upload() and the writes after
+// it are the only changes (A09 to A13).
 //
 // - Requests go to the photo server's pass-through, `api/immich/` on the
 //   page's own origin, which forwards them to the Immich server it was set up
@@ -17,7 +17,7 @@ import { connectionError, kindForStatus, CONNECTION_ERRORS } from './connection-
 import { verifyOriginal } from './verify-original.js';
 import { ROUTES, UUID } from './routes.js';
 import { sleep } from './wait.js';
-import { REPLACE_PERMISSIONS } from './permissions.js';
+import { REPLACE_PERMISSIONS, STACK_PERMISSIONS } from './permissions.js';
 
 export const TESTED_VERSIONS = ['4.0.0'];
 
@@ -256,7 +256,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
           : `This key can also change your library (${writing.slice(0, 3).join(', ')}${writing.length > 3 ? ` and ${writing.length - 3} more` : ''}). Create a key with only the read permissions listed below.`);
       }
 
-      const extra = mode === 'replace' ? Object.keys(REPLACE_PERMISSIONS).filter(p => !OPTIONAL_PERMISSIONS.includes(p)) : [];
+      const extra = mode === 'replace' ? Object.keys({ ...REPLACE_PERMISSIONS, ...STACK_PERMISSIONS }).filter(p => !OPTIONAL_PERMISSIONS.includes(p)) : [];
       s.info = {
         mode,
         server: s.server,
@@ -267,7 +267,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
         permissions,
         capabilities: {
           required: REQUIRED_PERMISSIONS.map(name => ({ name, use: PERMISSION_USE[name], granted: true })),
-          optional: [...OPTIONAL_PERMISSIONS, ...extra].map(name => ({ name, use: PERMISSION_USE[name] ?? REPLACE_PERMISSIONS[name], granted: has(name) })),
+          optional: [...OPTIONAL_PERMISSIONS, ...extra].map(name => ({ name, use: PERMISSION_USE[name] ?? REPLACE_PERMISSIONS[name] ?? STACK_PERMISSIONS[name], granted: has(name) })),
         },
         warnings,
       };
@@ -400,11 +400,28 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
       return links.filter(l => l.type === 'INDIVIDUAL').map(l => ({ id: l.id, assetIds: l.assets.map(a => a.id) }));
     },
     // Adds the target to the albums and shared links that hold the source.
-    // The favorite is set with updateAsset. Stacks are blocked earlier, and a
-    // sidecar could turn the new picture, so neither is copied.
+    // The favorite is set with updateAsset and the stack with copyStack(). A
+    // sidecar could turn the new picture, so it is not copied.
     async copyRelations(sourceId, targetId) {
       requireIds(sourceId, targetId);
       await write('copyAsset', { body: { sourceId, targetId, albums: true, sharedLinks: true, favorite: false, sidecar: false, stack: false } });
+    },
+    // The stacks of this account, or the one with this main photo. assets:
+    // the members that are not in the trash.
+    async stacks({ primaryAssetId, signal } = {}) {
+      if (primaryAssetId !== undefined) requireIds(primaryAssetId);
+      return requestJson(current(), 'stacks', { signal, query: primaryAssetId ? { primaryAssetId } : null });
+    },
+    stack: async (id, { signal } = {}) => requestJson(current(), 'stack', { params: { id }, signal }),
+    // Adds the target to the source's stack. Call it only through joinStack()
+    // in stack.js: with both in one stack, Immich v4.0.0 deletes the stack.
+    async copyStack(sourceId, targetId) {
+      requireIds(sourceId, targetId);
+      await write('copyAsset', { body: { sourceId, targetId, albums: false, sharedLinks: false, favorite: false, sidecar: false, stack: true } });
+    },
+    async setStackMain(id, assetId) {
+      requireIds(assetId);
+      await write('updateStack', { params: { id }, body: { primaryAssetId: assetId } });
     },
     async updateAsset(id, values) {
       const allowed = ['dateTimeOriginal', 'latitude', 'longitude', 'description', 'rating', 'isFavorite', 'livePhotoVideoId'];

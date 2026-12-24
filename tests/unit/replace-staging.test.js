@@ -136,7 +136,7 @@ test('protection rules from the asset, its albums and faces', async () => {
   const item = { source: { checksum: asset.checksum } };
   const me = client.state().account.id;
   assert.deepEqual(remoteBlockers(asset, [], item, me), []);
-  assert.match(remoteBlockers({ ...asset, stack: { id: 'x' } }, [], item, me)[0], /In a stack/);
+  assert.match(remoteBlockers({ ...asset, isEdited: true }, [], item, me)[0], /Has edits/);
   assert.match(remoteBlockers(asset, [{ shared: true }], item, me)[0], /comments and likes/);
   assert.match(remoteBlockers({ ...asset, isTrashed: true }, [], item, me)[0], /In trash/);
 });

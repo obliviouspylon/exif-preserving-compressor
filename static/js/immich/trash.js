@@ -6,6 +6,7 @@
 // deletes for good or empties the trash.
 import { compareAssets, compareNow, explain, liveProblem, readTarget, settle, targetProblem } from './copy-values.js';
 import { TRASH_PERMISSIONS, missingPermissions } from './permissions.js';
+import { stackNow } from './stack.js';
 import { newAssetId } from './journal.js';
 import { ensureMark } from './origin-mark.js';
 import { Halt, context, guarded, halting, inTurn, isAbort, isGone } from './steps.js';
@@ -75,8 +76,9 @@ async function checkAfter(c, job, before) {
     const links = hadLinks.size ? await c.client.sharedLinks({ signal: c.signal }) : [];
     // A link that held the new asset before has to hold it now.
     const now = links.map(l => ({ ...l, assetIds: hadLinks.has(l.id) ? [...l.assetIds, source.asset.id] : l.assetIds }));
-    const videoProblem = await liveProblem(c, job);
-    const out = compareAssets({ ...source, videoProblem }, target, now, job);
+    const [videoProblem, stack] = await Promise.all([liveProblem(c, job), stackNow(c.client, job, { signal: c.signal })]);
+    // In the trash: the stack no longer lists the original.
+    const out = compareAssets({ ...source, asset: { ...source.asset, isTrashed: true }, videoProblem, stack }, target, now, job);
     if (target.albums.some(a => wasCover.includes(a.id) && a.albumThumbnailAssetId !== assetId)) out.missing.push('album cover');
     return out;
   });

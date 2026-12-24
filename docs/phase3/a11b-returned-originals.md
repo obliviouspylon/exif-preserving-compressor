@@ -40,7 +40,8 @@ An original is listed but not moved when it has something the compressed photo l
 - an album, a tag or a shared link, or it is the cover of an album;
 - a favorite, archived, a rating or a description that differs;
 - a face marked by hand;
-- any reason that also blocks a replacement, such as a stack or a shared album.
+- a stack;
+- any reason that also blocks a replacement, such as a shared album.
 
 The original's own file may hold a description or rating that the user changed or removed in Immich before the replacement. Such an original is left out too, and the user can remove it in Immich.
 

@@ -163,12 +163,13 @@ test('anything the user added to the returned original keeps it', async () => {
     [() => { back.dto.exifInfo.rating = 5; }, /rating/],
     [() => { back.dto.exifInfo.description = 'Mine'; }, /description/],
     [() => { back.faces = [face]; }, /marked by hand/],
-    [() => { back.dto.stack = { id: uuid('stack', 1), primaryAssetId: back.dto.id, assetCount: 2 }; }, /In a stack/],
+    [() => { back.stackId = uuid('stack', 1); mock.state.stacks = [{ id: back.stackId, primaryAssetId: uuid('asset', 4) }]; }, /in a stack/],
     [() => { mock.state.sharedLinks[0].assetIds.push(back.dto.id); }, /shared link/],
   ]) {
     back.dto = structuredClone(clean);
     back.albumIds = [];
     back.faces = [];
+    back.stackId = null;
     mock.state.sharedLinks[0].assetIds = [uuid('asset', 4)];
     const before = (await findReturned(options())).pairs;
     assert.deepEqual(before[0].reasons, []);

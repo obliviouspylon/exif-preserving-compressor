@@ -52,7 +52,7 @@ While not every page is loaded, a note under the toolbar says these apply only t
 
 ### Protection reasons
 
-Each asset shows why it cannot be compressed and replaced in this version: video, a format other than JPEG or PNG, owned by another user, edited in Immich, in a stack, external library, offline, in trash, or locked. Faces are not checked. That would need `face.read` and one request per asset, and it belongs to the P0 measurements (A04g).
+Each asset shows why it cannot be compressed and replaced in this version: video, a format other than JPEG or PNG, owned by another user, edited in Immich, external library, offline, in trash, or locked. Faces are not checked. That would need `face.read` and one request per asset, and it belongs to the P0 measurements (A04g).
 
 ### Paging, grid and thumbnails
 

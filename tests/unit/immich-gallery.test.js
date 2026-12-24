@@ -116,7 +116,8 @@ test('protection rules name each reason', async () => {
   assert.deepEqual(reasons('external.jpg'), ['external']);
   assert.deepEqual(reasons('live.jpg'), []);
   assert.ok(index.items.find(i => i.name === 'live.jpg').badges.includes('live-photo'));
-  assert.deepEqual(reasons('stack-primary.jpg'), ['stack']);
+  assert.deepEqual(reasons('stack-primary.jpg'), []);
+  assert.ok(index.items.find(i => i.name === 'stack-primary.jpg').badges.includes('stack'));
   assert.deepEqual(reasons('shared-album-photo.jpg'), ['not-owner']);
   assert.deepEqual(reasons('archived.jpg'), []);
   assert.ok(index.items.find(i => i.name === 'archived.jpg').badges.includes('archived'));
@@ -140,7 +141,7 @@ test('local filters and sorts', async () => {
   assert.deepEqual(names({ formats: ['png'] }, 'name-asc'), ['alpha_scene.png', 'png_icc.png']);
   assert.deepEqual(names({ filename: 'SCENE' }, 'name-asc'), ['alpha_scene.png', 'p3_scene.jpg', 'scene.jpg'], 'case-insensitive substring');
   const unprotected = names({ excludeProtected: true });
-  for (const n of ['edited.jpg', 'external.jpg', 'stack-primary.jpg', 'shared-album-photo.jpg']) assert.ok(!unprotected.includes(n), n);
+  for (const n of ['edited.jpg', 'external.jpg', 'shared-album-photo.jpg']) assert.ok(!unprotected.includes(n), n);
   const byRes = applyLocal(index.items, {}, 'resolution-desc');
   assert.equal(byRes[0].name, 'mesh-gradient-2000x1225.jpg');
   assert.equal(hasLocalNarrowing(DEFAULT_FILTERS, 'size-desc'), true, 'the default format filter is local');

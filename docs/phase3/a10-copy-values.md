@@ -16,7 +16,7 @@ The owner tried it on a real Immich 4.0.0 server on 2026-12-23, as a test user. 
 
 ## Permissions
 
-The key also needs `asset.copy`, `asset.update`, `tag.asset`, `album.update`, `sharedLink.read`, `face.update` and `face.create`. With a key that lacks one of them, the photo stops at `UPLOAD_VERIFIED`. It shows "Copy values" once the user connects with a key that has them.
+The key also needs `asset.copy`, `asset.update`, `tag.asset`, `album.update`, `sharedLink.read`, `face.update` and `face.create`. With a key that lacks one of them, the photo stops at `UPLOAD_VERIFIED`. It shows "Copy values" once the user connects with a key that has them. Photos in a stack also need `stack.read` and `stack.update` ([A13](a13-stacks.md)).
 
 ## What is sent
 
@@ -24,6 +24,7 @@ The key also needs `asset.copy`, `asset.update`, `tag.asset`, `album.update`, `s
 |---|---|
 | Albums, shared links | `PUT /assets/copy`, with favorite, sidecar and stack turned off |
 | Date and offset, location, description, rating, favorite | `PATCH /assets/{id}` with only the values that differ |
+| Stack | `PUT /assets/copy` with only stack turned on, then `PATCH /stacks/{id}` when the original is the main photo |
 | Tags | `PUT /tags/assets` with the IDs of the original's tags |
 | Album cover | `PATCH /albums/{id}`, only when the original is the cover |
 | People | `PUT /faces/{person id}` for a face Immich found, `POST /faces` for one it did not find |
@@ -78,5 +79,5 @@ Each change is written to the journal before it is sent.
 
 - Memories. Immich makes them from asset IDs, so a memory may lose the photo after A11 moves the original to the trash. The dialog says so.
 - Comments and likes. They exist in shared albums, and photos in shared albums are blocked.
-- Stacks, edits made in Immich, and custom metadata. The first two are blocked before the upload. [A13](a13-live-photos.md) explains live photos. The app does not read custom metadata.
+- Edits made in Immich, and custom metadata. Photos with edits are blocked before the upload. [Live photos](a13-live-photos.md) and [stacks](a13-stacks.md) have their own pages. The app does not read custom metadata.
 - The asset ID and the date the photo was added to Immich.

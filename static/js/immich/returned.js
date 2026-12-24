@@ -57,6 +57,7 @@ export function comparePair(returned, kept, links) {
   if ((x.rating ?? null) !== null && x.rating !== (y.rating ?? null)) reasons.push('It has another rating.');
   if (text(x.description) && text(x.description) !== text(y.description)) reasons.push('It has another description.');
   if (a.livePhotoVideoId && a.livePhotoVideoId !== b.livePhotoVideoId) reasons.push('It is a live photo, and the compressed photo does not have its video.');
+  if (a.stack) reasons.push('It is in a stack.');
   const { assign, add } = comparePeople(returned.faces.filter(f => f.sourceType === 'manual'), kept.faces);
   if (assign.length || add.length) reasons.push('It has a face marked by hand that the compressed photo does not have.');
   if (a.localDateTime?.slice(0, 19) !== b.localDateTime?.slice(0, 19)) notes.push('Another date. The compressed photo keeps its own.');

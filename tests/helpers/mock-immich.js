@@ -108,11 +108,11 @@ export function defaultLibrary({ extra = 0 } = {}) {
     { n: 7, name: 'real.webp', bytes: fixture('tests', 'fixtures', 'phase0', 'real.webp'), mime: 'image/webp', taken: t(12) },
     { n: 8, name: 'clip.mp4', bytes: Buffer.from('not a real video'), mime: 'video/mp4', type: 'VIDEO', duration: 5000, taken: t(11) },
     { n: 9, name: 'archived.jpg', bytes: scene, mime: 'image/jpeg', taken: t(10), visibility: 'archive' },
-    { n: 10, name: 'edited.jpg', bytes: scene, mime: 'image/jpeg', taken: t(9), isEdited: true },
+    { n: 10, name: 'edited.jpg', bytes: scene, mime: 'image/jpeg', taken: t(9), isEdited: true, stackN: 1 },
     { n: 11, name: 'external.jpg', bytes: scene, mime: 'image/jpeg', taken: t(8), libraryN: 1 },
     { n: 12, name: 'live.jpg', bytes: scene, mime: 'image/jpeg', taken: t(7), livePhotoVideoN: 13 },
     { n: 13, name: 'live.mov', bytes: Buffer.from('motion part'), mime: 'video/quicktime', type: 'VIDEO', duration: 2000, taken: t(7), visibility: 'hidden' },
-    { n: 14, name: 'stack-primary.jpg', bytes: scene, mime: 'image/jpeg', taken: t(6), stack: { n: 1, primaryN: 14, count: 2 } },
+    { n: 14, name: 'stack-primary.jpg', bytes: scene, mime: 'image/jpeg', taken: t(6), stackN: 1 },
     { n: 15, name: 'trashed.jpg', bytes: scene, mime: 'image/jpeg', taken: t(5), isTrashed: true },
     { n: 16, name: 'locked.jpg', bytes: scene, mime: 'image/jpeg', taken: t(4), visibility: 'locked' },
     { n: 17, name: 'shared-album-photo.jpg', bytes: scene, mime: 'image/jpeg', taken: t(3), albums: [3], ownerId: OTHER_USER_ID },
@@ -122,7 +122,7 @@ export function defaultLibrary({ extra = 0 } = {}) {
     const day = 1 + (i % 28);
     assets.push({ n, name: `IMG_${String(i).padStart(5, '0')}.jpg`, bytes: scene, mime: 'image/jpeg', taken: `2023-${String(1 + (i % 12)).padStart(2, '0')}-${String(day).padStart(2, '0')}T08:${String(i % 60).padStart(2, '0')}:00.000Z` });
   }
-  return { albums, tags, assets };
+  return { albums, tags, assets, stacks: [{ n: 1, primaryN: 14 }] };
 }
 
 function buildState(library) {
@@ -152,6 +152,7 @@ function buildState(library) {
         boundingBoxX1: 10, boundingBoxY1: 10, boundingBoxX2: 60, boundingBoxY2: 60,
         imageWidth: width ?? 0, imageHeight: height ?? 0, person: null, sourceType,
       })),
+      stackId: a.stackN ? uuid('stack', a.stackN) : null,
       albumIds: (a.albums || []).map(n => uuid('album', n)),
       thumbnail: solidPng(16, 16, [(a.n * 53) % 256, (a.n * 97) % 256, (a.n * 151) % 256]),
       dto: {
@@ -167,7 +168,7 @@ function buildState(library) {
         libraryId: a.libraryN ? uuid('library', a.libraryN) : null,
         livePhotoVideoId: a.livePhotoVideoN ? uuid('asset', a.livePhotoVideoN) : null,
         duplicateId: null,
-        stack: a.stack ? { id: uuid('stack', a.stack.n), primaryAssetId: uuid('asset', a.stack.primaryN), assetCount: a.stack.count } : null,
+        stack: null, // filled in by shown()
         tags: (a.tags || []).map(n => tagById[uuid('tag', n)]),
         people: [],
         exifInfo: {
@@ -209,7 +210,27 @@ function buildState(library) {
     allowDownload: true, allowUpload: false, showMetadata: true, assetIds: link.assets.map(n => uuid('asset', n)),
   }));
 
-  return { owner, users, tags, assets, albums, sharedLinks, makeAsset };
+  // A library cut down for a test may lack the main photo.
+  const stacks = (library.stacks || []).map(s => ({ id: uuid('stack', s.n), primaryAssetId: uuid('asset', s.primaryN) }))
+    .filter(s => assets.some(a => a.dto.id === s.primaryAssetId));
+  for (const a of assets) if (!stacks.some(s => s.id === a.stackId)) a.stackId = null;
+
+  return { owner, users, tags, assets, albums, sharedLinks, stacks, makeAsset };
+}
+
+// An asset as Immich v4.0.0 answers it: it names its stack only while a member
+// other than the main photo is on the timeline.
+function shown(state, a) {
+  const stack = state.stacks.find(s => s.id === a.stackId);
+  const others = stack ? state.assets.filter(b => b.stackId === stack.id && b.dto.id !== stack.primaryAssetId && !b.dto.isTrashed && b.dto.visibility === 'timeline') : [];
+  return { ...a.dto, stack: others.length ? { ...stack, assetCount: others.length + 1 } : null };
+}
+
+// A stack with its members that are not in the trash, the main photo first.
+function stackDto(state, stack) {
+  const members = state.assets.filter(a => a.stackId === stack.id && !a.dto.isTrashed && ['timeline', 'archive'].includes(a.dto.visibility));
+  const main = a => (a.dto.id === stack.primaryAssetId ? 0 : 1);
+  return { ...stack, assets: members.sort((a, b) => main(a) - main(b)).map(({ dto: { stack: _, ...dto } }) => dto) };
 }
 
 // ---------------------------------------------------------------------------
@@ -354,7 +375,7 @@ function search(state, body, ownerId) {
   const page = rows.slice(offset, offset + size);
   const more = offset + size < rows.length;
   const items = page.map(a => {
-    const dto = { ...a.dto };
+    const dto = shown(state, a);
     if (!body.withExif) delete dto.exifInfo;
     return dto;
   });
@@ -388,7 +409,7 @@ function routeTable(spec) {
 }
 
 // What an account with uploads allowed may change. Every other write is 501.
-const WRITES = new Set(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}', 'PUT /faces/{id}', 'POST /faces', 'PUT /assets/{id}/metadata', 'DELETE /assets', 'POST /trash/restore/assets']);
+const WRITES = new Set(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}', 'PATCH /stacks/{id}', 'PUT /faces/{id}', 'POST /faces', 'PUT /assets/{id}/metadata', 'DELETE /assets', 'POST /trash/restore/assets']);
 const READ_POSTS = new Set(['POST /search/metadata', 'POST /assets/bulk-upload-check']);
 const CHECKSUM_HEX = /^[0-9a-f]{40}$/i;
 const toBase64 = sha1 => (CHECKSUM_HEX.test(sha1) ? Buffer.from(sha1, 'hex').toString('base64') : sha1);
@@ -565,17 +586,47 @@ export function createMockImmich({
     'PUT /assets/copy': ({ body, auth }) => {
       check('/assets/copy', 'put', body);
       const [source, target] = [own(body.sourceId, auth), own(body.targetId, auth)];
-      if (body.stack !== false || body.sidecar !== false) throw notImplemented('copying a stack or a sidecar');
+      if (body.sidecar !== false) throw notImplemented('copying a sidecar');
       if (body.albums !== false) for (const id of source.albumIds) addToAlbum(target, id);
       if (body.sharedLinks !== false) {
         for (const link of state.sharedLinks) if (link.assetIds.includes(source.dto.id) && !link.assetIds.includes(target.dto.id)) link.assetIds.push(target.dto.id);
       }
+      // copyStack: two stacks become one, and then the source's is deleted. With
+      // both photos in the same stack, that deletes the stack they are in.
+      if (body.stack !== false && source.stackId) {
+        const old = source.stackId;
+        if (!target.stackId) target.stackId = old;
+        else {
+          for (const a of state.assets) if (a.stackId === old) a.stackId = target.stackId;
+          state.stacks.splice(state.stacks.findIndex(s => s.id === old), 1);
+          for (const a of state.assets) if (a.stackId === old) a.stackId = null;
+        }
+      }
       if (body.favorite !== false) target.dto.isFavorite = source.dto.isFavorite;
       return { empty: true };
     },
+    'GET /stacks': ({ query }) => {
+      for (const k of query.keys()) if (k !== 'primaryAssetId') throw notImplemented(`the stacks query parameter ${k}`);
+      const main = query.get('primaryAssetId');
+      return state.stacks.filter(s => !main || s.primaryAssetId === main).map(s => stackDto(state, s));
+    },
+    'GET /stacks/{id}': ({ params }) => {
+      const stack = state.stacks.find(s => s.id === params.id);
+      if (!stack) throw new MockError(400, 'Not found or no stack.read access');
+      return stackDto(state, stack);
+    },
+    'PATCH /stacks/{id}': ({ body, params }) => {
+      check('/stacks/{id}', 'patch', body);
+      const stack = state.stacks.find(s => s.id === params.id);
+      if (!stack) throw new MockError(400, 'Not found or no stack.update access');
+      if (body.primaryAssetId && !stackDto(state, stack).assets.some(a => a.id === body.primaryAssetId)) throw new MockError(400, 'Primary asset must be in the stack');
+      if (body.primaryAssetId) stack.primaryAssetId = body.primaryAssetId;
+      return stackDto(state, stack);
+    },
     'PATCH /assets/{id}': ({ body, params, auth }) => {
       check('/assets/{id}', 'patch', body);
-      const { dto } = own(params.id, auth);
+      const asset = own(params.id, auth);
+      const { dto } = asset;
       const x = dto.exifInfo;
       for (const k of ['latitude', 'longitude', 'rating']) if (body[k] !== undefined) x[k] = body[k];
       if (body.description !== undefined) x.description = body.description ?? '';
@@ -590,7 +641,7 @@ export function createMockImmich({
         dto.fileCreatedAt = x.dateTimeOriginal;
         dto.localDateTime = `${m[1]}.000Z`;
       }
-      return dto;
+      return shown(state, asset);
     },
     'PUT /tags/assets': ({ body, auth }) => {
       check('/tags/assets', 'put', body);
@@ -693,7 +744,7 @@ export function createMockImmich({
     'GET /assets/{id}': ({ params, auth }) => {
       const asset = assetFor(params.id, auth.user);
       if (!asset) throw new MockError(400, 'Not found or no asset.read access');
-      return asset.dto;
+      return shown(state, asset);
     },
     'GET /assets/{id}/thumbnail': ({ params, auth, query }) => {
       const asset = assetFor(params.id, auth.user);

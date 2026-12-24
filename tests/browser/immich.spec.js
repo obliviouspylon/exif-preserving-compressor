@@ -112,7 +112,7 @@ test.describe('gallery', () => {
     const thumb = page.locator('.gallery-card').first().locator('img');
     await expect(thumb).toHaveAttribute('src', /^blob:/);
     const edited = page.locator('.gallery-card', { hasText: 'edited.jpg' });
-    await expect(edited.locator('.gallery-badge')).toHaveText(['Edited']);
+    await expect(edited.locator('.gallery-badge')).toHaveText(['Stack', 'Edited']);
     const shared = page.locator('.gallery-card', { hasText: 'shared-album-photo.jpg' });
     await expect(shared.locator('.gallery-badge')).toHaveText(['Shared']);
 
@@ -134,7 +134,7 @@ test.describe('gallery', () => {
     await page.getByRole('button', { name: 'Apply' }).click();
     const names = await cardNames(page);
     expect(names).not.toContain('real.webp');
-    for (const p of ['edited.jpg', 'external.jpg', 'stack-primary.jpg', 'shared-album-photo.jpg']) expect(names).not.toContain(p);
+    for (const p of ['edited.jpg', 'external.jpg', 'shared-album-photo.jpg']) expect(names).not.toContain(p);
     expect(names).toContain('scene.jpg');
 
     await page.getByLabel(/Hide protected assets/).uncheck();

@@ -9,6 +9,7 @@ import {
   approvedBlob, fingerprintOf, liveVideoOf, localBlockers, missingPermissions, remoteBlockers, scopeOf, snapshotOf,
 } from './replace-plan.js';
 import { readLiveVideo, videoMismatch } from './live-photo.js';
+import { findStack } from './stack.js';
 import { journalEvent } from './journal.js';
 import { ensureDigest, sha256Hex } from '../report.js';
 import { encoderFor } from '../jpeg/encoder.js';
@@ -64,7 +65,10 @@ export async function preparePhoto(fileItem, { client = defaultClient, store = d
   const mismatch = problem ?? (video && await videoMismatch(blob, liveVideoOf(video)));
   if (mismatch) return blocked(fileItem, [mismatch]);
 
-  const snapshot = snapshotOf(asset, albums, faces, video);
+  const { stack, problem: stackProblem } = await findStack(client, asset, { signal });
+  if (stackProblem) return blocked(fileItem, [stackProblem]);
+
+  const snapshot = snapshotOf(asset, albums, faces, video, stack);
   const e = fileItem.evidence;
   const at = now();
   const job = {

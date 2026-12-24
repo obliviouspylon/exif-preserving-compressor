@@ -9,6 +9,7 @@
 import { isTrashStep, isUnfinished, newAssetId } from './journal.js';
 import { fingerprintOf, remoteBlockers, snapshotOf } from './replace-plan.js';
 import { readLiveVideo } from './live-photo.js';
+import { findStack } from './stack.js';
 import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, missingPermissions } from './permissions.js';
 import { canCopy, copyValues } from './copy-values.js';
 import { resumeTrash } from './trash.js';
@@ -35,7 +36,11 @@ async function readSource(c, job) {
     c.client.albums({ assetId, signal: c.signal }),
     c.client.faces(assetId, { signal: c.signal }),
   ]);
-  return { asset, albums, faces, ...await readLiveVideo(c.client, asset.livePhotoVideoId, c.scope.accountId, { signal: c.signal }) };
+  const [live, stacked] = await Promise.all([
+    readLiveVideo(c.client, asset.livePhotoVideoId, c.scope.accountId, { signal: c.signal }),
+    findStack(c.client, asset, { signal: c.signal }),
+  ]);
+  return { asset, albums, faces, video: live.video, stack: stacked.stack, problems: [live.problem, stacked.problem].filter(Boolean) };
 }
 
 // Returns both stored files, or throws Blocked. Reads only.
@@ -49,11 +54,11 @@ async function preflight(c, job) {
   if ((await sha1Hex(original)) !== job.source.sha1 || (await sha1Hex(candidate)) !== job.candidate.sha1
     || (await sha256Hex(candidate)) !== job.candidate.sha256) throw new Blocked('Its stored files are damaged. Prepare it again.');
 
-  const { asset, albums, faces, video, problem } = await readSource(c, job);
+  const { asset, albums, faces, video, stack, problems } = await readSource(c, job);
   const reasons = remoteBlockers(asset, albums, { source: job.source }, c.scope.accountId);
-  if (problem) reasons.push(problem);
+  reasons.push(...problems);
   if (reasons.length) throw new Blocked(reasons.join(' '));
-  if ((await fingerprintOf(snapshotOf(asset, albums, faces, video))) !== job.fingerprint) {
+  if ((await fingerprintOf(snapshotOf(asset, albums, faces, video, stack))) !== job.fingerprint) {
     throw new Blocked('Its date, albums, tags or other values changed in Immich after you prepared it. Prepare it again.');
   }
   return candidate;
