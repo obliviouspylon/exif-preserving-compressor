@@ -116,7 +116,7 @@ test('importAssets: verified Files with their source, failures listed, unsupport
   const r = await importAssets(summaries, { client: c, serverVersion: '4.0.0', onProgress: p => progress.push(p) });
   assert.deepEqual(r.entries.map(e => e.file.name), ['scene.jpg', 'edited.jpg']);
   assert.deepEqual(r.failed.map(f => [f.name, f.code]).sort(), [['p3_scene.jpg', 'checksum'], ['png_icc.png', 'html']]);
-  assert.deepEqual(r.skipped.map(s => s.name), ['real.webp']);
+  assert.deepEqual(r.skipped.map(s => s.name), ['photo.heic']);
   const edited = r.entries[1];
   assert.equal(edited.file.type, 'image/jpeg');
   assert.equal(edited.file.size, mock.state.assets[9].bytes.length);

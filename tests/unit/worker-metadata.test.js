@@ -31,7 +31,7 @@ async function rebuild(buf, segments) {
 test('sniffImageType reads the file signature, not the name', () => {
   assert.equal(w.sniffImageType(toArrayBuffer(fixture('jpeg_srgb_icc.jpg'))), 'image/jpeg');
   assert.equal(w.sniffImageType(toArrayBuffer(fixture('png_icc.png'))), 'image/png');
-  assert.equal(w.sniffImageType(toArrayBuffer(fixture('webp_renamed.jpg'))), null);
+  assert.equal(w.sniffImageType(toArrayBuffer(fixture('webp_renamed.jpg'))), 'image/webp');
 });
 
 test('extractJpegMetadata keeps APP and COM segments byte for byte', () => {

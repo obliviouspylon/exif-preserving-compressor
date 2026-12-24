@@ -13,7 +13,8 @@ test('MozJPEG applies to JPEG output only, and the browser encoder is the defaul
   const png = { type: 'image/png', jpegEncoder: 'mozjpeg' };
   assert.equal(encoderFor(png), 'browser');
   assert.equal(encoderFor({ ...png, convert: { target: 'image/jpeg' } }), 'mozjpeg');
-  assert.equal(encoderFor({ ...png, convert: { target: 'image/webp' } }), 'browser');
+  assert.equal(encoderFor({ ...png, convert: { target: 'image/webp' } }), 'webp');
+  assert.equal(encoderFor({ type: 'image/webp', jpegEncoder: 'mozjpeg' }), 'webp');
 });
 
 test('each encoder has its own quality limit, in the settings and in the check', () => {
@@ -22,6 +23,8 @@ test('each encoder has its own quality limit, in the settings and in the check',
   assert.equal(policyForEncoder(DEFAULT_POLICY, 'browser').maxQuality, 85);
   const moz = policyForEncoder(DEFAULT_POLICY, 'mozjpeg');
   assert.equal(moz.maxQuality, 90);
+  assert.equal(DEFAULT_POLICY.maxQualityWebp, QUALITY_CAPS.webp);
+  assert.equal(policyForEncoder(DEFAULT_POLICY, 'webp').maxQuality, 95);
   const limit = qualityCap({ type: 'image/jpeg', jpegEncoder: 'mozjpeg' });
   assert.deepEqual(validatePolicy(moz, { limit }), []);
   assert.match(validatePolicy(moz)[0], /1 to 85/);

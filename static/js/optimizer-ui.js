@@ -18,7 +18,7 @@
 import { state } from './state.js';
 import { formatBytes, escapeHtml } from './format.js';
 import {
-  DEFAULT_POLICY, PRESETS, MODES, validatePolicy, policyForEncoder,
+  DEFAULT_POLICY, PRESETS, MODES, validatePolicy, policyForEncoder, MAX_QUALITY_FIELD,
 } from './optimizer/policy.js';
 import { estimateSeconds, formatEstimate } from './optimizer/search.js';
 import { encoderFor, qualityCap } from './jpeg/encoder.js';
@@ -60,7 +60,7 @@ function loadSavedPolicy() {
     // The limit saved by policy v1 was on another scale, so it is dropped.
     if (saved) delete saved.maxMeanRgbError;
     const policy = { ...DEFAULT_POLICY, ...saved };
-    if (saved && ['browser', 'mozjpeg'].every(e => validatePolicy(policyForEncoder(policy, e), { allowAbove85: true }).length === 0)) {
+    if (saved && Object.keys(MAX_QUALITY_FIELD).every(e => validatePolicy(policyForEncoder(policy, e), { allowAbove85: true }).length === 0)) {
       return policy;
     }
   } catch { /* fall back to the default */ }
@@ -79,7 +79,7 @@ function allowAbove85() {
 
 export { allowAbove85, megapixels };
 
-// This image's own settings, else the saved ones, with both quality limits.
+// This image's own settings, else the saved ones, with every encoder's limit.
 function settingsFor(fileItem) {
   return (fileItem && fileItem.optimizerPolicy) || state.optimizerPolicy;
 }
@@ -90,7 +90,7 @@ export function policyFor(fileItem) {
 }
 
 // The highest quality belongs to the encoder of the image on screen. The
-// other encoder keeps its own.
+// other encoders keep their own.
 function readForm(fileItem) {
   const num = el => (el.value.trim() === '' ? NaN : Number(el.value));
   const settings = settingsFor(fileItem);
@@ -99,12 +99,13 @@ function readForm(fileItem) {
     ...DEFAULT_POLICY,
     maxQuality: settings.maxQuality,
     maxQualityMozjpeg: settings.maxQualityMozjpeg,
+    maxQualityWebp: settings.maxQualityWebp,
     preset: els.preset.value,
     minScore: num(els.minScore),
     minSavedPct: num(els.minSavedPct),
     minSavedBytes: Math.round(num(els.minSavedKiB) * 1024),
     minQuality: num(els.minQuality),
-    [encoder === 'mozjpeg' ? 'maxQualityMozjpeg' : 'maxQuality']: num(els.maxQuality),
+    [MAX_QUALITY_FIELD[encoder]]: num(els.maxQuality),
     mode: els.mode.value,
     maxColourShift: num(els.colourShift),
   };

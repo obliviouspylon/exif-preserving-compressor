@@ -34,7 +34,7 @@ export const MODES = {
   thorough: { label: 'Thorough', maxEncodes: Infinity, maxFullChecks: Infinity },
 };
 
-export const QUALITY_LIMIT = 85;      // the browser encoder's cap; MozJPEG's is in jpeg/encoder.js
+export const QUALITY_LIMIT = 85;      // the browser encoder's cap; the others are in jpeg/encoder.js
 export const QUALITY_LIMIT_HIGH = 100; // with "Allow quality above"
 
 export const DEFAULT_POLICY = Object.freeze({
@@ -45,6 +45,7 @@ export const DEFAULT_POLICY = Object.freeze({
   minQuality: 40,
   maxQuality: 85,
   maxQualityMozjpeg: 90, // MozJPEG's own limit; policyForEncoder puts it in maxQuality
+  maxQualityWebp: 95, // the same for WebP
   mode: 'balanced',
   maxColourShift: 0.5, // out of 255, metrics.js colourShift on full-resolution pixels
   maxElapsedMs: 5 * 60 * 1000,
@@ -57,9 +58,12 @@ export function policyFromPreset(preset, overrides = {}) {
   return { ...DEFAULT_POLICY, preset, minScore: p.minScore, minSavedPct: p.minSavedPct, ...overrides };
 }
 
+// Where the settings keep each encoder's highest quality.
+export const MAX_QUALITY_FIELD = { browser: 'maxQuality', mozjpeg: 'maxQualityMozjpeg', webp: 'maxQualityWebp' };
+
 // The policy a photo is judged by: maxQuality is the limit of its encoder.
 export function policyForEncoder(policy, encoder) {
-  return encoder === 'mozjpeg' ? { ...policy, maxQuality: policy.maxQualityMozjpeg } : policy;
+  return encoder === 'browser' ? policy : { ...policy, maxQuality: policy[MAX_QUALITY_FIELD[encoder]] };
 }
 
 // Returns a list of problems; empty means valid. limit is the encoder's cap,

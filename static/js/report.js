@@ -139,7 +139,7 @@ export function reportRow(fileItem, zipName = null) {
   const savedBytes = fileItem.size - finalBytes;
   return {
     name: fileItem.name,
-    format: fileItem.type === 'image/png' ? 'PNG' : 'JPEG',
+    format: formatLabel(fileItem.type),
     // PL02: the format of the file kept. A conversion counts only when the
     // converted file was accepted.
     outputFormat: formatLabel(accepted ? outputType(fileItem) : fileItem.type),

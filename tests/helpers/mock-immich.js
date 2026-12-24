@@ -107,7 +107,7 @@ export function defaultLibrary({ extra = 0 } = {}) {
     { n: 4, name: 'alpha_scene.png', bytes: fixture('tests', 'fixtures', 'viewer', 'alpha_scene.png'), mime: 'image/png', taken: t(15) },
     { n: 5, name: 'png_icc.png', bytes: fixture('tests', 'fixtures', 'phase0', 'png_icc.png'), mime: 'image/png', taken: t(14), tags: [2] },
     { n: 6, name: 'mesh-gradient-2000x1225.jpg', bytes: fixture('static', 'samples', 'mesh-gradient-2000x1225.jpg'), mime: 'image/jpeg', taken: t(13) },
-    { n: 7, name: 'real.webp', bytes: fixture('tests', 'fixtures', 'phase0', 'real.webp'), mime: 'image/webp', taken: t(12) },
+    { n: 7, name: 'photo.heic', bytes: Buffer.from('not a real HEIC'), mime: 'image/heic', taken: t(12) },
     { n: 8, name: 'clip.mp4', bytes: Buffer.from('not a real video'), mime: 'video/mp4', type: 'VIDEO', duration: 5000, taken: t(11) },
     { n: 9, name: 'archived.jpg', bytes: scene, mime: 'image/jpeg', taken: t(10), visibility: 'archive' },
     { n: 10, name: 'edited.jpg', bytes: scene, mime: 'image/jpeg', taken: t(9), isEdited: true, stackN: 1 },

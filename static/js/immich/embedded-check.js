@@ -1,7 +1,8 @@
 // Before a photo may replace an original in Immich (A07, spec 13.3), its
 // embedded metadata must equal the original's byte for byte. The optimizer's
 // format check compares lengths only, so this one reads the bytes itself and
-// shares no code with the compressor that wrote them.
+// shares no code with the compressor that wrote them, except for WebP, whose
+// chunks both read with webp/container.js.
 //
 // What may differ in a JPEG:
 // - the orientation tags, because the compressed picture is stored upright;
@@ -12,6 +13,8 @@
 // covers it (metadata/plan.js, checkWrite).
 //
 // ArrayBuffers in, a reason or null out, so Node tests run the same code.
+
+import { isWebp, webpDifference } from '../webp/container.js';
 
 const PNG_KEPT = new Set(['tEXt', 'zTXt', 'iTXt', 'iCCP', 'eXIf', 'pHYs']);
 const EXIF = 'Exif\0\0';
@@ -174,7 +177,8 @@ function pngDifference(original, candidate) {
 export function embeddedDifference(originalBuffer, candidateBuffer) {
   const a = new Uint8Array(originalBuffer);
   const b = new Uint8Array(candidateBuffer);
-  const type = x => (x[0] === 0xff && x[1] === 0xd8 ? 'jpeg' : x[0] === 0x89 && x[1] === 0x50 ? 'png' : null);
+  const type = x => (x[0] === 0xff && x[1] === 0xd8 ? 'jpeg' : x[0] === 0x89 && x[1] === 0x50 ? 'png' : isWebp(x) ? 'webp' : null);
   if (!type(a) || type(a) !== type(b)) return 'The new file has another format than the original.';
+  if (type(a) === 'webp') return webpDifference(a, b);
   return type(a) === 'jpeg' ? jpegDifference(a, b) : pngDifference(a, b);
 }

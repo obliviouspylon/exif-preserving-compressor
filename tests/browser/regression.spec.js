@@ -106,18 +106,23 @@ test('Keyboard decisions and multi-file flow reach the summary', { tag: '@compre
   await expect(page.locator('#stats-cnt-orig')).toHaveText('1');
 });
 
-test('Unsupported files are skipped with an alert, including WebP renamed to .jpg', async ({ page }) => {
+test('Unsupported files are skipped with an alert, and a WebP renamed to .jpg is read as WebP', async ({ page }) => {
   const messages = [];
   page.on('dialog', async dialog => {
     messages.push(dialog.message());
     await dialog.accept();
   });
-  await upload(page, ['webp_renamed.jpg', 'real.webp']);
+  await page.goto('/');
+  await page.setInputFiles('#files-input', [{ name: 'photo.heic', mimeType: 'image/heic', buffer: Buffer.from('heic') }, { name: 'text.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('text') }]);
   await expect.poll(() => messages.length).toBe(1);
   expect(messages[0]).toContain('Skipped 2 file(s)');
-  expect(messages[0]).toContain('webp_renamed.jpg');
-  expect(messages[0]).toContain('real.webp');
+  expect(messages[0]).toContain('photo.heic');
+  expect(messages[0]).toContain('text.jpg');
   await expect(page.locator('#queue-box')).toBeHidden();
+  await page.setInputFiles('#files-input', fixturePath('webp_renamed.jpg'));
+  await expect(page.locator('#queue-count')).toHaveText('1 Photo');
+  await page.click('#start-wizard-btn');
+  await expect(page.locator('#quality-label')).toHaveText('WebP quality');
 });
 
 // The progress bar used to disappear half a second after the list appeared,

@@ -104,7 +104,7 @@ export async function handleUploadQueue(fileList, { quiet = false } = {}) {
     try {
       const originalUrl = URL.createObjectURL(file);
       // Parse metadata inside Web Worker concurrently
-      const { originalSegments, pngInfo, thumbnail, detectedType, dimensions } = await runWorkerTask('extract_metadata', {
+      const { originalSegments, pngInfo, webpInfo, thumbnail, detectedType, dimensions } = await runWorkerTask('extract_metadata', {
         file,
         name: file.name,
         type: file.type
@@ -121,6 +121,7 @@ export async function handleUploadQueue(fileList, { quiet = false } = {}) {
         fileObj: file,
         originalSegments: originalSegments,
         pngInfo: pngInfo,
+        webpInfo, // { animated, lossless, ... } of a WebP, else null
         dimensions: dimensions, // from the file header, before orientation
         originalUrl: originalUrl,
         thumbnail: thumbnail,
@@ -152,7 +153,7 @@ export async function handleUploadQueue(fileList, { quiet = false } = {}) {
   if (skippedNames.length > 0 && !quiet) {
     const shown = skippedNames.slice(0, 10).join('\n');
     const more = skippedNames.length > 10 ? `\n...and ${skippedNames.length - 10} more` : '';
-    alert(`Skipped ${skippedNames.length} file(s). Only JPEG and PNG files are supported, and output always keeps the original format.\n\n${shown}${more}`);
+    alert(`Skipped ${skippedNames.length} file(s). Only JPEG, PNG and WebP files are supported.\n\n${shown}${more}`);
   }
 
   // Hidden together with the new list. Hiding it later moves the list up by

@@ -4,7 +4,7 @@ Status: built and tested against the mock Immich v4.0.0 server. The owner's chec
 
 ## What happens on "Open in compressor"
 
-1. The gallery takes the selected assets that are JPEG or PNG images. Videos and other formats are skipped and counted.
+1. The gallery takes the selected assets that are JPEG, PNG or WebP images. Videos and other formats are skipped and counted.
 2. If the selected originals total more than 2 GiB, the page asks first. Every original stays in browser memory until the page is closed or the summary's restart button is used.
 3. The page downloads two originals at a time with `GET /api/assets/{id}/original?edited=false`. `edited=false` asks for the file as uploaded, not an edit made in Immich. Each request carries the API key, omits cookies and refuses redirects, like every other request.
 4. Each download is checked before it becomes a file in the queue (`static/js/immich/verify-original.js`). The download is refused when:
@@ -12,7 +12,7 @@ Status: built and tested against the mock Immich v4.0.0 server. The owner's chec
    - the content type is `text/html`, or the first bytes are a web page, XML or JSON (a proxy error page);
    - the byte count differs from `Content-Length`, or the connection drops before the end;
    - the byte count differs from `exifInfo.fileSizeInByte`, when Immich records it;
-   - the file signature is not JPEG or PNG, or differs from `originalMimeType`;
+   - the file signature is not JPEG, PNG or WebP, or differs from `originalMimeType`;
    - Immich gave no checksum;
    - the SHA-1 of the bytes differs from the asset's `checksum`. Immich stores it as base64; the page compares it as hex.
 5. Verified files go through the same queue code as local files (`handleUploadQueue`). The worker still reads the real format from the file signature.

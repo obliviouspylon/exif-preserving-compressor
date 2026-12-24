@@ -16,11 +16,11 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
-// Only JPEG and PNG are processed, and output keeps the input format.
+// Only JPEG, PNG and WebP are processed, and output keeps the input format.
 // Drag and drop bypasses the file picker's accept filter, so the upload
 // handler checks here. The worker then confirms the real format from the
 // file signature.
 export function isSupportedUpload(name, type) {
   const ext = name.split('.').pop().toLowerCase();
-  return ['jpg', 'jpeg', 'png'].includes(ext) || ['image/jpeg', 'image/png'].includes(type);
+  return ['jpg', 'jpeg', 'png', 'webp'].includes(ext) || ['image/jpeg', 'image/png', 'image/webp'].includes(type);
 }

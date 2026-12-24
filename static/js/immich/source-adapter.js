@@ -27,7 +27,7 @@ export const failureLabel = code => FAILURE_TEXT[code] || 'The download failed';
 // and listed. Returns { entries, failed, skipped }, where each entry is
 // { file, source } for handleUploadQueue.
 export async function importAssets(summaries, { client = defaultClient, signal, onProgress = () => {}, serverVersion = null, scope = null } = {}) {
-  const skipped = summaries.filter(s => !s.supported).map(s => ({ id: s.id, name: s.name, reason: 'Not a JPEG or PNG image' }));
+  const skipped = summaries.filter(s => !s.supported).map(s => ({ id: s.id, name: s.name, reason: 'Not a JPEG, PNG or WebP image' }));
   const todo = summaries.filter(s => s.supported);
   const results = new Array(todo.length);
   const failed = [];

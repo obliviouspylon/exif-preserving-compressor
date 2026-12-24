@@ -18,10 +18,14 @@ import { state } from './state.js';
 import { escapeHtml } from './format.js';
 import { runWorkerTask } from './worker-client.js';
 import { outputType, formatLabel } from './output-format.js';
+import { immich } from './immich/client.js';
+import { readMark } from './immich/origin-mark.js';
 import { convertedName } from './png/convert.js';
 import { resetCandidate, renderWizardItem } from './wizard.js';
-import { cancelOptimizationFor } from './optimizer-ui.js';
+import { qualityCap } from './jpeg/encoder.js';
+import { allowAbove85, cancelOptimizationFor } from './optimizer-ui.js';
 import { renderFilmstrip, onFilmstripRender } from './filmstrip.js';
+import { webpEncodable } from './webp/encodable.js';
 import { describe } from './png/text.js';
 import { currentDescriptions, metadataEditingAvailable, setPlan } from './metadata/wizard-panel.js';
 
@@ -30,6 +34,7 @@ const els = {
   group: $('format-group'),
   select: $('output-format'),
   note: $('format-note'),
+  webpNote: $('webp-note'),
   webpOption: document.querySelector('#output-format option[value="image/webp"]'),
   batch: $('batch-convert-btn'),
   dialog: $('convert-dialog'),
@@ -47,20 +52,7 @@ const els = {
   confirm: $('convert-confirm-btn'),
 };
 
-// Safari cannot encode WebP through a canvas, so the option is hidden there.
-export const webpEncodable = (() => {
-  try {
-    const c = document.createElement('canvas');
-    c.width = c.height = 1;
-    return c.toDataURL('image/webp').startsWith('data:image/webp');
-  } catch {
-    return false;
-  }
-})();
-els.webpOption.hidden = !webpEncodable;
-els.webpOption.disabled = !webpEncodable;
-els.targetWebp.hidden = !webpEncodable;
-els.targetWebp.disabled = !webpEncodable;
+for (const option of [els.webpOption, els.targetWebp]) option.hidden = option.disabled = !webpEncodable();
 
 function currentFile() {
   return state.files[state.currentIndex] || null;
@@ -87,13 +79,37 @@ export function setConversion(fileItem, convert, description = null) {
   cancelOptimizationFor(fileItem);
   fileItem.optimizer = null;
   fileItem.convert = convert || null;
+  // Each format has its own quality limit.
+  if (!allowAbove85()) fileItem.quality = Math.min(fileItem.quality, qualityCap(fileItem));
   fileItem.textDescription = description === null ? null : { value: description, before: own?.description ?? null };
   if (samePlan) resetCandidate(fileItem);
   else setPlan(fileItem, plan);
 }
 
+// What compressing a WebP again means for its quality.
+function renderWebpNote(fileItem) {
+  const { webpInfo } = fileItem ?? {};
+  els.webpNote.hidden = !webpInfo;
+  if (!webpInfo) return;
+  els.webpNote.textContent = webpInfo.animated ? 'This WebP is animated. The browser would keep only its first frame, so it cannot be compressed.'
+    : webpInfo.lossless ? 'This WebP is lossless. The compressed file is lossy.'
+      : 'This WebP is lossy already. Compressing it again loses a little more quality.';
+  if (webpInfo.animated) return;
+  madeByThisApp(fileItem).then(made => {
+    if (made && currentFile() === fileItem) els.webpNote.textContent = 'This app has compressed this photo before. Compressing it again loses quality and saves little.';
+  });
+}
+
+// Immich keeps a note on every photo this app replaced (immich/origin-mark.js).
+function madeByThisApp(fileItem) {
+  if (fileItem.source?.kind !== 'immich' || !immich.state().connected) return Promise.resolve(false);
+  fileItem.compressedBefore ??= immich.metadata(fileItem.source.assetId).then(items => readMark(items) !== null, () => false);
+  return fileItem.compressedBefore;
+}
+
 // Called by the wizard for the image on screen.
 export function renderFormatGroup(fileItem) {
+  renderWebpNote(fileItem);
   const png = !!fileItem && fileItem.type === 'image/png';
   els.group.hidden = !png;
   if (!png) return;
@@ -181,7 +197,7 @@ function renderDialog() {
   const label = formatLabel(target);
   els.intro.textContent = loading
     ? `Reading ${files.length === 1 ? 'the PNG' : `${files.length} PNGs`}…`
-    : `The ${label} goes through the same quality search and score checks as any JPEG. ` +
+    : `The ${label} goes through the same quality search and score checks as any ${label}. ` +
       'The PNG stays the original: you still choose which file to keep.';
   const plans = files.map(planOf);
   els.backgroundRow.hidden = !plans.some(p => p && p.needsBackground);

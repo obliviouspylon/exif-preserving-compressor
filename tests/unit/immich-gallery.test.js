@@ -92,7 +92,7 @@ test('paging covers the whole library once, in global size order', async () => {
   assert.deepEqual(sizes, [...sizes].sort((a, b) => b - a));
   const names = new Set(index.items.map(i => i.name));
   for (const hidden of ['trashed.jpg', 'locked.jpg', 'live.mov', 'archived.jpg', 'clip.mp4']) assert.ok(!names.has(hidden), hidden);
-  assert.ok(names.has('real.webp'), 'unsupported images still appear, marked');
+  assert.ok(names.has('photo.heic'), 'unsupported images still appear, marked');
 });
 
 test('server filters: archived, videos, album, no album', async () => {
@@ -110,7 +110,7 @@ test('protection rules name each reason', async () => {
   const index = await loadAll({ media: 'ALL', includeArchived: true, takenFrom: '2024-05-01', takenTo: '2024-05-31' }, 'taken-desc');
   const reasons = name => index.items.find(i => i.name === name).protection.map(r => r.code);
   assert.deepEqual(reasons('scene.jpg'), []);
-  assert.deepEqual(reasons('real.webp'), ['format']);
+  assert.deepEqual(reasons('photo.heic'), ['format']);
   assert.deepEqual(reasons('clip.mp4'), ['video']);
   assert.deepEqual(reasons('edited.jpg'), ['edited']);
   assert.deepEqual(reasons('external.jpg'), ['external']);
@@ -136,8 +136,8 @@ test('a missing size or dimension stays unknown', () => {
 test('local filters and sorts', async () => {
   const index = await loadAll({ takenFrom: '2024-05-01', takenTo: '2024-05-31' }, 'taken-desc');
   const names = (filters, sortKey) => applyLocal(index.items, filters, sortKey).map(i => i.name);
-  assert.ok(!names(DEFAULT_FILTERS).includes('real.webp'), 'JPEG and PNG by default');
-  assert.ok(names({ formats: ['jpeg', 'png', 'other'] }).includes('real.webp'));
+  assert.ok(!names(DEFAULT_FILTERS).includes('photo.heic'), 'JPEG, PNG and WebP by default');
+  assert.ok(names({ formats: ['jpeg', 'png', 'other'] }).includes('photo.heic'));
   assert.deepEqual(names({ formats: ['png'] }, 'name-asc'), ['alpha_scene.png', 'png_icc.png']);
   assert.deepEqual(names({ filename: 'SCENE' }, 'name-asc'), ['alpha_scene.png', 'p3_scene.jpg', 'scene.jpg'], 'case-insensitive substring');
   const unprotected = names({ excludeProtected: true });
@@ -145,7 +145,7 @@ test('local filters and sorts', async () => {
   const byRes = applyLocal(index.items, {}, 'resolution-desc');
   assert.equal(byRes[0].name, 'mesh-gradient-2000x1225.jpg');
   assert.equal(hasLocalNarrowing(DEFAULT_FILTERS, 'size-desc'), true, 'the default format filter is local');
-  assert.equal(hasLocalNarrowing({ formats: ['jpeg', 'png', 'other'] }, 'size-desc'), false);
+  assert.equal(hasLocalNarrowing({ formats: ['jpeg', 'png', 'webp', 'other'] }, 'size-desc'), false);
 });
 
 test('a repeated asset across pages keeps its first place', () => {

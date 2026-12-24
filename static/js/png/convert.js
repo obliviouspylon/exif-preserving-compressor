@@ -15,6 +15,7 @@
 // and the unit tests run the same code in Node.
 
 import { readChunks, readHeader, decodePng, pixelReader, inflate } from './lossless.js';
+import { isWebp, readChunks as webpChunks, readInfo, withChunks } from '../webp/container.js';
 import { addIptc, addTexts, decodeRawProfile, decodeText, isRawProfile } from './text.js';
 
 export const TARGETS = {
@@ -380,92 +381,25 @@ function readJpeg(bytes) {
 
 // ---- WebP ----
 
-function riffChunks(bytes) {
-  if (latin1(bytes.subarray(0, 4)) !== 'RIFF' || latin1(bytes.subarray(8, 12)) !== 'WEBP') {
-    throw new Error('The encoder did not return a WebP');
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const out = [];
-  let i = 12;
-  while (i + 8 <= bytes.length) {
-    const fourcc = latin1(bytes.subarray(i, i + 4));
-    const size = view.getUint32(i + 4, true);
-    if (i + 8 + size > bytes.length) throw new Error(`WebP chunk ${fourcc} is truncated`);
-    out.push({ fourcc, data: bytes.subarray(i + 8, i + 8 + size) });
-    i += 8 + size + (size & 1);
-  }
-  return out;
-}
-
-function riffChunk(fourcc, data) {
-  const head = new Uint8Array(8);
-  head.set(bytesOf(fourcc));
-  new DataView(head.buffer).setUint32(4, data.length, true);
-  return concat([head, data, data.length & 1 ? new Uint8Array(1) : new Uint8Array(0)]);
-}
-
-const u24 = v => Uint8Array.of(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff);
-const readU24 = (d, at) => d[at] | (d[at + 1] << 8) | (d[at + 2] << 16);
-
-// Canvas size and alpha of a WebP from its image chunks.
-function webpGeometry(chunks) {
-  const vp8x = chunks.find(c => c.fourcc === 'VP8X');
-  if (vp8x) {
-    const d = vp8x.data;
-    return { width: readU24(d, 4) + 1, height: readU24(d, 7) + 1, alpha: (d[0] & 0x10) !== 0 };
-  }
-  const vp8 = chunks.find(c => c.fourcc === 'VP8 ');
-  if (vp8) {
-    const d = vp8.data;
-    return { width: (d[6] | (d[7] << 8)) & 0x3fff, height: (d[8] | (d[9] << 8)) & 0x3fff, alpha: false };
-  }
-  const vp8l = chunks.find(c => c.fourcc === 'VP8L');
-  if (vp8l) {
-    const d = vp8l.data;
-    const bits = d[1] | (d[2] << 8) | (d[3] << 16) | (d[4] << 24);
-    return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1, alpha: ((bits >>> 28) & 1) === 1 };
-  }
-  throw new Error('WebP has no image data');
-}
-
-// The browser's WebP inside an extended (VP8X) container with the ICC
-// profile, EXIF and XMP chunks, in the order the WebP container needs.
+// The browser's WebP with the ICC profile, EXIF and XMP chunks.
 export function buildWebp(encoded, meta) {
-  const chunks = riffChunks(encoded);
-  const image = chunks.filter(c => ['ALPH', 'VP8 ', 'VP8L'].includes(c.fourcc));
-  const g = webpGeometry(chunks);
-  const icc = iccFits(meta) ? meta.icc : null;
   const { exif, xmp } = mappedBlocks(meta, 'image/webp');
-  const parts = [];
-  if (icc || exif || xmp || chunks.some(c => c.fourcc === 'VP8X')) {
-    const alpha = g.alpha || image.some(c => c.fourcc === 'ALPH');
-    const flags = (icc ? 0x20 : 0) | (alpha ? 0x10 : 0) | (exif ? 0x08 : 0) | (xmp ? 0x04 : 0);
-    parts.push(riffChunk('VP8X', concat([Uint8Array.of(flags, 0, 0, 0), u24(g.width - 1), u24(g.height - 1)])));
-  }
-  if (icc) parts.push(riffChunk('ICCP', icc));
-  for (const c of image) parts.push(riffChunk(c.fourcc, c.data));
-  if (exif) parts.push(riffChunk('EXIF', exif));
-  if (xmp) parts.push(riffChunk('XMP ', xmp));
-  const body = concat(parts);
-  const head = new Uint8Array(12);
-  head.set(bytesOf('RIFF'));
-  new DataView(head.buffer).setUint32(4, body.length + 4, true);
-  head.set(bytesOf('WEBP'), 8);
-  return concat([head, body]);
+  const metadata = [['ICCP', iccFits(meta) ? meta.icc : null], ['EXIF', exif], ['XMP ', xmp]];
+  return withChunks(encoded, metadata.filter(([, data]) => data).map(([fourcc, data]) => ({ fourcc, data })));
 }
 
 function readWebp(bytes) {
-  const chunks = riffChunks(bytes);
-  const find = f => { const c = chunks.find(x => x.fourcc === f); return c ? c.data : null; };
-  const g = webpGeometry(chunks);
-  return { exif: find('EXIF'), xmp: find('XMP '), icc: find('ICCP'), density: null, width: g.width, height: g.height };
+  const chunks = webpChunks(bytes);
+  const find = f => chunks.find(x => x.fourcc === f)?.data ?? null;
+  const { width, height } = readInfo(bytes);
+  return { exif: find('EXIF'), xmp: find('XMP '), icc: find('ICCP'), density: null, width, height };
 }
 
 // ---- readback ----
 
 export function sniffOutput(bytes) {
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (bytes.length >= 12 && latin1(bytes.subarray(0, 4)) === 'RIFF' && latin1(bytes.subarray(8, 12)) === 'WEBP') return 'image/webp';
+  if (isWebp(bytes)) return 'image/webp';
   return null;
 }
 

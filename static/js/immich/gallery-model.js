@@ -10,7 +10,7 @@
 //   gallery says so until every page is loaded.
 
 export const PAGE_SIZE = 250;
-export const SUPPORTED_MIME = ['image/jpeg', 'image/png'];
+export const SUPPORTED_MIME = ['image/jpeg', 'image/png', 'image/webp'];
 
 export const DEFAULT_FILTERS = Object.freeze({
   media: 'IMAGE', // 'IMAGE' | 'VIDEO' | 'ALL'
@@ -23,7 +23,7 @@ export const DEFAULT_FILTERS = Object.freeze({
   favorite: false,
   includeArchived: false,
   // Local filters
-  formats: ['jpeg', 'png'], // any of 'jpeg' | 'png' | 'other'
+  formats: ['jpeg', 'png', 'webp'], // any of 'jpeg' | 'png' | 'webp' | 'other'
   filename: '',
   excludeProtected: false,
   metadata: 'any', // 'any' | 'mismatch' | 'match' | 'failed' | 'none' (M02b)
@@ -104,7 +104,7 @@ export function protectionReasons(a, me) {
   const reasons = [];
   const supportedType = a.type === 'IMAGE' && SUPPORTED_MIME.includes(a.originalMimeType);
   if (a.type === 'VIDEO') reasons.push({ code: 'video', label: 'Video: not processed yet' });
-  else if (!supportedType) reasons.push({ code: 'format', label: `${formatName(a.originalMimeType, a.originalFileName)}: only JPEG and PNG are processed` });
+  else if (!supportedType) reasons.push({ code: 'format', label: `${formatName(a.originalMimeType, a.originalFileName)}: only JPEG, PNG and WebP are processed` });
   if (me && a.ownerId !== me) reasons.push({ code: 'not-owner', label: 'Owned by another user' });
   if (a.isEdited) reasons.push({ code: 'edited', label: 'Has edits in Immich' });
   if (a.libraryId) reasons.push({ code: 'external', label: 'External library' });
@@ -153,6 +153,7 @@ export function summarize(a, me) {
 function formatGroup(item) {
   if (item.mime === 'image/jpeg') return 'jpeg';
   if (item.mime === 'image/png') return 'png';
+  if (item.mime === 'image/webp') return 'webp';
   return 'other';
 }
 
@@ -173,7 +174,7 @@ export function applyLocal(items, filters, sortKey, scans = new Map()) {
 
 export function hasLocalNarrowing(filters, sortKey) {
   const f = { ...DEFAULT_FILTERS, ...filters };
-  return f.formats.length < 3 || !!f.filename.trim() || f.excludeProtected || f.metadata !== 'any' || !!SORTS[sortKey]?.local;
+  return f.formats.length < 4 || !!f.filename.trim() || f.excludeProtected || f.metadata !== 'any' || !!SORTS[sortKey]?.local;
 }
 
 // Loaded pages of one query, in server order, without repeats.

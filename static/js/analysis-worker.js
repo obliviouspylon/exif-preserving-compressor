@@ -78,7 +78,8 @@ function probeColourManagement() {
   return colourManaged;
 }
 
-// Does the file carry an ICC profile? JPEG APP2 "ICC_PROFILE" or PNG iCCP.
+// Does the file carry an ICC profile? JPEG APP2 "ICC_PROFILE", PNG iCCP or
+// WebP ICCP.
 // Both sit near the start of the file.
 function hasIccProfile(buffer) {
   const head = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 262144));
@@ -90,7 +91,7 @@ function hasIccProfile(buffer) {
     }
     return false;
   };
-  return find('ICC_PROFILE') || find('iCCP');
+  return find('ICC_PROFILE') || find('iCCP') || find('ICCP');
 }
 
 const originals = makeCache(2);

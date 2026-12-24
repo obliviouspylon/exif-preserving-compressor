@@ -138,11 +138,11 @@ test('a converted file that is not what the user confirmed is blocked', async ()
   await rejects(await converted('image/jpeg'), /stored as PNG text that cannot be read/);
 });
 
-test('a WebP is accepted only where it was sent, not as an original', async () => {
+test('a WebP passes the download check, and one that is recorded as another type does not', async () => {
   const blob = new Blob([WEBP]);
   const response = { status: 200, contentType: 'image/webp', contentLength: blob.size };
   const checksum = createHash('sha1').update(WEBP).digest('hex');
   const expected = { checksum, bytes: blob.size, mime: 'image/webp' };
-  assert.equal((await verifyOriginal(blob, response, expected)).code, 'type');
-  assert.equal((await verifyOriginal(blob, response, { ...expected, types: ['image/webp'] })).ok, true);
+  assert.equal((await verifyOriginal(blob, response, expected)).ok, true);
+  assert.equal((await verifyOriginal(blob, response, { ...expected, mime: 'image/png' })).code, 'type');
 });

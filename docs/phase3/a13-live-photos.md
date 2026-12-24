@@ -30,7 +30,7 @@ The compressor copies everything after the picture byte for byte, so the video i
 
 ## Limits
 
-- Only JPEG and PNG are compressed, so an iPhone live photo in HEIC stays blocked by its format.
+- Only JPEG, PNG and WebP are compressed, so an iPhone live photo in HEIC stays blocked by its format.
 - If Immich never took the video out of a motion photo, it does so for the new file. The new photo then has a video link that the original did not have. The app accepts that.
 - An original that a phone uploads again is moved to the trash by the cleanup only when the compressed photo has the same video.
 - Photos edited in Immich and external libraries stay blocked.

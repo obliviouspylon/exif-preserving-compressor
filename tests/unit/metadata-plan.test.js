@@ -9,11 +9,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTags, checkWrite, EDITABLE, isEmptyPlan, parseManual, PlanError, planKey } from '../../static/js/metadata/plan.js';
+import { recompressed, withChunks } from '../../static/js/webp/container.js';
 import { createMetadataEngine } from '../../server/metadata.mjs';
 import { resolveExifTool, TESTED_VERSION } from '../../server/exiftool.mjs';
 
 const JPEG = 'image/jpeg';
 const PNG = 'image/png';
+const WEBP = 'image/webp';
 const read = (tags, hash = 'h') => ({ tags, imageDataSha256: hash, warnings: [] });
 
 test('only capture date and time, location and description can change', () => {
@@ -188,6 +190,12 @@ const KINDS = [
   ...viewer([1, 2, 3, 4, 5, 6, 7, 8].map(n => `orient_${n}.jpg`), JPEG),
   ...viewer(['p3_scene.jpg', 'adobe_rgb_scene.jpg', 'gradient_800.jpg'], JPEG),
   ...viewer(['alpha_scene.png', 'orient_upright.png'], PNG),
+  ['a WebP', () => fixture('phase0', 'real.webp'), WEBP],
+  ['a recompressed WebP with EXIF', () => {
+    const webp = new Uint8Array(fixture('phase0', 'real.webp'));
+    const exif = Buffer.from('4d4d002a00000008000101120003000000010006000000000000', 'hex');
+    return Buffer.from(recompressed(webp, withChunks(webp, [{ fourcc: 'EXIF', data: exif }])));
+  }, WEBP],
   ['a palette PNG', () => makePng(16, 8, 3, 8, rowsOf(16, 8, x => [x & 1]), { before: [chunk('PLTE', Buffer.from([255, 0, 0, 0, 0, 255]))] }), PNG],
   ['a 16-bit PNG', () => makePng(16, 8, 2, 16, gradient(3, 2)), PNG],
   ['a grey PNG with alpha', () => makePng(16, 8, 4, 8, gradient(2, 1)), PNG],
@@ -201,7 +209,8 @@ test('round trip: every kind of file takes all four fields, and one field alone 
     const one = await roundTrip(bytes(), type, { description: { value: 'Only this' } });
     assert.equal(one.ok, true, one.problems.join('\n'));
     // ExifTool reports the byte order once a file has its first EXIF block.
-    assert.deepEqual(one.changed.filter(k => !/Description|XMPToolkit|^File:ExifByteOrder$/.test(k)), []);
+    // A WebP gets its extended header with its first metadata.
+    assert.deepEqual(one.changed.filter(k => !/Description|XMPToolkit|^File:ExifByteOrder$|^File:FileType$|^RIFF:WebP_Flags$/.test(k)), []);
     assert.equal(one.after.tags['IFD0:Orientation'], one.before.tags['IFD0:Orientation']);
   })));
 });

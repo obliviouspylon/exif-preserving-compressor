@@ -50,7 +50,14 @@ export const TYPICAL_MOZJPEG = [
   [88, 82.5, 0.13], [91, 85.2, 0.09],
 ];
 
-export const CURVES = { browser: TYPICAL, mozjpeg: TYPICAL_MOZJPEG };
+// The same for the browser's WebP, from four pictures (docs/phase3/webp.md).
+export const TYPICAL_WEBP = [
+  [40, 55.8, 0.45], [46, 58.5, 0.43], [52, 60.3, 0.39], [58, 62.5, 0.35],
+  [70, 66.2, 0.34], [76, 69.3, 0.30], [82, 73.8, 0.28], [88, 77.9, 0.25],
+  [91, 80.5, 0.23], [93, 81.7, 0.21], [95, 82.8, 0.20],
+];
+
+export const CURVES = { browser: TYPICAL, mozjpeg: TYPICAL_MOZJPEG, webp: TYPICAL_WEBP };
 
 // Points added to the minimum score when only one full check is left, so the
 // last one is likely to qualify. A miss costs more when the result in hand is
@@ -306,9 +313,10 @@ export async function runSearch(runner, policy, { startQuality = null, onProgres
 // Firefox from the O06 optimizer benchmark (Firefox 162): whole optimizer
 // runs took within 10% of Chromium's, so the V08 Firefox rates (3 to 4
 // times slower) overstated the time. See docs/phase2/o06-release.md.
+// The WebP rate was measured in Chromium on pictures below 1 MP.
 export const RATES = {
-  chromium: { encode: 0.014, mozjpeg: 0.104, full: 0.44 },
-  firefox: { encode: 0.016, mozjpeg: 0.125, full: 0.46 },
+  chromium: { encode: 0.014, mozjpeg: 0.104, webp: 0.12, full: 0.44 },
+  firefox: { encode: 0.016, mozjpeg: 0.125, webp: 0.12, full: 0.46 },
 };
 
 export function engineFromUserAgent(ua = (globalThis.navigator && navigator.userAgent) || '') {
@@ -325,7 +333,7 @@ export function estimateSeconds(policy, megapixels, engine = engineFromUserAgent
   const mode = MODES[policy.mode];
   const encodes = Math.min(mode.maxEncodes, n);
   const fullHigh = Math.min(mode.maxFullChecks, encodes);
-  const encode = encoder === 'mozjpeg' ? r.mozjpeg : r.encode;
+  const encode = encoder === 'browser' ? r.encode : r[encoder];
   const all = policy.mode === 'thorough';
   const low = megapixels * ((all ? encodes : 1) * encode + r.full);
   const high = megapixels * ((all ? encodes : fullHigh) * encode + fullHigh * r.full);

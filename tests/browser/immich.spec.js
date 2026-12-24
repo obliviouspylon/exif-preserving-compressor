@@ -107,7 +107,7 @@ test.describe('gallery', () => {
     await expect(page.locator('#gallery-grid-inner')).toHaveAttribute('data-count', '11');
     const names = await cardNames(page);
     expect(names[0]).toBe('mesh-gradient-2000x1225.jpg');
-    for (const hidden of ['real.webp', 'clip.mp4', 'archived.jpg', 'trashed.jpg', 'locked.jpg', 'live.mov']) expect(names).not.toContain(hidden);
+    for (const hidden of ['photo.heic', 'clip.mp4', 'archived.jpg', 'trashed.jpg', 'locked.jpg', 'live.mov']) expect(names).not.toContain(hidden);
     await expect(page.locator('#gallery-local-note')).toBeHidden();
     const thumb = page.locator('.gallery-card').first().locator('img');
     await expect(thumb).toHaveAttribute('src', /^blob:/);
@@ -133,7 +133,7 @@ test.describe('gallery', () => {
     await page.getByLabel(/Hide protected assets/).check();
     await page.getByRole('button', { name: 'Apply' }).click();
     const names = await cardNames(page);
-    expect(names).not.toContain('real.webp');
+    expect(names).not.toContain('photo.heic');
     for (const p of ['edited.jpg', 'external.jpg', 'shared-album-photo.jpg']) expect(names).not.toContain(p);
     expect(names).toContain('scene.jpg');
 

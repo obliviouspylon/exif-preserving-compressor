@@ -7,18 +7,22 @@ const cancelledTaskIds = new Set();
 
 // Only these formats are processed. Output keeps the input format, except a
 // PNG the user chose to convert to JPEG or WebP (PL02).
-const SUPPORTED_TYPES = ['image/jpeg', 'image/png'];
+const SUPPORTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const CONVERT_TARGETS = ['image/jpeg', 'image/webp'];
 
 // Identify the real format from the file signature, not the name or MIME type.
 function sniffImageType(arrayBuffer) {
-  const b = new Uint8Array(arrayBuffer, 0, Math.min(8, arrayBuffer.byteLength));
+  const b = new Uint8Array(arrayBuffer, 0, Math.min(12, arrayBuffer.byteLength));
   if (b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) {
     return 'image/jpeg';
   }
   const pngSig = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-  if (b.length === 8 && pngSig.every((v, i) => b[i] === v)) {
+  if (b.length >= 8 && pngSig.every((v, i) => b[i] === v)) {
     return 'image/png';
+  }
+  const text = String.fromCharCode(...b);
+  if (text.startsWith('RIFF') && text.slice(8) === 'WEBP') {
+    return 'image/webp';
   }
   return null;
 }
@@ -92,10 +96,11 @@ async function extractMetadata({ file, name, type }, id) {
   const originalBuffer = await file.arrayBuffer();
   let originalSegments = [];
   let pngInfo = null;
+  let webpInfo = null;
 
   const detectedType = sniffImageType(originalBuffer);
   if (!detectedType) {
-    throw new Error(`Unsupported format for "${name}": only JPEG and PNG files are processed`);
+    throw new Error(`Unsupported format for "${name}": only JPEG, PNG and WebP files are processed`);
   }
 
   if (detectedType === 'image/jpeg') {
@@ -118,12 +123,14 @@ async function extractMetadata({ file, name, type }, id) {
       }
       await turnTagsUpright(originalBuffer, originalSegments);
     }
+  } else if (detectedType === 'image/webp') {
+    webpInfo = (await loadWebpTools()).readInfo(new Uint8Array(originalBuffer));
   } else {
     originalSegments = extractPngMetadataChunks(originalBuffer);
     pngInfo = extractPngInfo(originalBuffer);
   }
 
-  const dimensions = readImageDimensions(originalBuffer, detectedType);
+  const dimensions = webpInfo ? { width: webpInfo.width, height: webpInfo.height } : readImageDimensions(originalBuffer, detectedType);
 
   // Generate a small thumbnail data URL
   let thumbnail = null;
@@ -149,7 +156,7 @@ async function extractMetadata({ file, name, type }, id) {
     const thumbType = detectedType;
     const blob = await canvas.convertToBlob({
       type: thumbType,
-      ...(thumbType === 'image/jpeg' ? { quality: 0.7 } : {})
+      ...(thumbType !== 'image/png' ? { quality: 0.7 } : {})
     });
     const reader = new FileReaderSync();
     thumbnail = reader.readAsDataURL(blob);
@@ -157,7 +164,7 @@ async function extractMetadata({ file, name, type }, id) {
     console.error("Failed to generate thumbnail in worker:", err);
   }
 
-  return { originalSegments, pngInfo, thumbnail, detectedType, dimensions };
+  return { originalSegments, pngInfo, webpInfo, thumbnail, detectedType, dimensions };
 }
 
 // oxipng and the PNG checks load on the first PNG, from this folder. Dynamic
@@ -300,9 +307,7 @@ async function compressConverted(file, quality, type, convert, encoder, id) {
     if (type === 'image/jpeg') {
       encoded = new Uint8Array(await encodeJpeg(canvas, ctx, quality, encoder));
     } else {
-      const blob = await canvas.convertToBlob({ type, quality: quality / 100 });
-      if (blob.type !== type) throw new Error('This browser cannot encode WebP');
-      encoded = new Uint8Array(await blob.arrayBuffer());
+      encoded = await encodeWebp(canvas, quality);
     }
   } finally {
     imgBitmap.close();
@@ -312,6 +317,52 @@ async function compressConverted(file, quality, type, convert, encoder, id) {
   const fail = tools.convertedFailure(meta, out, type);
   if (fail) throw new Error(fail);
   return new Blob([out], { type });
+}
+
+let webpToolsPromise = null;
+function loadWebpTools() {
+  if (!webpToolsPromise) {
+    webpToolsPromise = import('./js/webp/container.js');
+    webpToolsPromise.catch(() => { webpToolsPromise = null; });
+  }
+  return webpToolsPromise;
+}
+
+async function encodeWebp(canvas, quality) {
+  const type = 'image/webp';
+  const blob = await canvas.convertToBlob({ type, quality: quality / 100 });
+  if (blob.type !== type) throw new Error('This browser cannot encode WebP');
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+// A WebP encoded again, with everything but the picture copied over. See
+// js/webp/container.js for the orientation.
+async function compressWebp(file, quality, id) {
+  const throwIfCancelled = () => {
+    if (cancelledTaskIds.has(id)) {
+      cancelledTaskIds.delete(id);
+      throw new Error("Task cancelled");
+    }
+  };
+  const tools = await loadWebpTools();
+  const original = new Uint8Array(await file.arrayBuffer());
+  if (tools.readInfo(original).animated) throw new Error(tools.ANIMATED_REASON);
+  throwIfCancelled();
+  const imgBitmap = await decodeRaw(new Blob([tools.pictureOnly(original)], { type: 'image/webp' }));
+  let encoded;
+  try {
+    throwIfCancelled();
+    const canvas = new OffscreenCanvas(imgBitmap.width, imgBitmap.height);
+    canvas.getContext('2d', { colorSpace: 'srgb' }).drawImage(imgBitmap, 0, 0);
+    encoded = await encodeWebp(canvas, quality);
+  } finally {
+    imgBitmap.close();
+  }
+  throwIfCancelled();
+  const out = tools.recompressed(encoded, original);
+  const fail = tools.webpDifference(original, out);
+  if (fail) throw new Error(fail);
+  return new Blob([out], { type: 'image/webp' });
 }
 
 // Whatever a JPEG holds after its main image: an HDR gain map, previews, a
@@ -414,6 +465,7 @@ async function compressImage({ file, quality, originalSegments, type, sourceType
   }
 
   if (type === 'image/png') return compressPng(file, pngLevel, id);
+  if (type === 'image/webp') return compressWebp(file, quality, id);
 
   // Decode file to an ImageBitmap inside worker, keeping raw colour values
   const imgBitmap = await decodeRaw(file);

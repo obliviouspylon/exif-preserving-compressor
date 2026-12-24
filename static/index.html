@@ -84,7 +84,7 @@
               d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z">
             </path>
           </svg>
-          <p>Drag & drop JPEG or PNG files here, or <span>browse files</span></p>
+          <p>Drag & drop JPEG, PNG or WebP files here, or <span>browse files</span></p>
         </div>
 
         <p class="sample-row">
@@ -93,7 +93,7 @@
           <span class="sample-note">A smooth colour gradient, 2000 × 1225, 1.5 MB. Low quality settings show banding in it.</span>
         </p>
 
-        <input id="files-input" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple />
+        <input id="files-input" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple />
 
         <div id="upload-progress-container" class="upload-progress-container">
           <div class="progress-text">
@@ -243,6 +243,7 @@
               <legend class="immich-label">Format <span aria-hidden="true">◐</span><span class="sr-only">(loaded assets only)</span></legend>
               <label class="immich-choice"><input type="checkbox" name="formats" value="jpeg" checked> JPEG</label>
               <label class="immich-choice"><input type="checkbox" name="formats" value="png" checked> PNG</label>
+              <label class="immich-choice"><input type="checkbox" name="formats" value="webp" checked> WebP</label>
               <label class="immich-choice"><input type="checkbox" name="formats" value="other"> Other formats</label>
             </fieldset>
 
@@ -466,6 +467,7 @@
                   </select>
                   <p id="format-note" class="format-note"></p>
                 </div>
+                <p id="webp-note" class="format-note" hidden></p>
                 <div id="quality-control-group">
                   <div class="slider-header">
                     <label id="quality-label" class="slider-label" for="wizard-quality-slider">JPEG quality</label>
@@ -509,9 +511,9 @@
                       <input id="opt-min-saved-pct" type="number" min="0" max="99" step="1" />
                       <label for="opt-min-saved-kib">Minimum bytes saved, KiB</label>
                       <input id="opt-min-saved-kib" type="number" min="0" step="1" />
-                      <label for="opt-min-quality">Lowest JPEG quality</label>
+                      <label for="opt-min-quality">Lowest quality</label>
                       <input id="opt-min-quality" type="number" min="1" max="100" step="1" />
-                      <label for="opt-max-quality">Highest JPEG quality</label>
+                      <label for="opt-max-quality">Highest quality</label>
                       <input id="opt-max-quality" type="number" min="1" max="100" step="1" />
                       <label for="opt-mode">Search mode</label>
                       <select id="opt-mode">

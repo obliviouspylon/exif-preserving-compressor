@@ -19,6 +19,6 @@ test('isSupportedUpload accepts JPEG and PNG by extension or MIME type', () => {
   assert.equal(isSupportedUpload('a.jpeg', ''), true);
   assert.equal(isSupportedUpload('a.png', ''), true);
   assert.equal(isSupportedUpload('noext', 'image/jpeg'), true);
-  assert.equal(isSupportedUpload('a.webp', 'image/webp'), false);
+  assert.equal(isSupportedUpload('a.webp', 'image/webp'), true);
   assert.equal(isSupportedUpload('a.heic', ''), false);
 });

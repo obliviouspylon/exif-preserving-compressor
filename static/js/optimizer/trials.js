@@ -1,7 +1,7 @@
 // ---------------------------------
 // OPTIMIZER TRIAL RUNNER (Phase 2, O02)
 // ---------------------------------
-// Tests one JPEG quality for one image on real bytes. A PNG gets one lossless
+// Tests one JPEG or WebP quality for one image on real bytes. A PNG gets one lossless
 // oxipng trial instead; its level comes from the mode, not the quality. A PNG
 // the user chose to convert (PL02) is searched like a JPEG, in its new format.
 //   encode   the app's own compression worker, metadata spliced back, so the
@@ -32,6 +32,8 @@ import { isTooLarge, canvasAreaLimit, TOO_LARGE_MESSAGE } from '../canvas-limit.
 import {
   CANCELLED, encoderIdentity, pngSkipReason, savings, savingsFailure, qualifyTrial,
 } from './policy.js';
+import { ANIMATED_REASON } from '../webp/container.js';
+import { webpEncodable } from '../webp/encodable.js';
 import { formatFailure } from './format-check.js';
 import { OXIPNG_VERSION, DEFAULT_LEVEL, THOROUGH_LEVEL } from '../png/lossless.js';
 import { outputType, backgroundRgb } from '../output-format.js';
@@ -137,7 +139,8 @@ export async function createTrialRunner(fileItem, policy) {
   const lossless = outType === 'image/png';
   const encoderChoice = encoderFor(fileItem);
   const jpegEncoder = encoderChoice === 'mozjpeg' ? MOZJPEG_IDENTITY : encoderIdentity();
-  const headerSkip = fileItem.type === 'image/png' ? pngSkipReason(fileItem.pngInfo) : null;
+  const headerSkip = pngSkipReason(fileItem.pngInfo) ?? (fileItem.webpInfo?.animated ? ANIMATED_REASON : null)
+    ?? (outType === 'image/webp' && !webpEncodable() ? 'This browser cannot encode WebP' : null);
   if (headerSkip) throw new Error(headerSkip); // before reading any pixels
   const pngLevel = lossless ? (policy.mode === 'thorough' ? THOROUGH_LEVEL : DEFAULT_LEVEL) : null;
   // A conversion's bytes depend on the target and the background colour.

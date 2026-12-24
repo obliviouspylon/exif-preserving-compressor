@@ -43,7 +43,7 @@ Every request excludes trash, locked assets and hidden assets. Trash needs its o
 
 The v4.0.0 search has no filter for MIME type, and a file name match is not needed on the server for P0. These run on the assets loaded so far:
 
-- Format: JPEG, PNG, other. JPEG and PNG are on by default.
+- Format: JPEG, PNG, WebP, other. All but "other" are on by default.
 - File name contains.
 - Hide protected assets.
 - Sort by file name, resolution or bytes per megapixel.
@@ -52,7 +52,7 @@ While not every page is loaded, a note under the toolbar says these apply only t
 
 ### Protection reasons
 
-Each asset shows why it cannot be compressed and replaced in this version: video, a format other than JPEG or PNG, owned by another user, edited in Immich, external library, offline, in trash, or locked. Faces are not checked. That would need `face.read` and one request per asset, and it belongs to the P0 measurements (A04g).
+Each asset shows why it cannot be compressed and replaced in this version: video, a format other than JPEG, PNG or WebP, owned by another user, edited in Immich, external library, offline, in trash, or locked. Faces are not checked. That would need `face.read` and one request per asset, and it belongs to the P0 measurements (A04g).
 
 ### Paging, grid and thumbnails
 

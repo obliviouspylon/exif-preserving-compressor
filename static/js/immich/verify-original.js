@@ -5,7 +5,7 @@
 // The download is refused when:
 // - the response is not 200, or its type is HTML (a proxy error page);
 // - its length differs from Content-Length or from Immich's recorded size;
-// - its signature is not JPEG or PNG, or differs from Immich's MIME type;
+// - its signature is not JPEG, PNG or WebP, or differs from Immich's MIME type;
 // - Immich gave no checksum, or the SHA-1 of the bytes differs from it.
 
 const HEX = /^[0-9a-f]{40}$/i;
@@ -45,8 +45,7 @@ export function sniffType(bytes) {
 const fail = (code, message) => ({ ok: false, code, message });
 
 // response: { status, contentType, contentLength (number or null) }.
-// expected: { checksum, bytes (number or null), mime, types }. types: what the
-// file may be. Only the check of an uploaded file allows WebP.
+// expected: { checksum, bytes (number or null), mime }.
 export async function verifyOriginal(blob, response, expected) {
   if (response.status !== 200) return fail('http', `Immich answered ${response.status}.`);
   if (/^text\/html/i.test(response.contentType || '')) {
@@ -60,7 +59,7 @@ export async function verifyOriginal(blob, response, expected) {
   }
   const type = sniffType(new Uint8Array(await blob.slice(0, 64).arrayBuffer()));
   if (type === 'text') return fail('html', 'The server sent text instead of the photo.');
-  if (!(expected.types ?? ['image/jpeg', 'image/png']).includes(type)) return fail('type', 'The file is not a JPEG or PNG.');
+  if (!type) return fail('type', 'The file is not a JPEG, PNG or WebP.');
   if (expected.mime && expected.mime !== type) {
     return fail('type', `Immich records ${expected.mime}, but the file is ${type}.`);
   }

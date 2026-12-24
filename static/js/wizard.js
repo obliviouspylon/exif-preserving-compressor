@@ -356,7 +356,7 @@ function updateSizeWarning(fileItem, compressedSize) {
     } else if (out !== fileItem.type) {
       explanation = `Converting this PNG to ${formatLabel(out)} at the selected quality gives a larger file than the PNG. Lower the quality, or keep the PNG.`;
     } else {
-      explanation = "Re-compressing this JPEG at the selected quality setting yields a larger file than the original. This occurs if the original image was already highly compressed, or if the quality slider is set too high. Try lowering the quality setting.";
+      explanation = `Re-compressing this ${formatLabel(out)} at the selected quality setting yields a larger file than the original. This occurs if the original image was already highly compressed, or if the quality slider is set too high. Try lowering the quality setting.`;
     }
     sizeWarningExplanation.innerHTML = explanation;
     sizeWarningGroup.style.display = 'flex';
@@ -728,7 +728,7 @@ async function acceptAllRemainingOptimal() {
   const unscored = files.filter(f => !scored(f)).length;
   if (!confirm(`Accept the smaller file for ${photoCount(files.length)}?\n\n`
     + (unscored ? `${photoCount(unscored)} without a score ${unscored === 1 ? 'is' : 'are'} compressed and scored first, which can take a while.\n\n` : '')
-    + 'For JPEGs this applies lossy compression, which may lose a little visual detail.')) return;
+    + 'For JPEG and WebP files this applies lossy compression, which may lose a little visual detail.')) return;
 
   const mine = { stopped: false };
   accepting = mine;

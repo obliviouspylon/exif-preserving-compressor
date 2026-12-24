@@ -109,7 +109,7 @@ export function exportJournal(jobs, at = new Date().toISOString()) {
 const isText = v => typeof v === 'string' && v.length > 0;
 const isTime = v => isText(v) && !Number.isNaN(Date.parse(v));
 const isSize = v => Number.isSafeInteger(v) && v > 0;
-const isMime = v => v === 'image/jpeg' || v === 'image/png';
+const isMime = v => ['image/jpeg', 'image/png', 'image/webp'].includes(v);
 // A PNG may be replaced by a JPEG or WebP, never the other way round.
 const isNewMime = (v, from) => v === from || (from === 'image/png' && (v === 'image/jpeg' || v === 'image/webp'));
 const hex = length => v => typeof v === 'string' && new RegExp(`^[0-9a-f]{${length}}$`).test(v);
