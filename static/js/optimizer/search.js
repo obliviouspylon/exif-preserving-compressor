@@ -50,11 +50,13 @@ export const TYPICAL_MOZJPEG = [
   [88, 82.5, 0.13], [91, 85.2, 0.09],
 ];
 
-// The same for the browser's WebP, from four pictures (docs/phase3/webp.md).
+// The same for the browser's WebP, from nine pictures at 23 sizes
+// (docs/phase3/webp.md).
 export const TYPICAL_WEBP = [
-  [40, 55.8, 0.45], [46, 58.5, 0.43], [52, 60.3, 0.39], [58, 62.5, 0.35],
-  [70, 66.2, 0.34], [76, 69.3, 0.30], [82, 73.8, 0.28], [88, 77.9, 0.25],
-  [91, 80.5, 0.23], [93, 81.7, 0.21], [95, 82.8, 0.20],
+  [40, 52.4, 0.48], [46, 55.6, 0.45], [52, 58.2, 0.42], [58, 60.6, 0.39],
+  [64, 63.2, 0.37], [70, 65.2, 0.36], [75, 66.9, 0.34], [80, 71.9, 0.31],
+  [84, 75.4, 0.29], [88, 79.2, 0.27], [91, 82.0, 0.25], [93, 83.7, 0.23],
+  [95, 85.4, 0.22],
 ];
 
 export const CURVES = { browser: TYPICAL, mozjpeg: TYPICAL_MOZJPEG, webp: TYPICAL_WEBP };
@@ -313,10 +315,10 @@ export async function runSearch(runner, policy, { startQuality = null, onProgres
 // Firefox from the O06 optimizer benchmark (Firefox 162): whole optimizer
 // runs took within 10% of Chromium's, so the V08 Firefox rates (3 to 4
 // times slower) overstated the time. See docs/phase2/o06-release.md.
-// The WebP rate was measured in Chromium on pictures below 1 MP.
+// The WebP rates come from a 12 MP photo at quality 80, 88 and 93.
 export const RATES = {
-  chromium: { encode: 0.014, mozjpeg: 0.104, webp: 0.12, full: 0.44 },
-  firefox: { encode: 0.016, mozjpeg: 0.125, webp: 0.12, full: 0.46 },
+  chromium: { encode: 0.014, mozjpeg: 0.104, webp: 0.14, full: 0.44 },
+  firefox: { encode: 0.016, mozjpeg: 0.125, webp: 0.135, full: 0.46 },
 };
 
 export function engineFromUserAgent(ua = (globalThis.navigator && navigator.userAgent) || '') {
