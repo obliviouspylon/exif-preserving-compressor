@@ -1,6 +1,6 @@
 # A12: security and failure tests
 
-This ticket reviewed the photo server and the page, closed the gaps below, and added tests that break a replacement at each of its requests. The tests use the mock Immich server. On a real server, only the checks in `manual-checks.md` cover interruptions.
+This ticket reviewed the photo server and the page, closed the gaps below, and added tests that break a replacement at each of its requests. The tests use the mock Immich server. On 2026-12-24 the owner checked interruptions by hand on a real server with a test user: a tab closed during an upload, a tab closed while the original moved to the trash, and a photo server stopped in the middle of a batch. All three ended as expected.
 
 ## What changed
 

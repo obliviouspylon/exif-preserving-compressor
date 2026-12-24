@@ -47,7 +47,7 @@ During a run the page shows a bar for the whole batch. Below it are the picture 
 
 "Try again" goes on where each photo stopped. It never uploads a file twice.
 
-On every other page a tray at the bottom shows the progress. After a closed tab, it offers to finish the photos that were left behind, with a new confirmation.
+On every other page a tray at the bottom shows the progress. After a closed tab, it offers to finish the photos that were left behind, with a new confirmation. The same button is on each unfinished photo in the list, and under the message that stops a new batch. A photo that ended without a replacement says "Stopped, not replaced" with the reason, and has no such button.
 
 ## Photos that are not replaced
 

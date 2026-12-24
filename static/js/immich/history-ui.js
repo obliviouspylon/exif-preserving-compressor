@@ -22,6 +22,7 @@ let page = 1;
 const messages = new Map(); // job ID to what a restore said
 const thumbs = new Map(); // asset ID to an object URL, for the page on screen
 let onRestored = () => {};
+let onFinishClick = () => {};
 
 const count = n => `${n.toLocaleString()} ${n === 1 ? 'photo' : 'photos'}`;
 const two = n => String(n).padStart(2, '0');
@@ -76,7 +77,16 @@ function rowFor({ job, name, status: state, taken, at }) {
   head.textContent = name;
   const action = cell();
   if (state !== 'replaced') action.append(STATUS_TEXT[state]);
-  // A photo that is not finished has its own button in the tray.
+  if (state === 'open') {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'nav-btn history-finish';
+    button.textContent = 'Finish';
+    button.disabled = isBusy();
+    button.setAttribute('aria-label', `Finish replacing ${name}`);
+    button.addEventListener('click', () => onFinishClick(job));
+    action.append(' ', button);
+  }
   if (state === 'replaced' && canRestore(job, immich.state())) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -87,10 +97,11 @@ function rowFor({ job, name, status: state, taken, at }) {
     button.addEventListener('click', () => restore(job));
     action.append(button);
   }
-  if (messages.has(job.id)) {
+  const why = messages.get(job.id) ?? (['open', 'stopped'].includes(state) ? job.events.at(-1)?.message : null);
+  if (why) {
     const note = document.createElement('div');
     note.className = 'finish-problem';
-    note.textContent = messages.get(job.id);
+    note.textContent = why;
     action.append(note);
   }
   tr.append(cell(img), head, when(taken ? taken.slice(0, 16).replace('T', ' ') : 'Unknown'), when(localTime(at)), action);
@@ -195,3 +206,6 @@ immich.onChange(s => {
 
 // fn(job ID) runs after an original was restored from the list.
 export function onRestore(fn) { onRestored = fn; }
+
+// fn(job) goes on with a photo that is not finished.
+export function onFinish(fn) { onFinishClick = fn; }

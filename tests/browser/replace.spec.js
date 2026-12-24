@@ -536,7 +536,7 @@ test.describe('upload', () => {
     await expect(fresh).toHaveCount(1);
   });
 
-  test('a photo left behind by a closed tab is offered in the tray and finished @compress', async ({ page }) => {
+  test('a photo left behind by a closed tab is offered in the tray, the list and a new batch, and finished @compress', async ({ page }) => {
     test.setTimeout(150_000);
     await prepareScene(page, connection);
     mock.setFault('PUT /assets/copy', { status: 500 });
@@ -546,11 +546,35 @@ test.describe('upload', () => {
     await expect(page.locator('#run-title')).toHaveText('0 of 1 photo replaced', { timeout: 60_000 });
     await expect(page.locator('#run-text')).toContainText('It stopped early:');
     mock.clearFaults();
-    await openLibrary(page, connection);
     const tray = page.getByRole('region', { name: 'Replacement in Immich' });
-    await expect(tray).toContainText('1 photo from earlier is not finished');
+    const dialog = page.getByRole('dialog', { name: 'Finish replacing 1 photo?' });
+    // Connected read only, the button says why it cannot go on.
+    await openLibrary(page, { ...connection, replace: false, key: 'test-write-key' });
     await tray.getByRole('button', { name: 'Finish' }).click();
-    await page.getByRole('dialog', { name: 'Finish replacing 1 photo?' }).getByRole('button', { name: 'Finish 1 photo' }).click();
+    await expect(page.locator('#history-status')).toHaveText('You are connected read only. Connect again and choose "Replace originals".');
+
+    await openLibrary(page, connection);
+    await expect(tray).toContainText('1 photo from earlier is not finished');
+    await expect(tray.getByRole('button', { name: 'Finish' })).toBeInViewport();
+    await tray.getByRole('button', { name: 'Finish' }).click();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    // A new batch has to wait, and the message has the button too.
+    await importPhotos(page, ['orient_6.jpg']);
+    await approve(page);
+    await page.click('#complete-wizard-btn');
+    await page.getByRole('button', { name: 'Replace in Immich' }).click();
+    await expect(page.locator('#ready-problem')).toHaveText('Photos from earlier are not finished. Finish them first.');
+    await page.getByRole('button', { name: 'Finish them now' }).click();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(scan.violations.map(v => v.id)).toEqual([]);
+
+    // So has the photo in the list.
+    await expect(page.locator('#history-rows tr')).toContainText('Not finished');
+    if (process.env.SHOT) await page.screenshot({ path: '.cache/tmp/finish.png' });
+    await page.getByRole('button', { name: 'Finish replacing scene.jpg' }).click();
+    await dialog.getByRole('button', { name: 'Finish 1 photo' }).click();
     await expect(page.locator('#run-title')).toHaveText('1 photo replaced', { timeout: 60_000 });
     expect(mock.writes.filter(w => w.route === 'POST /assets')).toHaveLength(1);
   });

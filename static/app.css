@@ -1902,6 +1902,15 @@ body[data-view="wizard"] .container {
   overflow-wrap: anywhere;
 }
 
+.history-name {
+  min-width: 12ch;
+}
+
+/* A long reason breaks into lines and leaves room for the name. */
+.history-list td .finish-problem {
+  max-width: 32ch;
+}
+
 .history-card {
   display: block;
   max-width: 720px;
@@ -1994,6 +2003,26 @@ body[data-view="wizard"] .container {
   background: var(--raised);
   border-top: 1px solid var(--line-strong);
   font-size: var(--fs-sm);
+}
+
+/* Something waits for the user, so the bar has to be noticed. */
+.replace-tray.is-open-work {
+  justify-content: center;
+  padding: 14px 16px;
+  border-top: 2px solid var(--accent);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.replace-tray.is-open-work #replace-tray-btn,
+.history-finish {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.replace-tray.is-open-work #replace-tray-btn:hover,
+.history-finish:hover {
+  background: var(--accent-hover);
 }
 
 .replace-tray progress {

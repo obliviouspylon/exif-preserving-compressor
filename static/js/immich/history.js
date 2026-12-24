@@ -5,8 +5,9 @@ import { isUncommitted } from './replace-plan.js';
 export const PAGE_SIZE = 15;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const STATUS = { COMPLETE: 'replaced', RESTORED: 'restored' };
-export const STATUS_TEXT = { replaced: 'Replaced', restored: 'Original restored', open: 'Not finished' };
+// FAILED_SAFE is the end of a record, so nothing is left to finish.
+const STATUS = { COMPLETE: 'replaced', RESTORED: 'restored', FAILED_SAFE: 'stopped' };
+export const STATUS_TEXT = { replaced: 'Replaced', restored: 'Original restored', open: 'Not finished', stopped: 'Stopped, not replaced' };
 
 // When the original went to the trash, or the last step for a photo that did
 // not get there.

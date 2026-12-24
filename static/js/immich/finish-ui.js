@@ -6,7 +6,7 @@ import { requestPersistence } from './browser-guards.js';
 import { isUnclear, isUnfinished } from './journal.js';
 import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, approvedBlob, missingPermissions, replacementChoice } from './replace-plan.js';
 import { MAX_WORKERS, itemFor, itemForJob, replaceItems } from './replace-run.js';
-import { onRestore, showThumb } from './history-ui.js';
+import { onFinish, onRestore, showThumb } from './history-ui.js';
 import { isBusy, reloadRecords, runTask, say } from './replace-ui.js';
 import { trashProblem } from './trash.js';
 import { openConnection, openLibrary } from './connection-ui.js';
@@ -19,12 +19,14 @@ import { formatBytes } from '../format.js';
 
 const $ = id => document.getElementById(id);
 const MAX_THUMBS = 8;
+const EARLIER_FIRST = 'Photos from earlier are not finished. Finish them first.';
 const RETRY_MS = 2 * 60 * 1000;
 
 const readyCard = $('ready-card');
 const replaceBtn = $('replace-now-btn');
 const zipBtn = $('download-zip-btn');
 const problemEl = $('ready-problem');
+const finishBtn = $('ready-finish-btn');
 const connectBtn = $('ready-connect-btn');
 const runCard = $('run-card');
 const runProgress = $('run-progress');
@@ -90,7 +92,13 @@ async function ask(items) {
     problem = why;
     if (state.currentView !== 'summary') switchView('summary');
     renderFinish();
-    problemEl.focus();
+    if (!readyCard.hidden) problemEl.focus();
+    else {
+      // No photo is in the compressor, so only the list is on the page.
+      $('history-card').open = true;
+      $('history-status').textContent = why;
+      $('history-status').focus();
+    }
     return;
   }
   asked = items;
@@ -292,12 +300,15 @@ function renderReady() {
   }
   $('ready-thumbs').replaceChildren(...thumbs);
 
-  replaceBtn.hidden = forImmich.length === 0;
+  // Earlier photos come first, so their button takes its place.
+  replaceBtn.hidden = forImmich.length === 0 || (problem === EARLIER_FIRST && earlier.length > 0);
   replaceBtn.disabled = isBusy();
   // One main button: the download, unless the photos can go to Immich.
-  zipBtn.className = replaceBtn.hidden ? 'action-btn-large' : 'nav-btn';
+  zipBtn.className = forImmich.length === 0 ? 'action-btn-large' : 'nav-btn';
   problemEl.hidden = !problem;
   put(problemEl, problem);
+  finishBtn.hidden = problem !== EARLIER_FIRST || !earlier.length;
+  finishBtn.disabled = isBusy();
   connectBtn.hidden = !problem || immich.state().mode === 'replace';
 }
 
@@ -320,6 +331,7 @@ function renderTray() {
   trayProgress.max = run?.todo ?? 1;
   trayProgress.value = run?.value ?? 0;
   trayClose.hidden = action !== 'Finish';
+  tray.classList.toggle('is-open-work', action === 'Finish');
 }
 
 export function renderFinish() {
@@ -335,7 +347,7 @@ export function renderFinish() {
 
 replaceBtn.addEventListener('click', () => {
   if (earlier.some(isUnclear)) {
-    problem = 'Photos from earlier are not finished. Finish them first.';
+    problem = EARLIER_FIRST;
     renderFinish();
     hidden = false;
     renderTray();
@@ -344,6 +356,9 @@ replaceBtn.addEventListener('click', () => {
   }
   ask(approvedNow().map(itemFor));
 });
+const finishEarlier = () => ask(earlier.map(itemForJob));
+finishBtn.addEventListener('click', finishEarlier);
+onFinish(job => ask([itemForJob(job)]));
 connectBtn.addEventListener('click', openConnection);
 $('run-stop-btn').addEventListener('click', () => $('replace-cancel-btn').click());
 $('run-retry-btn').addEventListener('click', () => {
@@ -371,7 +386,7 @@ $('gallery-history-btn').addEventListener('click', () => {
 
 trayBtn.addEventListener('click', () => {
   if (trayBtn.textContent === 'Finish') {
-    ask(earlier.map(itemForJob));
+    finishEarlier();
     return;
   }
   switchView('summary');
