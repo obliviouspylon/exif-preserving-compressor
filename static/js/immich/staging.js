@@ -6,8 +6,9 @@ import { stageStore as defaultStore } from './stage-store.js';
 import { embeddedDifference } from './embedded-check.js';
 import { sha1Hex } from './verify-original.js';
 import {
-  approvedBlob, fingerprintOf, localBlockers, missingPermissions, remoteBlockers, scopeOf, snapshotOf,
+  approvedBlob, fingerprintOf, liveVideoOf, localBlockers, missingPermissions, remoteBlockers, scopeOf, snapshotOf,
 } from './replace-plan.js';
+import { readLiveVideo, videoMismatch } from './live-photo.js';
 import { journalEvent } from './journal.js';
 import { ensureDigest, sha256Hex } from '../report.js';
 import { encoderFor } from '../jpeg/encoder.js';
@@ -59,7 +60,11 @@ export async function preparePhoto(fileItem, { client = defaultClient, store = d
   const remote = remoteBlockers(asset, albums, fileItem, scope.accountId);
   if (remote.length) return blocked(fileItem, remote);
 
-  const snapshot = snapshotOf(asset, albums, faces);
+  const { video, problem } = await readLiveVideo(client, asset.livePhotoVideoId, scope.accountId, { signal });
+  const mismatch = problem ?? (video && await videoMismatch(blob, liveVideoOf(video)));
+  if (mismatch) return blocked(fileItem, [mismatch]);
+
+  const snapshot = snapshotOf(asset, albums, faces, video);
   const e = fileItem.evidence;
   const at = now();
   const job = {

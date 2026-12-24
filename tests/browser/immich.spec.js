@@ -134,7 +134,7 @@ test.describe('gallery', () => {
     await page.getByRole('button', { name: 'Apply' }).click();
     const names = await cardNames(page);
     expect(names).not.toContain('real.webp');
-    for (const p of ['edited.jpg', 'external.jpg', 'live.jpg', 'stack-primary.jpg', 'shared-album-photo.jpg']) expect(names).not.toContain(p);
+    for (const p of ['edited.jpg', 'external.jpg', 'stack-primary.jpg', 'shared-album-photo.jpg']) expect(names).not.toContain(p);
     expect(names).toContain('scene.jpg');
 
     await page.getByLabel(/Hide protected assets/).uncheck();

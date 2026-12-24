@@ -474,6 +474,32 @@ export function createMockImmich({
     if (!asset) throw new MockError(400, 'Not found or no access');
     return asset;
   };
+  // Immich v4.0.0 takes any video of the account, also one that another photo
+  // is linked to (onBeforeLink), and hides it.
+  const linkable = (id, auth) => {
+    const { dto } = own(id, auth);
+    if (dto.type !== 'VIDEO') throw new MockError(400, 'Live photo video must be a video');
+    dto.visibility = 'hidden';
+    return id;
+  };
+  // applyMotionPhotos: the video inside a motion photo is found by its bytes or
+  // becomes a new asset. A photo that was linked to another video gets the new
+  // one, and the other video is deleted even when a second photo needs it.
+  const extractMotion = asset => {
+    const at = asset.bytes.indexOf('MotionPhoto_Data');
+    if (at === -1) return;
+    const bytes = asset.bytes.subarray(at + 16);
+    let video = ownWithChecksum(createHash('sha1').update(bytes).digest('hex'), { id: asset.dto.ownerId });
+    if (!video) {
+      video = state.makeAsset({ n: 900000 + ++uploaded, name: `${asset.dto.originalFileName}.mp4`, bytes, mime: 'video/mp4', type: 'VIDEO', taken: asset.dto.fileCreatedAt, visibility: 'hidden' });
+      state.assets.push(video);
+    }
+    const old = asset.dto.livePhotoVideoId;
+    asset.dto.livePhotoVideoId = video.dto.id;
+    if (!old || old === video.dto.id) return;
+    state.assets.splice(state.assets.findIndex(a => a.dto.id === old), 1);
+    for (const a of state.assets) if (a.dto.livePhotoVideoId === old) a.dto.livePhotoVideoId = null;
+  };
   const addToAlbum = (asset, albumId) => {
     if (asset.albumIds.includes(albumId)) return;
     asset.albumIds.push(albumId);
@@ -502,8 +528,10 @@ export function createMockImmich({
       for (const field of ['fileCreatedAt', 'fileModifiedAt']) {
         if (Number.isNaN(Date.parse(form.get(field)))) throw new MockError(400, `${field} must be a date`);
       }
+      const videoId = form.get('livePhotoVideoId');
+      if (videoId) linkable(videoId, auth);
       for (const field of form.keys()) {
-        if (!['assetData', 'fileCreatedAt', 'fileModifiedAt', 'filename', 'visibility'].includes(field)) throw notImplemented(`the upload field ${field}`);
+        if (!['assetData', 'fileCreatedAt', 'fileModifiedAt', 'filename', 'visibility', 'livePhotoVideoId'].includes(field)) throw notImplemented(`the upload field ${field}`);
       }
       const bytes = Buffer.from(await file.arrayBuffer());
       const same = ownWithChecksum(createHash('sha1').update(bytes).digest('hex'), auth.user);
@@ -526,7 +554,9 @@ export function createMockImmich({
           Object.assign(asset.dto, { width: exifImageWidth, height: exifImageHeight });
         }, extractMs).unref();
       }
+      asset.dto.livePhotoVideoId = videoId;
       state.assets.push(asset);
+      extractMotion(asset);
       return { status: 201, json: { id: asset.dto.id, status: 'created' } };
     },
     'GET /shared-links': () => state.sharedLinks.map(({ assetIds, ...link }) => ({
@@ -550,7 +580,8 @@ export function createMockImmich({
       for (const k of ['latitude', 'longitude', 'rating']) if (body[k] !== undefined) x[k] = body[k];
       if (body.description !== undefined) x.description = body.description ?? '';
       if (body.isFavorite !== undefined) dto.isFavorite = body.isFavorite;
-      if (body.visibility !== undefined || body.livePhotoVideoId !== undefined) throw notImplemented('changing the visibility or the live photo');
+      if (body.visibility !== undefined || body.livePhotoVideoId === null) throw notImplemented('changing the visibility or unlinking a live photo');
+      if (body.livePhotoVideoId !== undefined) dto.livePhotoVideoId = linkable(body.livePhotoVideoId, auth);
       if (body.dateTimeOriginal !== undefined) {
         const m = /^(.{19})([+-])(\d\d):(\d\d)$/.exec(body.dateTimeOriginal);
         if (!m) throw new MockError(400, 'dateTimeOriginal needs an offset');

@@ -11,6 +11,7 @@ import { itemFor, itemForJob, replaceItems } from '../../static/js/immich/replac
 
 export const KEY = 'secret-key-for-every-failure';
 const SOURCE = uuid('asset', 1);
+const VIDEO = uuid('asset', 13);
 const PERSON = '80000000-0000-4000-8000-000000000001';
 // A mock Immich and a photo server of its own, so the faults run side by side.
 export async function replacementWorld() {
@@ -21,10 +22,11 @@ export async function replacementWorld() {
   const copies = () => mock.state.assets.filter(a => a.dto.originalFileName === 'scene.jpg' && a.dto.id !== SOURCE && a.dto.fileCreatedAt === inMock(SOURCE).dto.fileCreatedAt);
 
   // One photo with every value the app copies: albums, a cover, a tag, a shared
-  // link, a favorite, a rating, a description, a place and a marked face.
+  // link, the video of a live photo, a favorite, a rating, a description, a place and a marked face.
   function freshLibrary() {
     const all = defaultLibrary();
-    mock.reset({ library: { ...all, assets: all.assets.filter(a => a.n < 9), sharedLinks: [{ n: 1, assets: [1] }] } });
+    mock.reset({ library: { ...all, assets: all.assets.filter(a => a.n < 9 || a.n === 13), sharedLinks: [{ n: 1, assets: [1] }] } });
+    inMock(SOURCE).dto.livePhotoVideoId = VIDEO;
     Object.assign(inMock(SOURCE).faces[0], { sourceType: 'manual', person: { id: PERSON, name: 'x', birthDate: null, isHidden: false, thumbnailPath: '' } });
   }
 
@@ -53,6 +55,7 @@ export async function replacementWorld() {
       live: !copy.dto.isTrashed, album: copy.albumIds.includes(album.id), cover: album.albumThumbnailAssetId === copy.dto.id,
       tag: copy.dto.tags.some(t => t.id === uuid('tag', 1)), link: mock.state.sharedLinks[0].assetIds.includes(copy.dto.id),
       favorite: copy.dto.isFavorite, person: copy.faces.length === 1 && copy.faces[0].person?.id === PERSON,
+      video: copy.dto.livePhotoVideoId === VIDEO && !!inMock(VIDEO) && !inMock(VIDEO).dto.isTrashed,
       values: ['rating', 'description', 'latitude', 'longitude', 'dateTimeOriginal'].every(k => x[k] === from.dto.exifInfo[k]),
     };
     return Object.keys(checks).filter(k => !checks[k]);

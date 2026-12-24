@@ -8,6 +8,7 @@
 // upload, on the stored record, and do not rely on what the page showed.
 import { isTrashStep, isUnfinished, newAssetId } from './journal.js';
 import { fingerprintOf, remoteBlockers, snapshotOf } from './replace-plan.js';
+import { readLiveVideo } from './live-photo.js';
 import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, missingPermissions } from './permissions.js';
 import { canCopy, copyValues } from './copy-values.js';
 import { resumeTrash } from './trash.js';
@@ -34,7 +35,7 @@ async function readSource(c, job) {
     c.client.albums({ assetId, signal: c.signal }),
     c.client.faces(assetId, { signal: c.signal }),
   ]);
-  return { asset, albums, faces };
+  return { asset, albums, faces, ...await readLiveVideo(c.client, asset.livePhotoVideoId, c.scope.accountId, { signal: c.signal }) };
 }
 
 // Returns both stored files, or throws Blocked. Reads only.
@@ -48,10 +49,11 @@ async function preflight(c, job) {
   if ((await sha1Hex(original)) !== job.source.sha1 || (await sha1Hex(candidate)) !== job.candidate.sha1
     || (await sha256Hex(candidate)) !== job.candidate.sha256) throw new Blocked('Its stored files are damaged. Prepare it again.');
 
-  const { asset, albums, faces } = await readSource(c, job);
+  const { asset, albums, faces, video, problem } = await readSource(c, job);
   const reasons = remoteBlockers(asset, albums, { source: job.source }, c.scope.accountId);
+  if (problem) reasons.push(problem);
   if (reasons.length) throw new Blocked(reasons.join(' '));
-  if ((await fingerprintOf(snapshotOf(asset, albums, faces))) !== job.fingerprint) {
+  if ((await fingerprintOf(snapshotOf(asset, albums, faces, video))) !== job.fingerprint) {
     throw new Blocked('Its date, albums, tags or other values changed in Immich after you prepared it. Prepare it again.');
   }
   return candidate;
@@ -158,6 +160,7 @@ async function uploadLocked(c, id, sha256) {
     answer = await c.client.upload({
       blob: candidate, name: job.candidate.name, sha1: job.candidate.sha1,
       fileCreatedAt: job.snapshot.fileCreatedAt, fileModifiedAt: job.snapshot.fileModifiedAt, visibility: job.snapshot.visibility,
+      livePhotoVideoId: job.snapshot.liveVideo?.id,
     });
   } catch (err) {
     // Disconnected: Immich cannot be asked now, and the journal says so.

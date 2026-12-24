@@ -107,7 +107,6 @@ export function protectionReasons(a, me) {
   else if (!supportedType) reasons.push({ code: 'format', label: `${formatName(a.originalMimeType, a.originalFileName)}: only JPEG and PNG are processed` });
   if (me && a.ownerId !== me) reasons.push({ code: 'not-owner', label: 'Owned by another user' });
   if (a.isEdited) reasons.push({ code: 'edited', label: 'Has edits in Immich' });
-  if (a.livePhotoVideoId) reasons.push({ code: 'live-photo', label: 'Live photo' });
   if (a.stack) reasons.push({ code: 'stack', label: 'In a stack' });
   if (a.libraryId) reasons.push({ code: 'external', label: 'External library' });
   if (a.isOffline) reasons.push({ code: 'offline', label: 'Offline' });
@@ -127,7 +126,8 @@ export function summarize(a, me) {
   const badges = [];
   if (a.isFavorite) badges.push('favorite');
   if (a.visibility === 'archive') badges.push('archived');
-  for (const r of protection) if (['edited', 'external', 'live-photo', 'stack', 'not-owner'].includes(r.code)) badges.push(r.code);
+  if (a.livePhotoVideoId) badges.push('live-photo');
+  for (const r of protection) if (['edited', 'external', 'stack', 'not-owner'].includes(r.code)) badges.push(r.code);
   if (protection.some(r => r.code === 'format' || r.code === 'video')) badges.push('unsupported');
   return {
     id: a.id,

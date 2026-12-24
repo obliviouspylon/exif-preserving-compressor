@@ -104,10 +104,14 @@ export function remoteBlockers(asset, albums, fileItem, accountId) {
   return out;
 }
 
+// The video of a live photo, as the journal keeps it.
+export const liveVideoOf = video => ({ id: video.id, checksum: video.checksum, bytes: video.exifInfo?.fileSizeInByte ?? null });
+
 // What Immich shows for the original, to restore and compare later. A value
 // the server leaves out is null, and a relationship nobody could read is
-// 'unknown', which is not the same as absent.
-export function snapshotOf(asset, albums, faces) {
+// 'unknown', which is not the same as absent. video: the asset of a live
+// photo's video.
+export function snapshotOf(asset, albums, faces, video = null) {
   const x = asset.exifInfo || {};
   const relation = ids => (ids === null ? { status: 'unknown', ids: [] } : { status: ids.length ? 'present' : 'absent', ids: [...ids].sort() });
   return {
@@ -134,6 +138,8 @@ export function snapshotOf(asset, albums, faces) {
     tags: relation(Array.isArray(asset.tags) ? asset.tags.map(t => t.id) : null),
     people: relation(faces ? [...new Set(faces.map(f => f.person?.id).filter(Boolean))] : null),
     sharedLinks: relation(null), // read before the upload (A10)
+    // Left out for other photos, so their fingerprints stay as they were.
+    ...(video ? { liveVideo: liveVideoOf(video) } : {}),
   };
 }
 
@@ -158,6 +164,7 @@ export function restoreList(snapshot) {
   if (snapshot.rating !== null) out.push('rating');
   if (snapshot.isFavorite) out.push('favorite');
   if (snapshot.visibility === 'archive') out.push('archived');
+  if (snapshot.liveVideo) out.push('live photo video');
   count(snapshot.albums, 'album', 'albums');
   count(snapshot.tags, 'tag', 'tags');
   count(snapshot.people, 'person', 'people');

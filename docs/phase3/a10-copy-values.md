@@ -78,5 +78,5 @@ Each change is written to the journal before it is sent.
 
 - Memories. Immich makes them from asset IDs, so a memory may lose the photo after A11 moves the original to the trash. The dialog says so.
 - Comments and likes. They exist in shared albums, and photos in shared albums are blocked.
-- Stacks, live photos, edits made in Immich, and custom metadata. The first three are blocked before the upload. The app does not read custom metadata.
+- Stacks, edits made in Immich, and custom metadata. The first two are blocked before the upload. [A13](a13-live-photos.md) explains live photos. The app does not read custom metadata.
 - The asset ID and the date the photo was added to Immich.

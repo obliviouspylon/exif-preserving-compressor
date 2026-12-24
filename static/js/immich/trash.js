@@ -4,7 +4,7 @@
 // One original at a time. The request always says force: false, and is sent
 // only when Immich says right before it that its trash is on. Nothing here
 // deletes for good or empties the trash.
-import { compareAssets, compareNow, explain, readTarget, settle, targetProblem } from './copy-values.js';
+import { compareAssets, compareNow, explain, liveProblem, readTarget, settle, targetProblem } from './copy-values.js';
 import { TRASH_PERMISSIONS, missingPermissions } from './permissions.js';
 import { newAssetId } from './journal.js';
 import { ensureMark } from './origin-mark.js';
@@ -75,7 +75,8 @@ async function checkAfter(c, job, before) {
     const links = hadLinks.size ? await c.client.sharedLinks({ signal: c.signal }) : [];
     // A link that held the new asset before has to hold it now.
     const now = links.map(l => ({ ...l, assetIds: hadLinks.has(l.id) ? [...l.assetIds, source.asset.id] : l.assetIds }));
-    const out = compareAssets(source, target, now, job);
+    const videoProblem = await liveProblem(c, job);
+    const out = compareAssets({ ...source, videoProblem }, target, now, job);
     if (target.albums.some(a => wasCover.includes(a.id) && a.albumThumbnailAssetId !== assetId)) out.missing.push('album cover');
     return out;
   });

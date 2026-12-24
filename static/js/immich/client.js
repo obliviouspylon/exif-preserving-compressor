@@ -374,13 +374,18 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     // Uploads one file as a new asset. Returns { id, status, httpStatus };
     // status is 'duplicate' when Immich already had the file. Refuses in a
     // read-only session. Never repeated on its own: see upload.js.
-    async upload({ blob, name, sha1, fileCreatedAt, fileModifiedAt, visibility }, { signal } = {}) {
+    async upload({ blob, name, sha1, fileCreatedAt, fileModifiedAt, visibility, livePhotoVideoId }, { signal } = {}) {
       const s = writable();
       const form = new FormData();
       form.append('fileCreatedAt', fileCreatedAt);
       form.append('fileModifiedAt', fileModifiedAt);
       form.append('filename', name);
       form.append('visibility', visibility);
+      // Before the file: Immich links the video when it creates the asset.
+      if (livePhotoVideoId) {
+        requireIds(livePhotoVideoId);
+        form.append('livePhotoVideoId', livePhotoVideoId);
+      }
       form.append('assetData', blob, name);
       const res = await rawRequest(s, 'upload', { form, checksum: sha1, signal, timeoutMs: ORIGINAL_TIMEOUT_MS });
       if (!res.ok) throw await errorFor(res);
@@ -402,7 +407,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
       await write('copyAsset', { body: { sourceId, targetId, albums: true, sharedLinks: true, favorite: false, sidecar: false, stack: false } });
     },
     async updateAsset(id, values) {
-      const allowed = ['dateTimeOriginal', 'latitude', 'longitude', 'description', 'rating', 'isFavorite'];
+      const allowed = ['dateTimeOriginal', 'latitude', 'longitude', 'description', 'rating', 'isFavorite', 'livePhotoVideoId'];
       for (const k of Object.keys(values)) if (!allowed.includes(k)) throw new Error(`This client does not change ${k}`);
       await write('updateAsset', { params: { id }, body: values });
     },

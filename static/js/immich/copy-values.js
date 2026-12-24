@@ -5,6 +5,7 @@
 // assets as Immich shows them now and sends only what is missing, so a run
 // that was interrupted can be repeated.
 import { comparePeople } from './faces.js';
+import { readLiveVideo } from './live-photo.js';
 import { remoteBlockers } from './replace-plan.js';
 import { COPY_PERMISSIONS, missingPermissions } from './permissions.js';
 import { checksumToHex } from './verify-original.js';
@@ -82,7 +83,18 @@ export function wantedValues(source, changedFields) {
 
 const CAMERA = ['make', 'model', 'lensModel', 'fNumber', 'focalLength', 'iso', 'exposureTime'];
 
-// Compares the original and the new asset. each: { asset, albums, faces }.
+// The video of a live photo as it is now, against the one in the journal.
+// Returns a problem or null. Immich clears the ID on a photo whose video it
+// deletes, so the original alone does not tell.
+export async function liveProblem(c, job) {
+  const live = job.snapshot?.liveVideo;
+  if (!live) return null;
+  const { video, problem } = await readLiveVideo(c.client, live.id, c.scope.accountId, { signal: c.signal });
+  return problem ?? (video.checksum === live.checksum ? null : 'The video of this live photo has changed in Immich.');
+}
+
+// Compares the original and the new asset. each: { asset, albums, faces },
+// and videoProblem from liveProblem() on the original.
 // Returns the changes that are still to send, the problems no change of this
 // app can fix, and what is known about the faces (faces.js).
 export function compareAssets(source, target, links, job) {
@@ -124,6 +136,14 @@ export function compareAssets(source, target, links, job) {
   const tags = tagsBefore.filter(t => !tagsNow.has(t.id)).map(t => t.id);
   if (tags.length) missing.push('tags');
   if ([...tagsNow].some(id => !tagsBefore.some(t => t.id === id))) problems.push('The new asset has a tag that the original does not have.');
+
+  // A new photo may have a video where the original has none: Immich takes it
+  // out of a motion photo that it had not looked into before.
+  const video = job.snapshot?.liveVideo?.id ?? null;
+  if (source.videoProblem) problems.push(source.videoProblem);
+  else if ((from.livePhotoVideoId ?? null) !== video) problems.push('The original is linked to another video than before.');
+  else if (video && !to.livePhotoVideoId) need('live photo video', { livePhotoVideoId: video });
+  else if (video && to.livePhotoVideoId !== video) problems.push('Immich linked the new photo to another video.');
 
   const camera = CAMERA.filter(k => (from.exifInfo?.[k] ?? null) !== (x[k] ?? null));
   if (camera.length) problems.push(`Immich reads other camera values from the new file: ${camera.join(', ')}.`);
@@ -194,6 +214,7 @@ export async function compareNow(c, job, assetId, memo) {
     if (isGone(err)) throw new Halt('PAUSED', 'The original is no longer in Immich.', { stop: false });
     throw err;
   }
+  source.videoProblem = await liveProblem(c, job);
   const reasons = remoteBlockers(source.asset, source.albums, { source: job.source }, c.scope.accountId);
   if (reasons.length) throw new Halt('PAUSED', reasons.join(' '), { stop: false });
   // The list of links can be long. It is read again only when it matters.

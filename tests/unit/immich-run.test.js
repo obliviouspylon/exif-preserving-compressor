@@ -193,10 +193,10 @@ test('after a fault the photos under way finish and no other starts', async () =
 });
 
 test('only a photo that a check turned down counts as rejected', async () => {
-  const live = approved(1);
-  inMock(uuid('asset', 1)).dto.livePhotoVideoId = uuid('asset', 8);
+  const stacked = approved(1);
+  inMock(uuid('asset', 1)).dto.stack = { id: uuid('stack', 1), primaryAssetId: uuid('asset', 1), assetCount: 2 };
   const changed = approved(2);
-  const items = [live, changed, approved(6)].map(itemFor);
+  const items = [stacked, changed, approved(6)].map(itemFor);
   changed.compressedBlob = new Blob(['other']);
   mock.setFault('POST /assets', { status: 400, body: { message: 'No' } });
   await replaceItems(items, options());

@@ -13,9 +13,10 @@ export async function preparedJob({ client, store, mock }, n, { metadataFields =
   const scope = scopeOf(client.state());
   const id = uuid('asset', n);
   const [asset, albums, faces] = await Promise.all([client.asset(id), client.albums({ assetId: id }), client.faces(id)]);
+  const video = asset.livePhotoVideoId ? await client.asset(asset.livePhotoVideoId) : null;
   const original = Buffer.from(mock.state.assets.find(a => a.dto.id === id).bytes);
   const candidate = Buffer.concat([original.subarray(0, original.length - 20), original.subarray(original.length - 10)]);
-  const snapshot = snapshotOf(asset, albums, faces);
+  const snapshot = snapshotOf(asset, albums, faces, video);
   const at = '2026-12-23T10:00:00.000Z';
   const job = {
     id: `70000000-0000-4000-8000-${String(n).padStart(12, '0')}`, ...scope, state: 'CANDIDATE_STAGED', createdAt: at, updatedAt: at,
