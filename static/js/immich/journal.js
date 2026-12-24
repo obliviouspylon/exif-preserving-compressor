@@ -110,6 +110,8 @@ const isText = v => typeof v === 'string' && v.length > 0;
 const isTime = v => isText(v) && !Number.isNaN(Date.parse(v));
 const isSize = v => Number.isSafeInteger(v) && v > 0;
 const isMime = v => v === 'image/jpeg' || v === 'image/png';
+// A PNG may be replaced by a JPEG or WebP, never the other way round.
+const isNewMime = (v, from) => v === from || (from === 'image/png' && (v === 'image/jpeg' || v === 'image/webp'));
 const hex = length => v => typeof v === 'string' && new RegExp(`^[0-9a-f]{${length}}$`).test(v);
 const isRelation = r => ['present', 'absent', 'unknown'].includes(r?.status) && Array.isArray(r.ids) && r.ids.every(id => UUID.test(String(id)));
 
@@ -127,7 +129,7 @@ async function validJob(j) {
     && Object.hasOwn(NEXT, j.state) && isTime(j.createdAt) && isTime(j.updatedAt) && (j.markedAt === undefined || isTime(j.markedAt))
     && j.source && UUID.test(String(j.source.assetId)) && isText(j.source.name) && isMime(j.source.mime)
     && isSize(j.source.bytes) && hex(40)(j.source.sha1) && isText(j.source.checksum)
-    && j.candidate && isText(j.candidate.name) && isMime(j.candidate.mime) && isSize(j.candidate.bytes)
+    && j.candidate && isText(j.candidate.name) && isNewMime(j.candidate.mime, j.source.mime) && isSize(j.candidate.bytes)
     && hex(40)(j.candidate.sha1) && hex(64)(j.candidate.sha256) && ['compressed', 'metadata'].includes(j.candidate.kind)
     && (j.candidate.score === null || Number.isFinite(j.candidate.score))
     && Array.isArray(j.candidate.metadataFields) && j.candidate.metadataFields.every(f => isText(f?.label) && typeof f.display === 'string' && isFieldValue(f))

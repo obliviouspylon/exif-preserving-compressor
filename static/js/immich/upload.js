@@ -98,7 +98,7 @@ async function verify(c, job, assetId) {
   if (problem?.wait) return { ok: false, stop: true, wait: true, job, message: 'Uploaded, but Immich has not finished reading the file. Check it again later.' };
   if (!problem) {
     // The stored bytes, not only the checksum Immich reports.
-    const r = await c.client.original(assetId, { checksum: job.candidate.sha1, bytes: job.candidate.bytes, mime: job.candidate.mime }, { signal: c.signal });
+    const r = await c.client.original(assetId, { checksum: job.candidate.sha1, bytes: job.candidate.bytes, mime: job.candidate.mime, types: [job.candidate.mime] }, { signal: c.signal });
     // A download that broke off says nothing about the stored file.
     if (!r.ok && ['http', 'truncated', 'timeout'].includes(r.code)) return { ok: false, stop: true, job, message: `Uploaded, but the check could not download it: ${r.message}` };
     if (!r.ok) problem = `The file downloaded from Immich differs from the one that was sent. ${r.message}`;

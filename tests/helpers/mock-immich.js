@@ -54,6 +54,8 @@ function dimensions(buf, mime) {
     return { width: size.width, height: size.height };
   }
   if (mime === 'image/png') return pngSize(buf);
+  if (mime === 'image/webp' && buf.toString('latin1', 12, 16) === 'VP8X') return { width: buf.readUIntLE(24, 3) + 1, height: buf.readUIntLE(27, 3) + 1 };
+  if (mime === 'image/webp' && buf.toString('latin1', 12, 16) === 'VP8 ') return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
   return { width: null, height: null };
 }
 
@@ -412,6 +414,7 @@ function routeTable(spec) {
 // What an account with uploads allowed may change. Every other write is 501.
 const WRITES = new Set(['POST /assets', 'PUT /assets/copy', 'PATCH /assets/{id}', 'PUT /tags/assets', 'PATCH /albums/{id}', 'PATCH /stacks/{id}', 'PUT /faces/{id}', 'POST /faces', 'PUT /assets/{id}/metadata', 'DELETE /assets', 'POST /trash/restore/assets']);
 const READ_POSTS = new Set(['POST /search/metadata', 'POST /assets/bulk-upload-check']);
+const baseName = name => name.replace(/\.\w+$/, '');
 const CHECKSUM_HEX = /^[0-9a-f]{40}$/i;
 const toBase64 = sha1 => (CHECKSUM_HEX.test(sha1) ? Buffer.from(sha1, 'hex').toString('base64') : sha1);
 
@@ -556,16 +559,20 @@ export function createMockImmich({
         if (!['assetData', 'fileCreatedAt', 'fileModifiedAt', 'filename', 'visibility', 'livePhotoVideoId'].includes(field)) throw notImplemented(`the upload field ${field}`);
       }
       const bytes = Buffer.from(await file.arrayBuffer());
+      // Immich goes by the extension and does not look into the file.
+      const name = form.get('filename') || file.name;
+      const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[name.split('.').pop().toLowerCase()];
+      if (!mime) throw new MockError(400, `Unsupported file type ${name}`);
       const same = ownWithChecksum(createHash('sha1').update(bytes).digest('hex'), auth.user);
       if (same) return { id: same.dto.id, status: 'duplicate' };
       const asset = state.makeAsset({
-        n: 900000 + ++uploaded, name: form.get('filename') || file.name, bytes, mime: bytes[0] === 0xff ? 'image/jpeg' : 'image/png',
+        n: 900000 + ++uploaded, name, bytes, mime,
         taken: new Date(form.get('fileCreatedAt')).toISOString(), visibility: form.get('visibility') || 'timeline',
       });
       // The mock reads no EXIF. The camera values come from the asset of the
-      // same name and time, as if the new file held the same tags. Values that
-      // were only edited in Immich are not in the file, so they stay empty.
-      const twin = state.assets.find(a => a.dto.originalFileName === asset.dto.originalFileName && a.dto.fileCreatedAt === asset.dto.fileCreatedAt);
+      // same name, apart from the extension, and time, as if the new file held
+      // the same tags. Values that were only edited in Immich are not in the file, so they stay empty.
+      const twin = state.assets.find(a => baseName(a.dto.originalFileName) === baseName(asset.dto.originalFileName) && a.dto.fileCreatedAt === asset.dto.fileCreatedAt);
       if (twin) for (const k of ['make', 'model', 'lensModel', 'fNumber', 'focalLength', 'iso', 'exposureTime', 'timeZone']) asset.dto.exifInfo[k] = twin.dto.exifInfo[k];
       const { exifImageWidth, exifImageHeight } = asset.dto.exifInfo;
       if (extractMs) {

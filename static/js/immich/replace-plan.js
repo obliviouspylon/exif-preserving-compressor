@@ -4,6 +4,7 @@
 import { summarize } from './gallery-model.js';
 import { sha256Hex } from '../report.js';
 import { outputType } from '../output-format.js';
+import { convertedName } from '../png/convert.js';
 import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, missingPermissions } from './permissions.js';
 
 export { COPY_PERMISSIONS, REPLACE_PERMISSIONS, UPLOAD_PERMISSIONS, missingPermissions } from './permissions.js';
@@ -55,7 +56,7 @@ export function localBlockers(fileItem, scope) {
   const blob = approvedBlob(fileItem);
   if (!src?.sha1Verified) out.push('The original was not verified against Immich.');
   if (!sameScope(src?.scope, scope)) out.push('It came from another Immich account or server.');
-  if (fileItem.decision === 'accepted_compressed' && outputType(fileItem) !== fileItem.type) out.push('It was converted to another format. Only the same format can replace an original.');
+  if (replacementType(fileItem) !== fileItem.type && fileItem.type !== 'image/png') out.push('Only a PNG can be replaced by another format.');
   if (!blob || !e) return [...out, 'The approved file is no longer in memory. Open the photo and approve it again.'];
   if (e.decision !== fileItem.decision || e.candidateSha256 !== blob.sha256) out.push('The file changed after you approved it. Approve it again.');
   const changed = !!blob.metadata?.fields.length;
@@ -67,6 +68,11 @@ export function localBlockers(fileItem, scope) {
   }
   return out;
 }
+
+// The type and name of the file that would go to Immich. Immich tells the type
+// of a photo by its extension, so a converted PNG needs the new one.
+export const replacementType = fileItem => (fileItem.decision === 'accepted_compressed' ? outputType(fileItem) : fileItem.type);
+export const replacementName = (fileItem, name) => (replacementType(fileItem) === fileItem.type ? name : convertedName(name, replacementType(fileItem)));
 
 export function approvedBlob(fileItem) {
   if (fileItem.decision === 'accepted_compressed') return fileItem.compressedBlob;

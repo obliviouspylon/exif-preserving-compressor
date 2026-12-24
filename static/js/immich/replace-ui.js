@@ -18,6 +18,7 @@ import { onApprovalChange } from '../approval.js';
 import { state } from '../state.js';
 import { switchView } from '../views.js';
 import { formatBytes } from '../format.js';
+import { formatLabel } from '../output-format.js';
 import { zipNames } from '../report.js';
 import { runWorkerTask } from '../worker-client.js';
 
@@ -146,7 +147,7 @@ function jobRow(job) {
   const name = el('th', job.source.name);
   name.scope = 'row';
   const problem = !withFiles.has(job.id) ? 'Files missing: prepare it again' : lastMessage(job);
-  const change = c.kind === 'compressed' ? 'Compressed' : 'Original picture';
+  const change = c.kind !== 'compressed' ? 'Original picture' : c.mime === job.source.mime ? 'Compressed' : `Converted to ${formatLabel(c.mime)}`;
   const fields = c.metadataFields.map(f => `${f.label}: ${f.display}`);
   const remove = el('button', 'Remove', 'immich-secondary-btn');
   remove.type = 'button';
@@ -380,7 +381,7 @@ removeAllBtn.addEventListener('click', () => removeJobs(jobs.map(j => j.id)));
 // Every file is checked against its record first, so a damaged copy is never
 // handed out as a backup.
 export async function zipStored(list, kind) {
-  const names = zipNames(list.map(j => j.source.name));
+  const names = zipNames(list.map(j => (kind === 'original' ? j.source.name : j.candidate.name)));
   const expected = j => (kind === 'original' ? j.source.sha1 : j.candidate.sha1);
   const files = [];
   for (const [i, job] of list.entries()) {

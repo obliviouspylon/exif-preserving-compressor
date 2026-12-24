@@ -566,6 +566,25 @@ test.describe('upload', () => {
     await expect(fresh).toHaveCount(1);
   });
 
+  test('a PNG is replaced by its JPEG @compress', async ({ page }) => {
+    await openLibrary(page, connection);
+    await importPhotos(page, ['alpha_scene.png']);
+    await page.selectOption('#output-format', 'image/jpeg');
+    await expect(page.locator('#convert-list')).toContainText('alpha_scene.jpg');
+    await page.click('#convert-confirm-btn');
+    await approve(page);
+    await page.click('#complete-wizard-btn');
+    await page.getByRole('button', { name: 'Replace in Immich' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Replace 1 photo in Immich?' });
+    await expect(dialog).toContainText('1 photo will change from PNG to JPEG.');
+    await dialog.getByRole('button', { name: 'Replace 1 photo' }).click();
+    await expect(page.locator('#run-title')).toHaveText('1 photo replaced', { timeout: 60_000 });
+    const [original, replaced] = [true, false].map(trashed => mock.state.assets.find(a => a.dto.originalFileName.startsWith('alpha_scene.') && a.dto.isTrashed === trashed));
+    expect([original.dto.originalFileName, replaced.dto.originalFileName, replaced.dto.originalMimeType]).toEqual(['alpha_scene.png', 'alpha_scene.jpg', 'image/jpeg']);
+    expect([...replaced.bytes.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+    await expect(page.locator('#history-rows tr')).toContainText('alpha_scene.png');
+  });
+
   test('a photo left behind by a closed tab is offered in the tray, the list and a new batch, and finished @compress', async ({ page }) => {
     test.setTimeout(150_000);
     await prepareScene(page, connection);

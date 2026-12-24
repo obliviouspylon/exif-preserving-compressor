@@ -6,7 +6,7 @@ import { stageStore as defaultStore } from './stage-store.js';
 import { embeddedDifference } from './embedded-check.js';
 import { sha1Hex } from './verify-original.js';
 import {
-  approvedBlob, fingerprintOf, liveVideoOf, localBlockers, missingPermissions, remoteBlockers, scopeOf, snapshotOf,
+  approvedBlob, fingerprintOf, liveVideoOf, localBlockers, missingPermissions, remoteBlockers, replacementName, replacementType, scopeOf, snapshotOf,
 } from './replace-plan.js';
 import { readLiveVideo, videoMismatch } from './live-photo.js';
 import { sharedAlbumProblem } from './shared-albums.js';
@@ -14,9 +14,28 @@ import { findStack } from './stack.js';
 import { journalEvent } from './journal.js';
 import { ensureDigest, sha256Hex } from '../report.js';
 import { encoderFor } from '../jpeg/encoder.js';
+import { convertedFailure, planConversion, readPngMetadata, sniffOutput } from '../png/convert.js';
 import { isEmptyPlan, planKey } from '../metadata/plan.js';
 
 const blocked = (fileItem, blockers) => ({ ok: false, fileItem, name: fileItem.name, blockers });
+
+// A converted PNG has to hold every block the new format has a place for. The
+// user confirmed the rest when they chose the format.
+async function conversionProblem(fileItem, blob) {
+  const { target, background } = fileItem.convert;
+  const meta = await readPngMetadata(new Uint8Array(await fileItem.fileObj.arrayBuffer()));
+  const plan = planConversion(meta, target);
+  if (plan.refused) return `${plan.refused}.`;
+  if (plan.needsBackground && !background) return 'It has transparent pixels and no background colour was chosen.';
+  // Immich reads these text chunks as EXIF, XMP or IPTC, so the copied photo
+  // would lack values the original has.
+  if (meta.texts.some(t => /^raw profile type /i.test(t.keyword))) return 'Its metadata is stored as PNG text, which the new format cannot hold.';
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  // ExifTool compared the other tags when it wrote the changes.
+  if (blob.metadata?.fields.length) return sniffOutput(bytes) === target ? null : 'The new file does not have the chosen format.';
+  const failure = convertedFailure(meta, bytes, target);
+  return failure && `${failure}.`;
+}
 
 // The bytes themselves, not what the queue remembers about them.
 async function fileBlockers(fileItem, blob) {
@@ -27,9 +46,13 @@ async function fileBlockers(fileItem, blob) {
     if (isEmptyPlan(fileItem.metadataPlan) || blob.metadata.planKey !== planKey(fileItem.metadataPlan)) {
       out.push('The metadata changes differ from the ones in the new file.');
     }
-  } else {
+  } else if (replacementType(fileItem) === fileItem.type) {
     const difference = embeddedDifference(await fileItem.fileObj.arrayBuffer(), await blob.arrayBuffer());
     if (difference) out.push(`${difference} The metadata must be the original's.`);
+  }
+  if (replacementType(fileItem) !== fileItem.type) {
+    const problem = await conversionProblem(fileItem, blob);
+    if (problem) out.push(problem);
   }
   return out;
 }
@@ -86,11 +109,11 @@ export async function preparePhoto(fileItem, { client = defaultClient, store = d
       sha1: fileItem.source.sha1, checksum: asset.checksum,
     },
     candidate: {
-      name: asset.originalFileName, mime: fileItem.type, bytes: blob.size,
+      name: replacementName(fileItem, asset.originalFileName), mime: replacementType(fileItem), bytes: blob.size,
       sha1: await sha1Hex(blob), sha256: blob.sha256,
       kind: fileItem.decision === 'accepted_compressed' ? 'compressed' : 'metadata',
       quality: fileItem.decision === 'accepted_compressed' ? blob.qualityTag ?? null : null,
-      encoder: fileItem.decision === 'accepted_compressed' && fileItem.type === 'image/jpeg' ? encoderFor(fileItem) : null,
+      encoder: fileItem.decision === 'accepted_compressed' && replacementType(fileItem) === 'image/jpeg' ? encoderFor(fileItem) : null,
       score: e.ssimulacra2 ?? null, algorithm: e.algorithm, scope: e.scope,
       metadataFields: (blob.metadata?.fields ?? []).map(({ id, label, display }) => ({ id, label, display, value: fileItem.metadataPlan[id].value })),
     },

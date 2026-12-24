@@ -4,7 +4,8 @@
 import { immich } from './client.js';
 import { requestPersistence } from './browser-guards.js';
 import { isUnclear, isUnfinished } from './journal.js';
-import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, approvedBlob, missingPermissions, replacementChoice } from './replace-plan.js';
+import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, approvedBlob, missingPermissions, replacementChoice, replacementType } from './replace-plan.js';
+import { formatLabel } from '../output-format.js';
 import { MAX_WORKERS, itemFor, itemForJob, replaceItems } from './replace-run.js';
 import { onFinish, onRestore, showThumb } from './history-ui.js';
 import { isBusy, reloadRecords, runTask, say } from './replace-ui.js';
@@ -107,6 +108,9 @@ async function ask(items) {
   put($('run-dialog-title'), finishing ? `Finish replacing ${count(items.length)}?` : `Replace ${count(items.length)} in Immich?`);
   put($('run-dialog-text'), `The originals go to the Immich trash. You can restore them for ${count(days, 'day')}.`);
   put($('run-dialog-account'), `Immich: ${info.server}, as ${info.account.email}.`);
+  const converted = items.map(i => i.fileItem).filter(f => f && replacementType(f) !== f.type);
+  $('run-dialog-format').hidden = !converted.length;
+  put($('run-dialog-format'), converted.length ? `${count(converted.length)} will change from PNG to ${[...new Set(converted.map(f => formatLabel(replacementType(f))))].join(' or ')}. The file names get the new extension.` : '');
   $('run-dialog-version').hidden = info.versionStatus === 'tested';
   put($('run-dialog-version'), `Immich ${info.version} is not a tested version. Try a few photos first.`);
   put($('run-dialog-start'), finishing ? `Finish ${count(items.length)}` : `Replace ${count(items.length)}`);

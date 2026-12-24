@@ -92,6 +92,7 @@ export async function findReturned(options = {}) {
   const byChecksum = new Map();
   const byId = new Map();
   const byName = new Map();
+  const converted = new Map();
   for await (const items of library(c)) {
     for (const a of items) {
       // An external library may hold the same file on purpose.
@@ -101,6 +102,13 @@ export async function findReturned(options = {}) {
       byId.set(a.id, sha1);
       const name = a.originalFileName.toLowerCase();
       byName.set(name, [...(byName.get(name) ?? []), a.id]);
+      const [, base, ext] = /^(.*)\.(png|jpg|webp)$/.exec(name) ?? [];
+      if (ext) {
+        const same = converted.get(base) ?? { png: false, others: [] };
+        if (ext === 'png') same.png = true;
+        else same.others.push(a.id);
+        converted.set(base, same);
+      }
     }
     onProgress({ step: 'library', done: byId.size });
   }
@@ -118,8 +126,12 @@ export async function findReturned(options = {}) {
 
   // Any other replaced photo is recognised by its note. Reading the notes of
   // a whole library takes too long. An original comes back under the file
-  // name its compressed photo has, so only names used more than once count.
-  const toRead = [...byName.values()].filter(ids => ids.length > 1).flat().filter(id => !marks.has(id));
+  // name its compressed photo has, so only names used more than once count. A
+  // converted PNG has another extension: a JPEG or WebP next to a PNG counts.
+  const toRead = [...new Set([
+    ...[...byName.values()].filter(ids => ids.length > 1).flat(),
+    ...[...converted.values()].filter(c => c.png).flatMap(c => c.others),
+  ])].filter(id => !marks.has(id));
   let read = 0;
   await eachOf(toRead, async id => {
     const mark = readMark(await c.client.metadata(id, { signal: c.signal }));

@@ -26,7 +26,7 @@ The v4.0.0 API cannot list the photos that carry a note, and asking for the note
 
 1. It reads the list of photos, 1,000 per request. Each entry has the checksum.
 2. It takes the pairs of original and new file from this browser's journal.
-3. For other photos, it reads the note only where two or more photos have the same file name. An original comes back under the file name its compressed photo has.
+3. For other photos, it reads the note only where two or more photos have the same file name. An original comes back under the file name its compressed photo has. A converted PNG differs in its extension, so a `.jpg` or `.webp` next to a `.png` of the same base name counts too ([PL02d](pl02d-format-change.md)).
 4. A photo is a returned original when its checksum equals the one in a journal record or note, and the compressed photo is still there with the checksum recorded for it.
 
 An original that has its first asset ID is not listed, because the user restored it. Photos in the locked folder and in external libraries are not searched.
