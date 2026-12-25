@@ -18,7 +18,7 @@ The owner also uploaded photos to a real Immich 4.0.0 server on 2026-12-23, as a
 
 ## Who can upload
 
-The connection form has two types. "Read only and export" is the default, and `upload()` refuses in that session even when the key could upload. "Replace originals" allows it. The upload needs `asset.upload` and `face.read` on top of the read permissions. The review page lists what the later steps also need, as a warning.
+The connection form has two types. "Replace originals" is the default since 2026-12-25. With "Read only and export", `upload()` refuses in that session even when the key could upload. "Replace originals" allows it. The upload needs `asset.upload` and `face.read` on top of the read permissions. The review page lists what the later steps also need, as a warning.
 
 The photo server accepts a file on `POST /assets` only. The request must be a multipart form, state its size, be 1 GB or smaller, carry an API key and come from the page's own origin.
 

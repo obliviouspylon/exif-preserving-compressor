@@ -26,6 +26,7 @@ const NOTES = {
     if (status === 'working') return `Replacing. ${doing}`;
     if (status === 'kept') return `Not replaced, Immich is unchanged. ${message ?? ''}`;
     if (status === 'restored') return message;
+    if (j.replace?.originalGone) return message;
     if (status) return `${j.replace.final ? 'Not replaced' : 'Replacement not finished'}. ${message ?? ''}`;
     return 'Approved. Not replaced in Immich.';
   },
@@ -72,19 +73,28 @@ function actionsOf(job) {
   if (job.status === 'ready') return [button('Compare', job, () => compare.open(job, state.jobs)), button('Approve', job, send('approve')), button('Reject', job, send('reject'))];
   if (job.status === 'running' || job.status === 'queued') return [button('Stop', job, send('stop'))];
   if (job.fromImmich && ['approved', 'replaced'].includes(job.status)) {
-    const { status, final, started, canRestore } = job.replace ?? {};
+    const { status, final, started, canRestore, canGiveUp, originalGone } = job.replace ?? {};
     if (status === 'working' || status === 'waiting') return [];
     const save = element('a', { className: 'nav-btn', href: `${mediaUrl('video', job.id, 'copy')}?save`, textContent: 'Save copy' });
     save.setAttribute('aria-label', `Save copy: ${job.name}`);
     save.dataset.key = `${job.id} Save copy`;
     const remove = () => { if (confirm(`Remove ${job.name} from the list and delete its compressed copy? The original in Immich stays.`)) send('remove')(); };
     const restore = () => { if (confirm(`Take the original of ${job.name} out of the Immich trash? The compressed video stays in Immich too.`)) send('restore')(); };
+    const giveUp = () => { if (confirm(`End the replacement of ${job.name}? The original stays, and the compressed video that was uploaded stays in Immich too.`)) send('give-up')(); };
+    if (originalGone) {
+      const saveOriginal = element('a', { className: 'main-btn', href: `${mediaUrl('video', job.id, 'original')}?save`, textContent: 'Save original' });
+      saveOriginal.setAttribute('aria-label', `Save original: ${job.name}`);
+      saveOriginal.dataset.key = `${job.id} Save original`;
+      const removeLast = () => { if (confirm(`Delete the original of ${job.name}? Immich does not have it any more, so this may be the last copy. This cannot be undone.`)) act('remove', { id: job.id, lastCopy: true }); };
+      return [saveOriginal, save, button('Remove from list', job, removeLast)];
+    }
     const done = job.status === 'replaced';
     const mayRestore = immich.canReplace && status !== 'restored' && (done || canRestore);
     return [
       immich.canReplace && !done && !final ? button(started ? 'Finish replacing' : 'Replace', job, started ? () => act('replace', { ids: [job.id] }) : () => replace([job]), 'main-btn') : null,
       mayRestore ? button('Restore original', job, restore) : null,
       done || final ? null : save,
+      immich.canReplace && canGiveUp ? button('Give up', job, giveUp) : null,
       status === 'kept' && !started ? button('Compress again', job, send('again')) : null,
       done || final ? button('Remove from list', job, send('remove')) : started ? null : button('Remove from list', job, remove),
     ].filter(Boolean);
@@ -236,7 +246,8 @@ immich.setUp({
 });
 compare.setUp();
 
-(async function loop() {
+(async function loop(first) {
   await poll();
+  if (first && !lost) immich.openFromLink(immich.signedIn);
   setTimeout(loop, document.hidden ? 5000 : 1000);
-})();
+})(true);

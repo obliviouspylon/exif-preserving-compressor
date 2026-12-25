@@ -22,9 +22,9 @@ test.afterEach(async ({ request }) => {
 
 async function openLibrary(page, { app = APP, replace = false, key = replace ? 'test-write-key' : 'test-read-key' } = {}) {
   await page.goto(app);
-  await page.getByRole('tab', { name: 'Immich library' }).click();
+  await page.getByRole('tab', { name: 'Replace photos' }).click();
   await expect(page.getByRole('button', { name: 'Test and connect' })).toBeEnabled();
-  if (replace) await page.getByRole('radio', { name: /^Replace originals/ }).check();
+  if (!replace) await page.getByRole('radio', { name: 'Read only and export' }).check();
   await page.locator('#immich-api-key').fill(key);
   await page.getByRole('button', { name: 'Test and connect' }).click();
   await page.getByRole('button', { name: 'Open library' }).click();

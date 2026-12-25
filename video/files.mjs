@@ -16,6 +16,10 @@ export function copyName(input) {
   return existsSync(join(dir, `${name}.mp4`)) ? `${name}${ext}.mp4` : `${name}.mp4`;
 }
 
+// The same for a video from Immich, where file names may repeat. Immich takes
+// the type from the extension, and .m4v is another type than .mp4 there.
+export const uploadName = name => name.replace(/\.(mov|m4v)$/i, '.mp4');
+
 // Where the approved copy of a video goes.
 export const copyPath = input => join(dirname(input), 'compressed', copyName(input));
 

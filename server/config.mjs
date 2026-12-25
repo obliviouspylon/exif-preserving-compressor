@@ -23,8 +23,12 @@ export function parseImmichUrl(text) {
 export function readConfig(env = process.env, argv = []) {
   const port = Number(argv[0] || env.PORT || 8080);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT must be a port number, not ${env.PORT}`);
+  const videoPort = Number(env.VIDEO_PORT || 8081);
+  if (!Number.isInteger(videoPort) || videoPort < 1 || videoPort > 65535) throw new Error(`VIDEO_PORT must be a port number, not ${env.VIDEO_PORT}`);
   return {
     port,
+    // Where the video tool listens on its own computer.
+    videoPort,
     host: env.HOST || '127.0.0.1',
     immich: parseImmichUrl(env.IMMICH_URL),
     exiftool: {

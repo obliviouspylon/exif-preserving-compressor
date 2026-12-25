@@ -8,9 +8,9 @@ export const APP_ID = 'exif-preserving-compressor';
 const TIMEOUT_MS = 5_000;
 
 export const MODE_MESSAGES = {
-  'browser-only': 'This copy of the app runs in browser-only mode: it is served as plain files, with no photo server. Local files work as usual. The Immich library needs the photo server.',
+  'browser-only': 'This copy of the app runs in browser-only mode: it is served as plain files, with no photo server. Local files work as usual. Replacing photos in Immich needs the photo server.',
   'not-configured': 'The photo server is running, but it has no Immich server set (IMMICH_URL).',
-  insecure: 'The Immich library needs a secure connection, because the browser checks downloads with its crypto functions. Open this page over HTTPS, or on the same computer at http://localhost.',
+  insecure: 'Replacing photos in Immich needs a secure connection, because the browser checks downloads with its crypto functions. Open this page over HTTPS, or on the same computer at http://localhost.',
 };
 
 // Returns { mode, message?, immichUrl?, exiftool? }. mode is one of

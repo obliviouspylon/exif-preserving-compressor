@@ -226,7 +226,7 @@ test('no accessibility problems, and nothing wider than a narrow screen', async 
 
 test('Immich: sign in, choose videos, compare, approve, save and sign out', async ({ page, tool }) => {
   await expect(page.getByRole('button', { name: 'Add from Immich' })).toBeHidden();
-  await page.getByRole('button', { name: 'Sign in to Immich' }).click();
+  await page.getByRole('button', { name: 'Replace videos in Immich', exact: true }).click();
   await expect(page.locator('#sign-in-server')).toHaveText(`Immich server: ${tool.mock.origin}`);
   expect(await axe(page)).toEqual([]);
   const key = page.getByLabel('API key');
@@ -240,7 +240,7 @@ test('Immich: sign in, choose videos, compare, approve, save and sign out', asyn
   await expect(page.locator('#sign-in-dialog')).toBeHidden();
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.cookie, document.documentElement.outerHTML]))).not.toMatch(/page-key|video_session/);
 
-  await page.getByRole('button', { name: 'Add from Immich' }).click();
+  // The library opens by itself after signing in.
   await expect(page.locator('#library-files li')).toHaveCount(60);
   await expect(page.locator('#library-files li').first()).toContainText('Has edits in Immich');
   await expect(page.locator('#library-files li input').first()).toBeDisabled();
@@ -265,18 +265,15 @@ test('Immich: sign in, choose videos, compare, approve, save and sign out', asyn
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.locator('.job')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Sign in to Immich' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Replace videos in Immich', exact: true })).toBeVisible();
   expect(tool.sessions.sessions.size).toBe(0);
   expect(tool.mock.writes).toEqual([]);
 });
 
 test('Immich: replace approved videos, finish one that stopped, and restore an original', async ({ page, tool }) => {
-  await page.getByRole('button', { name: 'Sign in to Immich' }).click();
-  await page.getByLabel('Allow replacing videos').check();
-  await expect(page.locator('#replace-permissions')).toBeVisible();
+  await page.getByRole('button', { name: 'Replace videos in Immich', exact: true }).click();
   await page.getByLabel('API key').fill('full-key');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: 'Add from Immich' }).click();
   await page.getByLabel(/trip-60\.mp4/).check();
   await page.getByLabel(/trip-61\.mp4/).check();
   await page.getByRole('button', { name: /^Add 2 videos/ }).click();
@@ -312,4 +309,36 @@ test('Immich: replace approved videos, finish one that stopped, and restore an o
   await expect(first.getByRole('button')).toHaveCount(1);
   await page.setViewportSize({ width: 390, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('Immich: the link from the photo page asks for the key, and a lost original can be saved @chromium', async ({ page, tool }) => {
+  await page.goto(`${page.url().split('#')[0]}#immich`);
+  await page.reload();
+  await expect(page.locator('#sign-in-dialog')).toBeVisible();
+  await page.getByLabel('API key').fill('full-key');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByLabel(/trip-60\.mp4/).check();
+  await page.getByRole('button', { name: /^Add 1 video/ }).click();
+  await page.getByRole('button', { name: /^Approve: / }).click();
+  tool.mock.setFault('GET /assets/{id}/thumbnail', { status: 404 });
+  await page.getByRole('button', { name: /^Replace: / }).click();
+  await page.getByRole('button', { name: 'Replace 1 video', exact: true }).click();
+  const row = page.locator('.job');
+  await expect(row.getByRole('button', { name: /^Give up/ })).toBeVisible();
+  tool.mock.clearFaults();
+  const { assets } = tool.mock.state;
+  assets.splice(assets.findIndex(a => a.dto.originalFileName === 'trip-60.mp4'), 1);
+  await row.getByRole('button', { name: /^Finish replacing/ }).click();
+  await expect(row).toContainText('The working folder still has a copy');
+  const downloading = page.waitForEvent('download');
+  await row.getByRole('link', { name: /^Save original/ }).click();
+  expect((await downloading).suggestedFilename()).toBe('trip-60.mp4');
+  page.once('dialog', d => d.dismiss());
+  await row.getByRole('button', { name: /^Remove from list/ }).click();
+  await expect(row).toHaveCount(1);
+  let asked = '';
+  page.once('dialog', d => { asked = d.message(); d.accept(); });
+  await row.getByRole('button', { name: /^Remove from list/ }).click();
+  await expect(row).toHaveCount(0);
+  expect(asked).toContain('may be the last copy');
 });

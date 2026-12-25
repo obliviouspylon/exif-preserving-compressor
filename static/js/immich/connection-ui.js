@@ -2,6 +2,7 @@
 // set with textContent.
 import { immich } from './client.js';
 import { exifToolText, publishServerInfo, readServerStatus } from './server-status.js';
+import { checkVideoTool } from './video-link.js';
 import { openGallery, closeGallery } from './gallery-ui.js';
 import { switchView } from '../views.js';
 import { state } from '../state.js';
@@ -11,7 +12,8 @@ const SETUP_GUIDE = 'https://github.com/obliviouspylon/exif-preserving-compresso
 const OLD_REMEMBER_KEY = 'immich.serverUrl';
 
 const $ = id => document.getElementById(id);
-const tabs = [$('source-tab-local'), $('source-tab-immich')];
+const SOURCES = ['local', 'immich', 'video'];
+const tabs = SOURCES.map(s => $(`source-tab-${s}`));
 const form = $('immich-connect-form');
 const serverText = $('immich-server-address');
 const exiftoolGroup = $('immich-exiftool-group');
@@ -32,15 +34,16 @@ export function selectSource(which) {
     tab.tabIndex = on ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = !on;
   }
+  if (which === 'video') checkVideoTool();
 }
 
 tabs.forEach((tab, i) => {
-  tab.addEventListener('click', () => selectSource(i === 0 ? 'local' : 'immich'));
+  tab.addEventListener('click', () => selectSource(SOURCES[i]));
   tab.addEventListener('keydown', e => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
     e.preventDefault();
-    const next = e.key === 'Home' ? 0 : e.key === 'End' ? 1 : (i + 1) % 2;
-    selectSource(next === 0 ? 'local' : 'immich');
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === 'ArrowLeft' ? tabs.length - 1 : 1)) % tabs.length;
+    selectSource(SOURCES[next]);
     tabs[next].focus();
   });
 });

@@ -563,7 +563,7 @@ export function createMockImmich({
       const bytes = Buffer.from(await file.arrayBuffer());
       // Immich goes by the extension and does not look into the file.
       const name = form.get('filename') || file.name;
-      const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp4: 'video/mp4' }[name.split('.').pop().toLowerCase()];
+      const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp4: 'video/mp4', m4v: 'video/x-m4v', mov: 'video/quicktime' }[name.split('.').pop().toLowerCase()];
       if (!mime) throw new MockError(400, `Unsupported file type ${name}`);
       const same = ownWithChecksum(createHash('sha1').update(bytes).digest('hex'), auth.user);
       if (same) return { id: same.dto.id, status: 'duplicate' };

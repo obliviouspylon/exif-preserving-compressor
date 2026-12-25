@@ -19,10 +19,11 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseImmichUrl } from '../server/config.mjs';
 import { fromOtherSite } from '../server/metadata-routes.mjs';
+import { VIDEO_APP_ID } from '../server/video-status.mjs';
 import { SECURITY_HEADERS, serveStatic, STATIC_ROOT } from '../server/static-files.mjs';
 import { UUID } from '../static/js/immich/routes.js';
 import { downloadOriginal } from './download.mjs';
-import { copyName, FileError, listFolder, places } from './files.mjs';
+import { FileError, listFolder, places, uploadName } from './files.mjs';
 import { NO_COOKIE, sessionCookie, Sessions, SignInError, videoReason } from './immich.mjs';
 import { compressVideo } from './pipeline.mjs';
 import { probe } from './probe.mjs';
@@ -128,11 +129,12 @@ export function createVideoServer({ queue, still, versions = {}, warnings = [], 
     approve: ({ id }, session) => queue.approve(id, session?.userId),
     reject: ({ id }, session) => queue.reject(id, session?.userId),
     again: ({ id }, session) => queue.again(id, session?.userId),
-    remove: ({ id }, session) => queue.remove(id, session?.userId),
+    remove: ({ id, lastCopy }, session) => queue.remove(id, session?.userId, { lastCopy: lastCopy === true }),
     replace: ({ ids }, session) => {
       if (!Array.isArray(ids) || ids.length > 1000) throw new HttpError(400, 'The list of videos is not valid.');
       return replacements.start(signedIn(session), ids);
     },
+    'give-up': ({ id }, session) => replacements.giveUp(signedIn(session), id),
     'stop-replacing': (_, session) => replacements.stop(signedIn(session).userId),
     restore: ({ id }, session) => replacements.restore(signedIn(session), id),
     'add-immich': ({ ids }, session) => addFromImmich(ids, signedIn(session)),
@@ -144,8 +146,8 @@ export function createVideoServer({ queue, still, versions = {}, warnings = [], 
     // The page asks for the state every second. That is not use of the session.
     const session = sessions.get(req.headers.cookie, route !== 'state');
     if (req.method === 'POST' && route === 'sign-in' && !id) {
-      const { key, replace } = await readJson(req) ?? {};
-      const newId = await sessions.signIn(key, req.headers.cookie, replace === true ? 'replace' : 'read');
+      const { key } = await readJson(req) ?? {};
+      const newId = await sessions.signIn(key, req.headers.cookie);
       const cookie = sessionCookie(newId);
       return sendJson(res, 200, { state: stateFor(sessions.get(cookie)) }, { 'Set-Cookie': cookie });
     }
@@ -161,6 +163,8 @@ export function createVideoServer({ queue, still, versions = {}, warnings = [], 
     }
     if (req.method !== 'GET') throw new HttpError(405, 'Use GET or POST.');
     if (route === 'state') return sendJson(res, 200, { ...stateFor(session, Number(url.searchParams.get('revision'))), versions, warnings });
+    // For the photo server (server/video-status.mjs).
+    if (route === 'status') return sendJson(res, 200, { app: VIDEO_APP_ID });
     if (route === 'places') return sendJson(res, 200, places());
     if (route === 'folder') return sendJson(res, 200, await listFolder(url.searchParams.get('path')));
     if (route === 'immich-videos') {
@@ -180,8 +184,8 @@ export function createVideoServer({ queue, still, versions = {}, warnings = [], 
       const job = queue.find(id, session?.userId);
       const file = fileOf(job, version);
       if (route === 'video') {
-        const save = url.searchParams.has('save') && version === 'copy';
-        return await sendVideo(req, res, file, save ? { 'Content-Disposition': attachment(copyName(job.name)) } : {});
+        const save = url.searchParams.has('save');
+        return await sendVideo(req, res, file, save ? { 'Content-Disposition': attachment(version === 'copy' ? uploadName(job.name) : job.name) } : {});
       }
       const image = await still(file, Number(url.searchParams.get('frame')));
       res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/png', 'Content-Length': image.length, 'Cache-Control': job.owner ? 'no-store' : 'private, max-age=600' });

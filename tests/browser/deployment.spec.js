@@ -7,6 +7,7 @@
 //   server on 4174: server mode, with the header policy.
 // - http://127.0.0.1:4178/ is a photo server without IMMICH_URL.
 import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 import { compressInWorker, fixturePath, waitForQueueReady } from '../helpers/browser.js';
 import { jpegSize } from '../helpers/image-meta.js';
@@ -30,7 +31,7 @@ async function openImmichTab(page, url) {
   const requests = [];
   page.on('request', r => requests.push(new URL(r.url()).pathname));
   await page.goto(url);
-  await page.getByRole('tab', { name: 'Immich library' }).click();
+  await page.getByRole('tab', { name: 'Replace photos' }).click();
   return requests;
 }
 
@@ -159,4 +160,36 @@ test.describe('server mode, compression', () => {
     const out = await compressInWorker(page, readFileSync(fixturePath('viewer', 'scene.jpg')), { encoder: 'mozjpeg' });
     expect(jpegSize(out)).toEqual({ width: 960, height: 640 });
   });
+});
+
+test('Replace videos: the panel finds the video tool and links to its page', async ({ page }) => {
+  let answer = { running: false, port: 8099 };
+  await page.route('**/api/video-status', r => r.fulfill({ json: answer }));
+  await page.goto(SERVER);
+  await page.getByRole('tab', { name: 'Replace photos' }).click();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Replace videos' })).toBeFocused();
+  await expect(page.locator('#source-immich')).toBeHidden();
+  await expect(page.locator('#video-status')).toContainText('did not find the video tool');
+  await expect(page.locator('#video-start')).toHaveAttribute('open', '');
+  const link = page.getByRole('link', { name: 'Open the video page' });
+  await expect(link).toHaveAttribute('href', 'http://localhost:8099/#immich');
+  await expect(link).toHaveAttribute('target', '_blank');
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()).violations).toEqual([]);
+
+  answer = { running: true, port: 8099 };
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.locator('#video-status')).toHaveText('The video tool is running.');
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('Replace videos: browser-only mode explains it and asks no server', async ({ page }) => {
+  const requests = [];
+  page.on('request', r => requests.push(new URL(r.url()).pathname));
+  await page.goto(STATIC);
+  await page.getByRole('tab', { name: 'Replace videos' }).click();
+  await expect(page.locator('#video-status')).toContainText('cannot see whether the video tool is running');
+  await expect(page.getByRole('link', { name: 'Open the video page' })).toHaveAttribute('href', 'http://localhost:8081/#immich');
+  expect(requests.filter(p => p.startsWith('/api/'))).toEqual(['/api/status']);
 });

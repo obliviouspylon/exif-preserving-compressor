@@ -10,6 +10,7 @@
 import { randomBytes } from 'node:crypto';
 import { errorKind } from '../server/immich-proxy.mjs';
 import { createImmichClient, ImmichRequestError } from '../static/js/immich/client.js';
+import { COPY_PERMISSIONS, TRASH_PERMISSIONS, UPLOAD_PERMISSIONS, missingPermissions } from '../static/js/immich/permissions.js';
 import { buildSearch, protectionReasons } from '../static/js/immich/gallery-model.js';
 import { isGone } from '../static/js/immich/steps.js';
 import { isVideo } from './files.mjs';
@@ -60,6 +61,8 @@ const cookieOf = header => new RegExp(`(?:^|;\\s*)${COOKIE}=([0-9a-f]{64})(?:;|$
 export const sessionCookie = id => `${COOKIE}=${id}; HttpOnly; SameSite=Strict; Path=/`;
 export const NO_COOKIE = `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
 
+export const REPLACE_NEEDS = [...new Set([...UPLOAD_PERMISSIONS, ...COPY_PERMISSIONS, ...TRASH_PERMISSIONS])];
+
 // Why a video cannot be compressed from Immich, or null.
 export function videoReason(asset, userId) {
   if (asset.type !== 'VIDEO') return 'Not a video';
@@ -81,9 +84,10 @@ export class Sessions {
     this.timer.unref();
   }
 
-  // Returns the new session's ID. The old one of this browser ends. mode:
-  // 'read', or 'replace' to allow replacing videos.
-  async signIn(key, oldCookie, mode = 'read') {
+  // Returns the new session's ID. The old one of this browser ends. The key's
+  // permissions decide whether the session may replace videos. Nothing is
+  // sent to Immich that changes it before the user confirms a list.
+  async signIn(key, oldCookie) {
     if (!this.immich.ok) throw new SignInError(this.immich.message, 409);
     this.failed = this.failed.filter(t => t > this.now() - FAILED_MS);
     if (this.failed.length >= MAX_FAILED) throw new SignInError('Too many failed attempts. Wait five minutes and try again.', 429);
@@ -91,13 +95,16 @@ export class Sessions {
     // Counted before the answer, so attempts at the same time count too.
     this.failed.push(attempt);
     const client = createImmichClient({ fetchImpl: this.fetch, apiBase: this.immich.apiBase, transferTimeoutMs: null });
-    const result = await client.connect(typeof key === 'string' ? key : '', { immichUrl: this.immich.display, mode });
+    const result = await client.connect(typeof key === 'string' ? key : '', { immichUrl: this.immich.display, mode: 'replace' });
     if (!result.ok && result.kind !== 'auth') this.failed.splice(this.failed.indexOf(attempt), 1);
     if (!result.ok) throw new SignInError(MESSAGES[result.kind] && result.kind !== 'timeout' ? MESSAGES[result.kind] : result.message);
     this.failed.splice(this.failed.indexOf(attempt), 1);
     this.signOut(oldCookie);
+    const missing = missingPermissions(result.permissions, REPLACE_NEEDS);
+    const mode = missing.length ? 'read' : 'replace';
+    const warnings = [...result.warnings, ...(missing.length ? [`This API key can compress videos but not replace them. For that it also needs: ${missing.join(', ')}.`] : [])];
     const id = randomBytes(32).toString('hex');
-    this.sessions.set(id, { id, client, userId: result.account.id, name: result.account.name || result.account.email, version: result.version, mode, warnings: result.warnings, used: this.now() });
+    this.sessions.set(id, { id, client, userId: result.account.id, name: result.account.name || result.account.email, version: result.version, mode, warnings, used: this.now() });
     this.onChange();
     return id;
   }
@@ -109,6 +116,11 @@ export class Sessions {
     const session = this.sessions.get(cookieOf(cookieHeader)) ?? null;
     if (session && used) session.used = this.now();
     return session;
+  }
+
+  // Whether this sign-in has not ended.
+  isLive(session) {
+    return this.sessions.get(session?.id) === session;
   }
 
   end(session) {

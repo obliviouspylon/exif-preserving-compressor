@@ -74,7 +74,8 @@
     <section id="view-upload" class="view-section active">
       <div class="source-tabs" role="tablist" aria-label="Photo source">
         <button type="button" role="tab" id="source-tab-local" aria-selected="true" aria-controls="source-local">Local files</button>
-        <button type="button" role="tab" id="source-tab-immich" aria-selected="false" aria-controls="source-immich" tabindex="-1">Immich library</button>
+        <button type="button" role="tab" id="source-tab-immich" aria-selected="false" aria-controls="source-immich" tabindex="-1">Replace photos</button>
+        <button type="button" role="tab" id="source-tab-video" aria-selected="false" aria-controls="source-video" tabindex="-1">Replace videos</button>
       </div>
       <div id="source-local" role="tabpanel" aria-labelledby="source-tab-local">
       <div class="card upload-card">
@@ -127,8 +128,8 @@
       <div id="source-immich" role="tabpanel" aria-labelledby="source-tab-immich" hidden>
         <div class="card immich-card">
           <form id="immich-connect-form" class="immich-form" novalidate>
-            <h2 class="immich-heading">Connect to Immich</h2>
-            <p class="muted">Read only. Browsing, previews and downloads never change your library.</p>
+            <h2 class="immich-heading">Replace photos in Immich</h2>
+            <p class="muted">Connect, choose photos from your library, and review each smaller copy. Nothing changes in Immich until you confirm the replacement.</p>
 
             <p id="immich-mode-note" class="immich-mode-note" role="status"></p>
 
@@ -146,12 +147,12 @@
               <input id="immich-api-key" class="immich-input" type="password" autocomplete="off" spellcheck="false" aria-describedby="immich-key-note">
               <button type="button" id="immich-key-toggle" class="immich-secondary-btn" aria-pressed="false" aria-controls="immich-api-key">Show</button>
             </div>
-            <p id="immich-key-note" class="field-note">Kept in this tab's memory only and never saved, here or on the photo server. After a reload you enter it again. Create a key in Immich under Account settings, API keys, with asset.read, asset.view, asset.download, album.read and user.read. server.about and tag.read are optional. Replacing originals also needs asset.upload and face.read, and later steps need more. Use a separate key for that.</p>
+            <p id="immich-key-note" class="field-note">Kept in this tab's memory only and never saved, here or on the photo server. After a reload you enter it again. Create a key in Immich under Account settings, API keys, with asset.read, asset.view, asset.download, album.read and user.read. server.about and tag.read are optional. The list after you connect shows what replacing originals also needs. Without those permissions you can still browse and export.</p>
 
             <fieldset class="immich-fieldset">
               <legend class="immich-label">Connection type</legend>
-              <label class="immich-choice"><input type="radio" name="immich-mode" value="read" checked> Read only and export</label>
-              <label class="immich-choice"><input type="radio" name="immich-mode" value="replace"> Replace originals <span class="muted">(so far only uploads the new files, after you confirm)</span></label>
+              <label class="immich-choice"><input type="radio" name="immich-mode" value="replace" checked> Replace originals <span class="muted">(after you confirm)</span></label>
+              <label class="immich-choice"><input type="radio" name="immich-mode" value="read"> Read only and export</label>
             </fieldset>
 
             <div class="immich-actions">
@@ -182,15 +183,34 @@
           </div>
         </div>
       </div>
+
+      <div id="source-video" role="tabpanel" aria-labelledby="source-tab-video" hidden>
+        <div class="card immich-card"><div class="immich-form">
+          <h2 class="immich-heading">Replace videos in Immich</h2>
+          <p class="muted">A browser cannot compress videos well, so a program on your computer does it: the video tool. It has its own page, which shows only videos and opens in a new tab. You sign in to Immich there too, because this page never passes your API key on.</p>
+          <p id="video-status" class="immich-mode-note" role="status"></p>
+          <div class="immich-actions">
+            <a id="video-open-link" class="immich-primary-btn" href="http://localhost:8081/#immich" target="_blank" rel="noopener noreferrer">Open the video page</a>
+            <button type="button" id="video-check-btn" class="immich-secondary-btn">Check again</button>
+          </div>
+          <details id="video-start">
+            <summary>How to start the video tool</summary>
+            <p>It needs Node and ffmpeg on this computer. In PowerShell, in the folder of this app:</p>
+            <pre><code>$env:IMMICH_URL = "http://your-immich-server:2283"
+npm run video</code></pre>
+            <p><a href="https://github.com/obliviouspylon/exif-preserving-compressor/blob/main/video/README.md" target="_blank" rel="noopener noreferrer">Read how to set it up.</a></p>
+          </details>
+        </div></div>
+      </div>
     </section>
 
     <!-- ==========================================
-         IMMICH LIBRARY (GALLERY) VIEW
+         IMMICH LIBRARY (GALLERY) VIEW, photos only
          ========================================== -->
     <section id="view-gallery" class="view-section" aria-labelledby="gallery-title">
       <div class="gallery-header">
         <div>
-          <h2 id="gallery-title" class="immich-heading" tabindex="-1">Immich library</h2>
+          <h2 id="gallery-title" class="immich-heading" tabindex="-1">Photos in Immich</h2>
           <p id="gallery-connection" class="muted"></p>
         </div>
         <div class="gallery-header-actions">
@@ -207,13 +227,6 @@
           <form id="gallery-filter-form" novalidate>
             <h3 class="gallery-filter-title">Filters</h3>
             <p class="field-note">Fields marked <span aria-hidden="true">◐</span><span class="sr-only">with a half circle</span> apply only to the assets loaded so far.</p>
-
-            <label class="immich-label" for="gallery-media">Media</label>
-            <select id="gallery-media" name="media" class="immich-input">
-              <option value="IMAGE">Photos</option>
-              <option value="VIDEO">Videos</option>
-              <option value="ALL">Photos and videos</option>
-            </select>
 
             <label class="immich-label" for="gallery-album">Albums</label>
             <select id="gallery-album" name="albumIds" class="immich-input" multiple size="4" aria-describedby="gallery-album-note"></select>

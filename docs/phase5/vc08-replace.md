@@ -4,7 +4,7 @@ Date: 2026-12-25. `video/README.md` explains how to use it. It has run against t
 
 ## What it does
 
-The user signs in with "Allow replacing videos", approves copies, and confirms a list. For each video, one after the other:
+The user signs in, approves copies, and confirms a list. For each video, one after the other:
 
 1. The program checks that the copy is the file it compressed and tested, and that the original in Immich is still the one it downloaded.
 2. It uploads the copy as a new asset and downloads it again to compare the SHA-1.
@@ -19,7 +19,7 @@ If a step fails, the original stays where it is and the videos after it do not s
 
 - **The steps are those of the photo app** (`static/js/immich/replace-run.js`, `upload.js`, `copy-values.js`, `trash.js`), which ran on a real server with photos. `video/replace.mjs` prepares the record and gives them other functions for hashing and for reading a file back, because a video does not fit in memory.
 - **The journal is one file for each video**, in `users/<user ID>/journal/` of the working folder. Each step is on the disk before the request it is about. When a journal file cannot be read, that user's replacements stop.
-- **Only one sign-in option allows changes.** Without it, the client refuses every request that changes something, whatever the key allows.
+- **The key decides whether a sign-in may replace.** The page says which permissions a key lacks. Nothing that changes Immich is sent before the user confirms the list.
 - **The original stays in the working folder until the replacement is complete.** VC07 deleted it at approval. A video that was approved with that version has to be compressed again before it can be replaced.
 - **An approved copy whose video is gone or changed is kept.** The page says why, and offers to compress it again.
 - **"Find returned originals" of the photo app now looks at videos too**, and at an `.mp4` next to a `.mov` of the same name.
@@ -27,6 +27,24 @@ If a step fails, the original stays where it is and the videos after it do not s
 ## A fault found on the way
 
 Node's `fetch` kept the whole upload in memory: 3.3 GB for a file of 3 GB. It copies the body in case the server redirects. With redirects refused for uploads, the peak was 131 MB for a file of 1.5 GB. A test covers this.
+
+## What a review found
+
+A second review of the first version, by reading and by running it against the mock, found eleven problems. Each has a test now.
+
+| Problem | Now |
+|---|---|
+| An original could change while Immich made the preview, and go to the trash with that change missing on the copy. | Both videos are compared after the preview, right before the trash request. This also applies to photos. |
+| When Immich had lost the original, "Remove from list" deleted the last copy without a question. | "Save original", and a removal that names the consequence. |
+| A damaged list file cost the files of an unfinished replacement at the second start. | The journal protects them, and puts the video back in the list. |
+| A damaged journal made a started replacement look untouched and removable. | It stays marked as started. |
+| A `.m4v` probably ends with "another file type" on a real server. | It is uploaded as `.mp4`, like `.mov`. |
+| A comparison that can never match had no way out. | "Give up" keeps both videos. |
+| A video whose original was restored in Immich's own trash page could not be replaced again, and stopped the ones after it. | It can. |
+| After a change of `IMMICH_URL` the message was wrong. | It names the address the replacement started with. |
+| A run could use an older sign-in of the same user. | It uses the one that started it. |
+| "Compress again" after a late upload could leave two copies. | The tool looks for the earlier copy first and names it. |
+| An original restored halfway was reported as "Immich is unchanged". | It is reported as restored. |
 
 ## Checks
 

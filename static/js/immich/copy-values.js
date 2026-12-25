@@ -11,7 +11,7 @@ import { compareStack, joinStack, stackNow } from './stack.js';
 import { remoteBlockers } from './replace-plan.js';
 import { COPY_PERMISSIONS, missingPermissions } from './permissions.js';
 import { checksumToHex } from './verify-original.js';
-import { Halt, halting, isAbort, isGone, isRefusal } from './steps.js';
+import { Halt, halting, isAbort, isGone, isRefusal, ORIGINAL_GONE } from './steps.js';
 
 // Immich writes changed values into a sidecar file and then reads the photo
 // again in the background, which can take a while and can undo a value for a
@@ -214,14 +214,9 @@ export function explain({ missing, problems }) {
 export async function compareNow(c, job, assetId, memo) {
   const target = await readTarget(c, assetId);
   const problem = target ? targetProblem(c, job, target.asset) : 'The new asset is no longer in Immich.';
+  const source = await readTarget(c, job.source.assetId);
+  if (!source) throw new Halt('FAILED_SAFE', ORIGINAL_GONE, { stop: false });
   if (problem) throw new Halt('FAILED_SAFE', `${problem} The original was not changed.`, { stop: false });
-  let source;
-  try {
-    source = await read(c, job.source.assetId);
-  } catch (err) {
-    if (isGone(err)) throw new Halt('PAUSED', 'The original is no longer in Immich.', { stop: false });
-    throw err;
-  }
   [source.videoProblem, source.stack] = await Promise.all([liveProblem(c, job), stackNow(c.client, job, { signal: c.signal })]);
   const reasons = remoteBlockers(source.asset, { source: job.source }, c.scope.accountId);
   const albumProblem = await sharedAlbumProblem(c.client, source.albums, source.asset.id, { signal: c.signal });

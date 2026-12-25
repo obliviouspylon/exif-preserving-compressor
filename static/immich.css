@@ -225,6 +225,31 @@
   color: var(--accent);
 }
 
+a.immich-primary-btn {
+  text-decoration: none;
+}
+
+#video-status[data-status="running"] {
+  border-color: var(--accent);
+}
+
+#video-start summary {
+  cursor: pointer;
+}
+
+#video-start pre {
+  margin: 8px 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--bg);
+}
+
+#video-start a {
+  color: var(--accent);
+}
+
 .immich-server-address {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   overflow-wrap: anywhere;

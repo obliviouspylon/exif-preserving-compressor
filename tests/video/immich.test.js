@@ -266,6 +266,7 @@ test('after a restart or a sign-out, videos wait until their user signs in', asy
   await until(() => queue.jobs.every(j => j.status === 'ready'));
 
   // A new start of the server finds the finished work, and no session.
+  await queue.saving;
   writeFileSync(join(dir, 'users', OWNER, 'copies', 'left-over.mp4'), 'x');
   const next = new Queue({ dir, compress: async () => { throw new Error('not needed'); }, ...immichDownloads(sessions) });
   await next.load();

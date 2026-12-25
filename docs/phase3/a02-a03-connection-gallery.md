@@ -20,7 +20,7 @@ A key with any permission that can change the library gets a warning that recomm
 
 The key exists only inside the client module. The form field is cleared after a successful connection. "Remember the server address" stores only the address, under `immich.serverUrl` in localStorage. Disconnect aborts every request in flight, drops the key, and clears the gallery, its thumbnails and the selection. A test searches localStorage, sessionStorage, IndexedDB, cookies, the URL, the page HTML and the console for the key after connecting and after disconnecting.
 
-The "Replace originals" connection type allows uploads (`a09-upload.md`).
+Since 2026-12-25 the tab is called "Replace photos", the gallery shows photos only, and "Replace originals" is the default connection type. The tab "Replace videos" leads to the video tool (`../phase5/vc08-replace.md`). The "Replace originals" connection type allows uploads (`a09-upload.md`).
 
 ## Gallery (A03)
 

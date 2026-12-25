@@ -75,7 +75,7 @@ async function axeProblems(page) {
 
 async function openLibrary(page) {
   await page.goto(SERVER);
-  await page.getByRole('tab', { name: 'Immich library' }).click();
+  await page.getByRole('tab', { name: 'Replace photos' }).click();
   await page.locator('#immich-api-key').fill('test-read-key');
   await page.getByRole('button', { name: 'Test and connect' }).click();
   await page.getByRole('button', { name: 'Open library' }).click();

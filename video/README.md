@@ -45,8 +45,8 @@ npm run video
 ```
 
 1. Create an API key in Immich under Account settings, API keys, with the permissions `asset.read`, `asset.view`, `asset.download`, `album.read` and `user.read`.
-2. Click "Sign in to Immich" and paste the key. The program keeps it in memory only. It forgets the key when you sign out, after 30 minutes without use, and when it stops.
-3. Click "Add from Immich" and choose videos.
+2. Click "Replace videos in Immich" and paste the key. "Replace videos" on the start page of the photo app leads here too. The program keeps it in memory only. It forgets the key when you sign out, after 30 minutes without use, and when it stops.
+3. The library opens with your videos. Choose some and add them. "Add from Immich" opens it again.
 
 Each video is downloaded when its turn comes, and is used only when it matches the checksum that Immich records. Each user signs in with their own key and sees only their own videos.
 
@@ -59,12 +59,11 @@ After a restart, or when you have signed out, your videos wait until you sign in
 **This has not been tried on a real Immich server yet.** Use a test user and videos you can lose first, and check that AV1 plays on your devices.
 
 1. The API key also needs `asset.upload`, `asset.copy`, `asset.update`, `asset.delete`, `tag.read`, `tag.asset`, `album.update`, `sharedLink.read`, `face.read`, `face.update` and `face.create`. Videos in stacks need `stack.read` and `stack.update`, and videos in shared albums need `activity.read`.
-2. Sign in with "Allow replacing videos" checked.
-3. Approve copies, click "Replace ... approved videos in Immich", and confirm.
+2. Approve copies, click "Replace ... approved videos in Immich", and confirm.
 
 Each copy is uploaded as a new video and gets the date, location, description, albums, tags and people of the original. The original goes to the Immich trash only after both were compared. The trash must be on in Immich. "Restore original" takes it out of the trash again, as long as Immich has not emptied it.
 
-If something fails, the original stays where it is. "Finish replacing" goes on from there, also after a restart. Keep the working folder until every replacement is finished: it holds the record of each step.
+If something fails, the original stays where it is. "Finish replacing" goes on from there, also after a restart. When it fails the same way each time, "Give up" ends the replacement, and Immich then has both videos. If Immich has lost the original meanwhile, "Save original" downloads the copy from the working folder. Keep the working folder until every replacement is finished: it holds the record of each step.
 
 A phone that still has a video and backs up to Immich may upload the original again after Immich has emptied the trash. "Find returned originals" on the library page of the photo app finds such videos.
 

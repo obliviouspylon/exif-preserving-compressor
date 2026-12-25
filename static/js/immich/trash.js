@@ -9,7 +9,7 @@ import { TRASH_PERMISSIONS, missingPermissions } from './permissions.js';
 import { stackNow } from './stack.js';
 import { newAssetId } from './journal.js';
 import { ensureMark } from './origin-mark.js';
-import { Halt, context, guarded, halting, inTurn, isAbort, isGone } from './steps.js';
+import { Halt, context, guarded, halting, inTurn, isAbort, isGone, ORIGINAL_GONE } from './steps.js';
 
 // How often to look whether a request with a lost answer has worked.
 const READ_WAITS = [2000, 5000, 10000];
@@ -100,7 +100,7 @@ export async function resumeTrash(c, job) {
     const unclear = async () => { if (at.state !== 'NEEDS_RECONCILIATION') at = await c.step(at, 'NEEDS_RECONCILIATION'); };
     if (where === 'gone') {
       await unclear();
-      throw new Halt('FAILED_SAFE', 'The original is no longer in Immich, not even in the trash. This browser still has a copy. Save it now if you need it.');
+      throw new Halt('FAILED_SAFE', ORIGINAL_GONE);
     }
     if (where === 'live') {
       if (at.state === 'TRASHED') at = await c.step(at, 'RESTORE_REQUIRED');
@@ -129,11 +129,6 @@ async function trashLocked(c, id) {
     const problem = trashProblem(c.client.state(), await c.client.trashSettings({ signal: c.signal }));
     if (problem) return { ok: false, stop: true, job, message: problem };
     const assetId = newAssetId(job);
-    const memo = {};
-    const diff = await compareNow(c, job, assetId, memo);
-    if (diff.missing.length || diff.problems.length) {
-      throw new Halt('PAUSED', `The two photos differ now, so the original stays. ${explain(diff)}`, { stop: false });
-    }
     // Immich can only make this picture when it can read the new file.
     const waits = job.source.mime.startsWith('video/') ? [...VIDEO_PREVIEW_WAITS] : [];
     for (;;) {
@@ -145,6 +140,13 @@ async function trashLocked(c, id) {
         if (!waits.length) throw new Halt('PAUSED', `Immich shows no preview of the new photo, so the original stays. ${err.message}`, { stop: false });
         await c.wait(waits.shift(), c.signal);
       }
+    }
+
+    // After the wait for the preview, because Immich can change meanwhile.
+    const memo = {};
+    const diff = await compareNow(c, job, assetId, memo);
+    if (diff.missing.length || diff.problems.length) {
+      throw new Halt('PAUSED', `The two photos differ now, so the original stays. ${explain(diff)}`, { stop: false });
     }
 
     // The original's checksum, to recognise it when a phone uploads it again.

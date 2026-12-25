@@ -12,6 +12,8 @@ services:
     environment:
       - PORT=${PORT:-8080}
       - HOST=0.0.0.0
+      # The port of the video tool, for the link to its page.
+      - VIDEO_PORT=${VIDEO_PORT:-8081}
       # Your Immich server, as this container reaches it. Without it the app
       # runs and the Immich tab says no Immich server is set.
       - IMMICH_URL=${IMMICH_URL:-}

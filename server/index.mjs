@@ -15,6 +15,7 @@ import { serveStatic, SECURITY_HEADERS } from './static-files.mjs';
 import { proxyImmich, PREFIX } from './immich-proxy.mjs';
 import { checkExifTool, resolveExifTool } from './exiftool.mjs';
 import { createMetadataEngine } from './metadata.mjs';
+import { videoRunning } from './video-status.mjs';
 import { handleMetadata, METADATA_PREFIX } from './metadata-routes.mjs';
 
 export const APP_ID = 'exif-preserving-compressor';
@@ -40,6 +41,11 @@ export function createPhotoServer(config, { fetchImpl, exiftool, metadataEngine 
       if (path === '/api/status') {
         if (req.method !== 'GET') return void res.writeHead(405, { Allow: 'GET', ...SECURITY_HEADERS }).end();
         const text = JSON.stringify(statusBody(config, exiftool));
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+        return void res.end(text);
+      }
+      if (path === '/api/video-status' && req.method === 'GET') {
+        const text = JSON.stringify({ running: await videoRunning(config.videoPort), port: config.videoPort });
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
         return void res.end(text);
       }

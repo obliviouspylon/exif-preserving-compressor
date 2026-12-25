@@ -13,8 +13,9 @@ const KEY = 'test-read-key';
 
 async function connect(page, key = KEY, { app = APP } = {}) {
   await page.goto(app);
-  await page.getByRole('tab', { name: 'Immich library' }).click();
+  await page.getByRole('tab', { name: 'Replace photos' }).click();
   await expect(page.getByRole('button', { name: 'Test and connect' })).toBeEnabled();
+  await page.getByRole('radio', { name: 'Read only and export' }).check();
   await page.locator('#immich-api-key').fill(key);
   await page.getByRole('button', { name: 'Test and connect' }).click();
 }

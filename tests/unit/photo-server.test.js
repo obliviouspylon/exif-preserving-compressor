@@ -4,7 +4,9 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { startMockImmich, uuid } from '../helpers/mock-immich.js';
+import { createServer as createHttpServer } from 'node:http';
 import { createPhotoServer, statusBody } from '../../server/index.mjs';
+import { VIDEO_APP_ID } from '../../server/video-status.mjs';
 import { parseImmichUrl, readConfig } from '../../server/config.mjs';
 import { errorKind } from '../../server/immich-proxy.mjs';
 import { ROUTES, matchRoute } from '../../static/js/immich/routes.js';
@@ -54,6 +56,22 @@ test('IMMICH_URL: http and https are accepted, a trailing /api is dropped, crede
   assert.equal(readConfig({}).host, '127.0.0.1');
   assert.equal(readConfig({ PORT: '9000', HOST: '0.0.0.0' }).port, 9000);
   assert.throws(() => readConfig({ PORT: 'abc' }));
+});
+
+test('the video tool: the photo server says only whether it runs and on which port', async () => {
+  const ask = env => withServer(env, async origin => (await fetch(`${origin}/api/video-status`)).json());
+  const none = await closedPort();
+  assert.deepEqual(await ask({ VIDEO_PORT: String(none) }), { running: false, port: none });
+  for (const [body, running] of [[JSON.stringify({ app: VIDEO_APP_ID, more: 1 }), true], ['{"app":"other"}', false], ['<html>', false], ['x'.repeat(5000), false]]) {
+    const other = createHttpServer((req, res) => res.end(req.url === '/api/status' ? body : ''));
+    await new Promise(r => other.listen(0, '127.0.0.1', r));
+    const { port } = other.address();
+    assert.deepEqual(await ask({ VIDEO_PORT: String(port) }), { running, port });
+    other.closeAllConnections();
+    await new Promise(r => other.close(r));
+  }
+  assert.equal(readConfig({}).videoPort, 8081);
+  assert.throws(() => readConfig({ VIDEO_PORT: '0x' }));
 });
 
 test('the route list: UUIDs only in paths, and each method separately', () => {

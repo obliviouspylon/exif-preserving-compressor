@@ -17,11 +17,13 @@ function show(id, text) {
 }
 
 // Whether this sign-in may replace videos, and whether that runs now.
+export let signedIn = false;
 export let canReplace = false;
 export let replacing = false;
 
 // The state the server sends with every answer.
 export function render({ configured, url, message, account, replacing: runs }) {
+  signedIn = !!account;
   canReplace = !!account?.canReplace;
   replacing = !!runs;
   $('immich-choose').hidden = !account;
@@ -98,10 +100,23 @@ async function load(more = false) {
   showSelection();
 }
 
+function openLibrary() {
+  picked.clear();
+  $('library').showModal();
+  load();
+}
+
+// The photo page's "Replace videos" opens this page with #immich.
+export function openFromLink(signedIn) {
+  if (location.hash !== '#immich') return;
+  history.replaceState(null, '', location.pathname);
+  $(signedIn ? 'immich-choose' : 'sign-in-open').click();
+}
+
 export function setUp({ state, added }) {
   onState = state;
   onAdded = added;
-  $('sign-in-open').addEventListener('click', () => { show('sign-in-problem', null); $('sign-in-key').value = ''; $('sign-in-replace').checked = false; $('replace-permissions').hidden = true; $('sign-in-dialog').showModal(); });
+  $('sign-in-open').addEventListener('click', () => { show('sign-in-problem', null); $('sign-in-key').value = ''; $('sign-in-dialog').showModal(); });
   $('sign-in-dialog').addEventListener('close', () => { $('sign-in-key').value = ''; });
   $('sign-in-form').addEventListener('submit', async e => {
     e.preventDefault();
@@ -110,21 +125,22 @@ export function setUp({ state, added }) {
     $('sign-in').disabled = true;
     show('sign-in-problem', null);
     try {
-      const result = await post('sign-in', { key, replace: $('sign-in-replace').checked });
+      const result = await post('sign-in', { key });
       $('sign-in').disabled = false;
       onState(result.state);
+      // Straight to the library, unless earlier videos wait for a decision.
+      if (!result.state.jobs?.some(j => j.fromImmich)) openLibrary();
     } catch (err) {
       $('sign-in').disabled = false;
       show('sign-in-problem', err.message);
       $('sign-in-key').focus();
     }
   });
-  $('sign-in-replace').addEventListener('change', () => { $('replace-permissions').hidden = !$('sign-in-replace').checked; });
   $('sign-out').addEventListener('click', async () => {
     picked.clear();
     try { onState((await post('sign-out', {})).state); } catch (e) { onAdded({ problem: e.message }); }
   });
-  $('immich-choose').addEventListener('click', () => { picked.clear(); $('library').showModal(); load(); });
+  $('immich-choose').addEventListener('click', openLibrary);
   $('library-filters').addEventListener('submit', e => e.preventDefault());
   // A new filter keeps the chosen videos. The button counts them all.
   for (const id of ['library-sort', 'library-min', 'library-seconds', 'library-from', 'library-to']) $(id).addEventListener('change', () => load());

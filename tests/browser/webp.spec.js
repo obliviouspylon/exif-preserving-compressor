@@ -100,7 +100,7 @@ test('a WebP in Immich is replaced, and opened again it is marked as compressed 
   try {
     const open = async () => {
       await page.goto(`${photo.origin}/`);
-      await page.getByRole('tab', { name: 'Immich library' }).click();
+      await page.getByRole('tab', { name: 'Replace photos' }).click();
       await page.getByRole('radio', { name: /^Replace originals/ }).check();
       await page.locator('#immich-api-key').fill('full');
       await page.getByRole('button', { name: 'Test and connect' }).click();

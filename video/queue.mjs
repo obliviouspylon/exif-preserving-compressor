@@ -8,8 +8,9 @@
 // until it is replaced in Immich (replace.mjs) or taken off the list.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, isAbsolute, join } from 'node:path';
+import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { basename, dirname, extname, isAbsolute, join, parse } from 'node:path';
+import { isUncommitted } from '../static/js/immich/replace-plan.js';
 import { WaitError } from './download.mjs';
 import { copyPath, FileError, isVideo } from './files.mjs';
 import { publish } from './pipeline.mjs';
@@ -23,6 +24,7 @@ const MAX_WAITING = 1000;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const FINISHED = ['ready', 'kept', 'approved', 'rejected', 'replaced'];
 // Started in Immich, and not at an end.
+const DONE_WITH_FILES = ['COMPLETE', 'RESTORED'];
 const isOpen = job => ['waiting', 'working'].includes(job.replace?.status) || (!!job.replace?.started && !job.replace.final);
 
 const visible = (job, user) => !job.owner || job.owner === user;
@@ -65,14 +67,33 @@ export class Queue {
     this.revision++;
   }
 
+  // The IDs of an owner's videos whose files a replacement still needs, from
+  // the journal. The list may have lost them. Null when it cannot be read.
+  async journaled(owner) {
+    const dir = join(this.users, owner, 'journal');
+    try {
+      const names = await readdir(dir).catch(e => { if (e.code === 'ENOENT') return []; throw e; });
+      const records = await Promise.all(names.filter(f => f.endsWith('.json')).map(async f => JSON.parse(await readFile(join(dir, f), 'utf8'))));
+      return new Set(records.filter(r => !isUncommitted(r.state) && !DONE_WITH_FILES.includes(r.state)).map(r => r.videoId));
+    } catch {
+      return null;
+    }
+  }
+
   async sweep() {
     const wanted = new Set(this.jobs.flatMap(j => [
       ...(j.status === 'ready' || (j.owner && j.status === 'approved') ? [this.copyOf(j)] : []),
       ...(j.owner && ['ready', 'approved'].includes(j.status) ? [this.originalOf(j)] : []),
     ]));
     const owners = await readdir(this.users);
-    for (const folder of [this.dir, ...owners.map(o => join(this.users, o))].flatMap(d => [join(d, 'copies'), join(d, 'originals')])) {
-      for (const name of await readdir(folder).catch(() => [])) if (!wanted.has(join(folder, name))) await rm(join(folder, name), { force: true }).catch(() => {});
+    for (const owner of [null, ...owners]) {
+      const needed = owner === null ? new Set() : await this.journaled(owner);
+      if (!needed) continue;
+      for (const folder of ['copies', 'originals'].map(d => join(owner === null ? this.dir : join(this.users, owner), d))) {
+        for (const name of await readdir(folder).catch(() => [])) {
+          if (!wanted.has(join(folder, name)) && !needed.has(parse(name).name)) await rm(join(folder, name), { force: true }).catch(() => {});
+        }
+      }
     }
   }
 
@@ -111,7 +132,13 @@ export class Queue {
     this.revision++;
     const text = JSON.stringify(this.jobs);
     this.saving = this.saving.then(async () => {
-      await writeFile(`${this.file}.new`, text);
+      const file = await open(`${this.file}.new`, 'w');
+      try {
+        await file.writeFile(text);
+        await file.sync();
+      } finally {
+        await file.close();
+      }
       await rename(`${this.file}.new`, this.file);
     }).catch(e => { console.error(`The list could not be saved: ${e.message}`); });
     return this.saving;
@@ -293,10 +320,12 @@ export class Queue {
 
   // Takes a video off the list. The original stays, and so does an approved
   // copy next to it. An Immich video's copy in the working folder is deleted.
-  async remove(id, user) {
+  // lastCopy: the user knows that Immich does not have the original any more.
+  async remove(id, user, { lastCopy = false } = {}) {
     const job = this.find(id, user);
     if (job.status === 'running' || job.busy) throw new FileError('Stop this video first.');
     if (isOpen(job)) throw new FileError('Finish the replacement of this video in Immich first.');
+    if (job.replace?.originalGone && !lastCopy) throw new FileError(`Immich no longer has the original of ${job.name}. Save it first, then confirm the removal.`);
     this.jobs.splice(this.jobs.indexOf(job), 1);
     this.discard(job);
     await this.changed();

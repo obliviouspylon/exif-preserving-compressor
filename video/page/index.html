@@ -16,7 +16,7 @@
     <h1>Video Compressor</h1>
     <p class="app-tagline muted">Runs on this computer. Your originals stay until you replace them in Immich.</p>
     <div class="account">
-      <button type="button" id="sign-in-open" class="nav-btn">Sign in to Immich</button>
+      <button type="button" id="sign-in-open" class="nav-btn">Replace videos in Immich</button>
       <span id="account" hidden><span id="account-name"></span> <button type="button" id="sign-out" class="nav-btn">Sign out</button></span>
     </div>
   </header>
@@ -89,7 +89,7 @@
 
   <dialog id="sign-in-dialog" aria-labelledby="sign-in-title">
     <div class="dialog-head">
-      <h2 id="sign-in-title">Sign in to Immich</h2>
+      <h2 id="sign-in-title">Replace videos in Immich</h2>
       <button type="button" class="nav-btn" data-close>Close</button>
     </div>
     <p id="sign-in-server"></p>
@@ -99,9 +99,7 @@
       <button id="sign-in" class="main-btn">Sign in</button>
     </form>
     <p id="sign-in-problem" class="notice notice-error" role="alert" hidden></p>
-    <label><input type="checkbox" id="sign-in-replace" form="sign-in-form" /> Allow replacing videos</label>
-    <p class="muted">Create a key in Immich under Account settings, API keys, with these permissions: asset.read, asset.view, asset.download, album.read and user.read. With them the video tool only reads from Immich.</p>
-    <p class="muted" id="replace-permissions" hidden>To replace videos, the key also needs: asset.upload, asset.copy, asset.update, asset.delete, tag.read, tag.asset, album.update, sharedLink.read, face.read, face.update and face.create. For videos in stacks: stack.read and stack.update. For videos in shared albums: activity.read. Nothing changes in Immich until you confirm it.</p>
+    <p class="muted">Create a key in Immich under Account settings, API keys, with these permissions: asset.read, asset.view, asset.download, album.read and user.read. To replace videos, it also needs: asset.upload, asset.copy, asset.update, asset.delete, tag.read, tag.asset, album.update, sharedLink.read, face.read, face.update and face.create. For videos in stacks: stack.read and stack.update. For videos in shared albums: activity.read. Nothing changes in Immich until you confirm it.</p>
     <p class="muted">The key stays in the memory of the video tool. It is forgotten when you sign out, after 30 minutes without use, and when the tool stops.</p>
   </dialog>
 

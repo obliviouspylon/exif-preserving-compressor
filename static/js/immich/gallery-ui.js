@@ -674,7 +674,6 @@ sortSelect.addEventListener('change', () => {
 function readFilters() {
   const data = new FormData(filterForm);
   return {
-    media: data.get('media'),
     albumIds: [...albumSelect.selectedOptions].map(o => o.value),
     noAlbum: data.has('noAlbum'),
     minMB: data.get('minMB') || '',

@@ -102,10 +102,10 @@ export async function findReturned(options = {}) {
       byId.set(a.id, sha1);
       const name = a.originalFileName.toLowerCase();
       byName.set(name, [...(byName.get(name) ?? []), a.id]);
-      const [, base, ext] = /^(.*)\.(png|jpg|webp|mov|mp4)$/.exec(name) ?? [];
+      const [, base, ext] = /^(.*)\.(png|jpg|webp|mov|m4v|mp4)$/.exec(name) ?? [];
       if (ext) {
         const same = converted.get(base) ?? { source: false, others: [] };
-        if (ext === 'png' || ext === 'mov') same.source = true;
+        if (['png', 'mov', 'm4v'].includes(ext)) same.source = true;
         else same.others.push(a.id);
         converted.set(base, same);
       }

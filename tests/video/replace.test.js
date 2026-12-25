@@ -64,7 +64,7 @@ async function setUp(options = {}) {
       },
       ...immichDownloads(sessions),
     });
-    replacements = new Replacements({ queue, sessions, wait: async (ms, signal) => { signal?.throwIfAborted(); } });
+    replacements = new Replacements({ queue, sessions, wait: async (ms, signal) => { signal?.throwIfAborted(); await world.onWait?.(ms); } });
     await queue.load();
     await replacements.recover();
     const server = createVideoServer({ queue, sessions, replacements, still: async () => Buffer.from('png') });
@@ -80,7 +80,7 @@ async function setUp(options = {}) {
         world.seen.push(text);
         return { status: res.status, json: JSON.parse(text) };
       };
-      return { send, signIn: (key = 'full-secret', replace = true) => send('sign-in', { key, replace }) };
+      return { send, signIn: (key = 'full-secret') => send('sign-in', { key }) };
     } });
   };
   await world.boot();
@@ -148,9 +148,9 @@ test('without the right sign-in, permission or trash nothing is sent', async () 
   const [job] = w.queue.jobs;
   assert.match((await w.replace(b)).json.message, /trash is off/);
   const reader = w.browser();
-  await reader.signIn('full-secret', false);
-  assert.match((await w.replace(reader)).json.message, /read only/);
-  await reader.signIn('read-secret', true);
+  const { account } = (await reader.signIn('read-secret')).json.state.immich;
+  assert.equal(account.canReplace, false);
+  assert.match(account.warnings.join(' '), /can compress videos but not replace them.*asset\.upload/);
   assert.match((await w.replace(reader)).json.message, /also needs: asset\.upload/);
   const friend = w.browser();
   await friend.signIn('friend-secret');
@@ -352,4 +352,201 @@ test('the photo app finds an original video that a phone uploaded again', async 
   assert.deepEqual(pairs.map(p => [p.returnedId, p.keptId, p.reasons]), [[uuid('asset', 9), w.added()[0].dto.id, []]]);
   assert.equal((await trashReturned(pairs, options))[0].ok, true);
   assert.equal(w.inMock(9).dto.isTrashed, true);
+});
+
+// The cases below were found by a review of the first version.
+const gone = (w, i) => w.mock.state.assets.splice(w.mock.state.assets.indexOf(w.inMock(i)), 1);
+
+test('an original that changes while Immich makes the preview stays', async () => {
+  const w = await setUp();
+  const b = await w.approve(2);
+  w.mock.setFault('GET /assets/{id}/thumbnail', { status: 404 });
+  w.onWait = () => {
+    if (!w.mock.requests.some(r => r.route === 'GET /assets/{id}/thumbnail')) return;
+    w.inMock(2).dto.exifInfo.description = 'Added meanwhile';
+    w.mock.clearFaults();
+  };
+  await w.replace(b);
+  const [job] = w.queue.jobs;
+  assert.equal(w.inMock(2).dto.exifInfo.description, 'Added meanwhile', 'the preview was waited for');
+  assert.equal(job.replace.status, 'attention');
+  assert.match(job.replace.message, /differ now/);
+  assert.equal(w.deletes(), 0);
+  await w.replace(b);
+  assert.equal(job.status, 'replaced');
+  assert.equal(w.added()[0].dto.exifInfo.description, 'Added meanwhile');
+});
+
+test('when Immich lost the original, the last copy can be saved and is not removed by accident', async () => {
+  for (const when of ['before the trash', 'after the trash request']) {
+    const w = await setUp();
+    const b = await w.approve(1);
+    const [job] = w.queue.jobs;
+    w.mock.setFault(when === 'before the trash' ? 'PUT /tags/assets' : 'DELETE /assets', { status: 500 });
+    await w.replace(b);
+    w.mock.clearFaults();
+    gone(w, 1);
+    await w.replace(b);
+    assert.equal(job.replace.originalGone, true, `${when}: ${job.replace.message}`);
+    assert.match(job.replace.message, /The working folder still has a copy/);
+    assert.equal((await b.send('remove', { id: job.id })).status, 409);
+    await w.close();
+    await w.boot();
+    const again = w.browser();
+    await again.signIn();
+    assert.ok(existsSync(w.queue.originalOf(w.queue.jobs[0])), 'also after a restart');
+    assert.equal((await again.send('remove', { id: job.id, lastCopy: true })).status, 200);
+  }
+});
+
+test('a lost list does not cost the files of an unfinished replacement', async () => {
+  const w = await setUp();
+  let b = await w.approve(1, 2);
+  w.mock.setFault('PUT /assets/copy', { status: 500 });
+  await w.replace(b);
+  await w.close();
+  writeFileSync(join(w.dir, 'queue.json'), '');
+  for (let i = 0; i < 2; i++) { await w.boot(); await w.close(); }
+  await w.boot();
+  assert.deepEqual(w.queue.jobs.map(j => [j.assetId, j.status, j.replace.status, j.replace.started]), [[uuid('asset', 1), 'approved', 'attention', true]]);
+  w.mock.clearFaults();
+  b = w.browser();
+  await b.signIn();
+  await w.replace(b);
+  assert.equal(w.queue.jobs[0].status, 'replaced', w.queue.jobs[0].replace.message);
+  assert.equal(w.added().length, 1);
+});
+
+test('a journal that cannot be read does not make a started replacement look untouched', async () => {
+  const w = await setUp();
+  const b = await w.approve(1);
+  w.mock.setFault('PUT /assets/copy', { status: 500 });
+  await w.replace(b);
+  await w.close();
+  writeFileSync(filesIn(join(w.dir, 'users', OWNER, 'journal'))[0], '{');
+  await w.boot();
+  const c = w.browser();
+  await c.signIn();
+  await w.replace(c);
+  const [job] = w.queue.jobs;
+  assert.deepEqual([job.replace.status, job.replace.started], ['attention', true]);
+  for (const action of ['remove', 'again', 'give-up']) assert.notEqual((await c.send(action, { id: job.id })).status, 200, action);
+  assert.ok(existsSync(w.queue.originalOf(job)));
+});
+
+test('.m4v and .mov are uploaded as .mp4', async () => {
+  const w = await setUp();
+  w.mock.state.assets.push(w.mock.state.makeAsset(video(5, { name: 'v5.m4v', mime: 'video/x-m4v' })));
+  const b = await w.approve(5, 2);
+  await w.replace(b);
+  assert.deepEqual(w.queue.jobs.map(j => j.status), ['replaced', 'replaced'], w.queue.jobs[0].replace.message);
+  assert.deepEqual(w.added().map(a => a.dto.originalFileName), ['v5.mp4', 'v2.mp4']);
+});
+
+test('a replacement that can never match can be ended', async () => {
+  const w = await setUp();
+  const b = await w.approve(1);
+  const [job] = w.queue.jobs;
+  w.mock.setFault('PUT /assets/copy', { status: 500 });
+  await w.replace(b);
+  w.mock.clearFaults();
+  w.added()[0].dto.exifInfo.model = 'Another camera';
+  for (let i = 0; i < 2; i++) await w.replace(b);
+  assert.match(job.replace.message, /other camera values/);
+  assert.equal(job.replace.canGiveUp, true);
+  assert.equal((await b.send('give-up', { id: job.id })).status, 200);
+  assert.equal(job.replace.final, true);
+  assert.match(job.replace.message, /You ended this replacement/);
+  assert.deepEqual([w.deletes(), w.inMock(1).dto.isTrashed, w.added().length], [0, false, 1]);
+  assert.equal((await b.send('remove', { id: job.id })).status, 200);
+});
+
+test('a video whose original was restored in Immich can be replaced again', async () => {
+  const w = await setUp();
+  let b = await w.approve(1);
+  await w.replace(b);
+  assert.equal((await b.send('remove', { id: w.queue.jobs[0].id })).status, 200);
+  w.inMock(1).dto.isTrashed = false;
+  w.added()[0].dto.isTrashed = true;
+  w.mock.state.assets.splice(w.mock.state.assets.indexOf(w.added()[0]), 1);
+  b = await w.approve(1, 2);
+  await w.replace(b);
+  assert.deepEqual(w.queue.jobs.map(j => j.status), ['replaced', 'replaced'], w.queue.jobs[0].replace?.message);
+});
+
+test('another IMMICH_URL is named as the reason', async () => {
+  const w = await setUp();
+  const b = await w.approve(1);
+  w.mock.setFault('PUT /assets/copy', { status: 500 });
+  await w.replace(b);
+  await w.close();
+  const [file] = filesIn(join(w.dir, 'users', OWNER, 'journal'));
+  const record = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...record, server: 'http://old-name:2283' }));
+  await w.boot();
+  w.mock.clearFaults();
+  const c = w.browser();
+  await c.signIn();
+  await w.replace(c);
+  const [job] = w.queue.jobs;
+  assert.match(job.replace.message, /IMMICH_URL set to http:\/\/old-name:2283/);
+  assert.deepEqual([job.replace.status, job.replace.started, w.deletes()], ['attention', true, 0]);
+});
+
+test('a run uses the sign-in that started it', async () => {
+  const w = await setUp();
+  await w.browser().signIn();
+  const [older] = w.sessions.sessions.values();
+  const b = await w.approve(1);
+  // Any use of it would fail.
+  older.client = { disconnect() {} };
+  await w.replace(b);
+  assert.equal(w.queue.jobs[0].status, 'replaced', w.queue.jobs[0].replace.message);
+  assert.equal(w.sessions.sessions.size, 2);
+});
+
+test('a copy that arrives late is not doubled after compressing again', async () => {
+  const w = await setUp();
+  const b = await w.approve(1);
+  const [job] = w.queue.jobs;
+  w.mock.setFault('POST /assets', { loseAnswer: true });
+  const [session] = w.sessions.sessions.values();
+  const { client } = session;
+  session.client = { ...client, state: client.state, findByChecksum: async () => null };
+  await w.replace(b);
+  const first = w.added()[0];
+  w.mock.clearFaults();
+  session.client = client;
+  assert.equal(job.replace.status, 'kept', job.replace.message);
+  // The new encode has other bytes.
+  const compress = w.queue.compress;
+  w.queue.compress = async o => { const r = await compress(o); appendFileSync(o.output, 'again'); return r; };
+  assert.equal((await b.send('again', { id: job.id })).status, 200);
+  await until(() => job.status === 'ready');
+  await b.send('approve', { id: job.id });
+  await w.replace(b);
+  assert.match(job.replace.message, /arrived in Immich after all/);
+  assert.equal(w.added().length, 1);
+  first.dto.isTrashed = true;
+  await w.replace(b);
+  assert.equal(job.status, 'replaced', job.replace.message);
+});
+
+test('an original restored in Immich halfway is said to be restored', async () => {
+  const w = await setUp();
+  const b = await w.approve(1);
+  const [job] = w.queue.jobs;
+  // The check after the trash request cannot reach Immich.
+  const [session] = w.sessions.sessions.values();
+  const { client } = session;
+  session.client = { ...client, state: client.state, trashAsset: async id => { await client.trashAsset(id); w.mock.setFault('GET /faces', { status: 500 }); } };
+  await w.replace(b);
+  assert.equal(w.inMock(1).dto.isTrashed, true);
+  assert.equal(job.replace.status, 'attention');
+  assert.equal(job.replace.canGiveUp, false, 'the original is in the trash');
+  w.mock.clearFaults();
+  w.inMock(1).dto.isTrashed = false;
+  await w.replace(b);
+  assert.deepEqual([job.replace.status, job.replace.final], ['restored', true], job.replace.message);
+  assert.match(job.replace.message, /Both videos are in Immich/);
 });

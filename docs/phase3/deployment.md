@@ -32,6 +32,7 @@ All settings are environment variables.
 | `PORT` | 8080 | Listening port |
 | `HOST` | `127.0.0.1` | Listening address. Set `0.0.0.0` in a container |
 | `IMMICH_URL` | none | Your Immich server, for example `http://immich-server:2283`. Without it the app runs, and the Immich tab says the server has no Immich address |
+| `VIDEO_PORT` | 8081 | Port of the video tool on the same computer. "Replace videos" on the start page looks for it there and links to it |
 | `EXIFTOOL_DIR` | none | The unpacked ExifTool folder from exiftool.org, run as `perl <folder>/exiftool`. See "ExifTool" below |
 | `EXIFTOOL_PATH` | none | An ExifTool program to run directly, such as the Windows `exiftool.exe` |
 

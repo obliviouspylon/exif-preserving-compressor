@@ -80,12 +80,21 @@ export class JournalStore {
     return this.inTurn(() => structuredClone([...this.records.values()].filter(r => sameScope(r, scope)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))));
   }
 
+  // The latest record of every video.
+  all() {
+    return this.inTurn(() => structuredClone([...new Map([...this.records.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(r => [r.videoId, r])).values()]));
+  }
+
+  // False when a replacement of the same original is not finished.
   stage(record) {
     return this.inTurn(async () => {
       const earlier = [...this.records.values()].filter(r => sameScope(r, record) && r.source.assetId === record.source.assetId);
-      if (earlier.some(r => !isRemovable(r.state))) throw new Error('A replacement of this video already started.');
-      for (const r of earlier) await this.delete(r.id);
+      // The caller has just read the original, and it is not in the trash. So
+      // the user restored it after a finished replacement.
+      if (earlier.some(r => !isRemovable(r.state) && r.state !== 'COMPLETE')) return false;
+      for (const r of earlier) if (isRemovable(r.state)) await this.delete(r.id);
       await this.write(record);
+      return true;
     });
   }
 
