@@ -211,7 +211,7 @@ test.describe('gallery', () => {
     await expect(page.locator('.gallery-filters')).toBeVisible();
   });
 
-  test('details drawer shows Immich values, albums and tags; browsing sends only reads, with the key and without cookies', async ({ page, request }) => {
+  test('details drawer shows Immich values, albums and tags; browsing sends only reads, with the key and without cookies @chromium', async ({ page, request }) => {
     const started = Date.now();
     await openLibrary(page);
     await page.getByRole('button', { name: /^Details: scene\.jpg / }).click();
@@ -271,7 +271,7 @@ test.describe('gallery', () => {
     }
   });
 
-  test('paging: pages load as the grid scrolls, and Load all fetches the rest', async ({ page }) => {
+  test('paging: pages load as the grid scrolls, and Load all fetches the rest @chromium', async ({ page }) => {
     await openLibrary(page, LARGE_APP);
     await expect(page.locator('#gallery-status')).toContainText('250 assets loaded so far');
     // The default format filter is local, so the note says what it covers.
@@ -323,7 +323,7 @@ test.describe('download into the compressor', () => {
     await expect(page.locator('#queue-list .queue-source')).toHaveText(['Immich', 'Immich']);
   });
 
-  test('the library can be reached from the compressor and the summary, and the photos there stay @compress', async ({ page }) => {
+  test('the library can be reached from the compressor and the summary, and the photos there stay @compress @chromium', async ({ page }) => {
     await openLibrary(page);
     await expect(page.getByRole('button', { name: /^Return to compressor/ })).toBeHidden();
     await select(page, 'scene.jpg');
@@ -361,7 +361,7 @@ test.describe('download into the compressor', () => {
     await expect(page.locator('#wizard-library-btn')).toBeHidden();
   });
 
-  test('damaged downloads are refused and listed, and nothing reaches the queue @compress', async ({ page }) => {
+  test('damaged downloads are refused and listed, and nothing reaches the queue @compress @chromium', async ({ page }) => {
     // On this mock orient_6.jpg drops the connection and p3_scene.jpg has a
     // flipped byte (playwright.config.js, --damage).
     await openLibrary(page, LARGE_APP);

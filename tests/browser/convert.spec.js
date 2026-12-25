@@ -156,7 +156,7 @@ test('a transparent PNG needs a background colour for JPEG and is scored against
   expect(parseFloat(await page.locator('#analysis-score strong').textContent())).toBeGreaterThan(50);
 });
 
-test('Cancel keeps the PNG, and going back to PNG drops an accepted conversion @compress', async ({ page }) => {
+test('Cancel keeps the PNG, and going back to PNG drops an accepted conversion @compress @chromium', async ({ page }) => {
   await addFiles(page, [{ name: 'shot.png', buffer: screenshotPng() }]);
   await page.selectOption('#output-format', 'image/jpeg');
   await expect(page.locator('#convert-confirm-btn')).toBeEnabled();
@@ -199,7 +199,7 @@ test('WebP: offered only where the canvas encodes it, with metadata chunks and d
   for (const fourcc of ['ICCP', 'EXIF', 'XMP ']) expect(webp.includes(Buffer.from(fourcc, 'latin1'))).toBe(true);
 });
 
-test('the batch converts the pending PNGs it can and lists the one it cannot @compress', async ({ page }) => {
+test('the batch converts the pending PNGs it can and lists the one it cannot @compress @chromium', async ({ page }) => {
   await addFiles(page, [
     fixturePath('viewer', 'scene.jpg'),
     { name: 'shot.png', buffer: screenshotPng() },

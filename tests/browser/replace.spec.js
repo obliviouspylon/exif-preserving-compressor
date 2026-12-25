@@ -115,7 +115,7 @@ test('an approved photo is checked, stored and still there after a reload @compr
   await expect(page.locator('#view-gallery')).toBeVisible();
 });
 
-test('changing the decision drops the prepared file, and a blocked photo says why @compress', async ({ page }) => {
+test('changing the decision drops the prepared file, and a blocked photo says why @compress @chromium', async ({ page }) => {
   test.setTimeout(150_000);
   await openLibrary(page);
   await importPhotos(page, ['scene.jpg', 'orient_6.jpg']);
@@ -138,7 +138,7 @@ test('changing the decision drops the prepared file, and a blocked photo says wh
   await expect(page.locator('#replace-totals')).toContainText('Kept as they are1 photo');
 });
 
-test('originals and the journal can be saved, and an import restores the records @compress', async ({ page, context }) => {
+test('originals and the journal can be saved, and an import restores the records @compress @chromium', async ({ page, context }) => {
   test.setTimeout(150_000);
   await prepareScene(page);
   const readiness = page.locator('#replace-readiness');
@@ -217,7 +217,7 @@ test('the store keeps files byte for byte, and a failed step writes nothing @com
   });
 });
 
-test('a read-only connection says why it cannot replace, and the details can stay open @compress', async ({ page }) => {
+test('a read-only connection says why it cannot replace, and the details can stay open @compress @chromium', async ({ page }) => {
   test.setTimeout(120_000);
   await openLibrary(page);
   await importPhotos(page, ['scene.jpg']);
@@ -234,7 +234,7 @@ test('a read-only connection says why it cannot replace, and the details can sta
   await expect(page.locator('#summary-details')).toHaveAttribute('open', '');
 });
 
-test('disconnecting closes the page and hides the list @compress', async ({ page }) => {
+test('disconnecting closes the page and hides the list @compress @chromium', async ({ page }) => {
   test.setTimeout(120_000);
   await prepareScene(page);
   await page.evaluate(async () => (await import('./js/immich/client.js')).immich.disconnect());
@@ -403,7 +403,7 @@ test.describe('upload', () => {
     expect(mock.writes.slice(-2).map(w => w.route)).toEqual(['DELETE /assets', 'POST /trash/restore/assets']);
   });
 
-  test('Phase 4 end to end: Immich\'s date and place are written into the file, and the photo in Immich holds them @compress', async ({ page }) => {
+  test('Phase 4 end to end: Immich\'s date and place are written into the file, and the photo in Immich holds them @compress @chromium', async ({ page }) => {
     test.skip(!existsSync(`${EXIFTOOL}/exiftool`), 'ExifTool is not in .cache/tools');
     test.setTimeout(150_000);
     await photo.close();
@@ -430,7 +430,7 @@ test.describe('upload', () => {
     expect(replaced.dto.exifInfo).toMatchObject({ latitude: 38.7, description: 'Harbour at dusk', rating: 4 });
   });
 
-  test('an answer lost with the connection is resolved after a reload, without a second upload @compress', async ({ page }) => {
+  test('an answer lost with the connection is resolved after a reload, without a second upload @compress @chromium', async ({ page }) => {
     test.setTimeout(150_000);
     let sent = 0;
     await page.route('**/api/immich/assets', async route => {
@@ -567,7 +567,7 @@ test.describe('upload', () => {
     await expect(fresh).toHaveCount(1);
   });
 
-  test('a PNG is replaced by its JPEG @compress', async ({ page }) => {
+  test('a PNG is replaced by its JPEG @compress @chromium', async ({ page }) => {
     await openLibrary(page, connection);
     await importPhotos(page, ['alpha_scene.png']);
     await page.selectOption('#output-format', 'image/jpeg');
@@ -586,7 +586,7 @@ test.describe('upload', () => {
     await expect(page.locator('#history-rows tr')).toContainText('alpha_scene.png');
   });
 
-  test('the text in a PNG goes into the description when it is converted @compress', async ({ page }) => {
+  test('the text in a PNG goes into the description when it is converted @compress @chromium', async ({ page }) => {
     test.skip(!existsSync(`${EXIFTOOL}/exiftool`), 'ExifTool is not in .cache/tools');
     await photo.close();
     photo = await startPhotoServer(mock.origin, { exiftoolDir: EXIFTOOL });
@@ -700,7 +700,7 @@ test('the list of replaced photos opens from the library and shows fifteen on a 
   await expect(page.locator('#view-gallery')).toBeVisible();
 });
 
-test('an accepted original leaves the compressor on the way to the library, without a replacement @compress', async ({ page }) => {
+test('an accepted original leaves the compressor on the way to the library, without a replacement @compress @chromium', async ({ page }) => {
   await openLibrary(page);
   await importPhotos(page, ['scene.jpg', 'orient_6.jpg']);
   await page.locator('.filmstrip-item[aria-label^="orient_6.jpg,"]').click();

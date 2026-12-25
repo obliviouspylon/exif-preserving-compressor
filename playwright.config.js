@@ -37,6 +37,11 @@ const photoServer = (port, immichPort) => ({
 // Screenshots differ between browser engines, so one engine is compared.
 const SCREENSHOTS = /ux-baseline/;
 
+// Tests whose result comes from a server, ExifTool or plain logic, not from
+// the browser, carry @chromium in their title and run there only. Each feature
+// keeps tests that run in every browser.
+const CHROMIUM_ONLY = /@chromium/;
+
 export default defineConfig({
   testDir: 'tests/browser',
   outputDir: 'test-results',
@@ -56,6 +61,7 @@ export default defineConfig({
     {
       name: 'firefox',
       testIgnore: SCREENSHOTS,
+      grepInvert: CHROMIUM_ONLY,
       use: {
         ...devices['Desktop Firefox'],
         // The repository sits under %APPDATA%. Firefox's content sandbox blocks
@@ -69,7 +75,7 @@ export default defineConfig({
       testIgnore: SCREENSHOTS,
       // The compressor draws in OffscreenCanvas inside its worker, which
       // Playwright's Windows WebKit build does not have.
-      grepInvert: /@compress/,
+      grepInvert: [/@compress/, CHROMIUM_ONLY],
       use: { ...devices['Desktop Safari'] },
     },
   ],

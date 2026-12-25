@@ -223,7 +223,7 @@ test('server mode: changes go into the compressed photo, are checked, and reach 
   expect(tags['IFD0:Make']).toBe('FixtureCam');
 });
 
-test('server mode: a kept original stays byte for byte, and bad values are refused before anything is written @compress', async ({ page }) => {
+test('server mode: a kept original stays byte for byte, and bad values are refused before anything is written @compress @chromium', async ({ page }) => {
   const path = fixturePath('phase0', 'jpeg_srgb_icc.jpg');
   await openInCompressor(page, SERVER, path);
   const panel = page.locator('#metadata-panel');
@@ -247,7 +247,7 @@ test('server mode: a kept original stays byte for byte, and bad values are refus
 });
 
 // M05: the optimizer's trials carry the metadata changes.
-test('server mode: the optimizer writes the changes once, and its recommendation equals a direct write @compress', async ({ page, request }) => {
+test('server mode: the optimizer writes the changes once, and its recommendation equals a direct write @compress @chromium', async ({ page, request }) => {
   test.setTimeout(90_000); // An optimization and three checked writes.
   const writes = [];
   page.on('request', r => { if (r.url().endsWith('/api/metadata/write')) writes.push(r); });
@@ -303,7 +303,7 @@ test('server mode: the optimizer writes the changes once, and its recommendation
   expect(Buffer.from(entry.data).subarray(map.start, map.start + map.size).equals(gain)).toBe(true);
 });
 
-test('server mode: new metadata changes drop the optimizer\'s recommendation @compress', async ({ page }) => {
+test('server mode: new metadata changes drop the optimizer\'s recommendation @compress @chromium', async ({ page }) => {
   test.setTimeout(60_000);
   await openInCompressor(page, SERVER, fixturePath('phase0', 'jpeg_srgb_icc.jpg'));
   await scoreReady(page);
@@ -322,7 +322,7 @@ for (const [name, compressTag, field, value, tag, expected] of [
   ['jpeg_srgb_icc.jpg', ' @compress', 'Latitude and longitude', '10, 20', 'GPS:GPSLatitude', 10],
   ['png_icc.png', '', 'Capture date and time', '2024-01-02T03:04:05', 'XMP-exif:DateTimeOriginal', '2024:01:02 03:04:05'],
 ]) {
-  test(`server mode: metadata-only keeps the picture of ${name} and writes the change${compressTag}`, async ({ page, request }) => {
+  test(`server mode: metadata-only keeps the picture of ${name} and writes the change${compressTag} @chromium`, async ({ page, request }) => {
     test.setTimeout(60_000);
     const path = fixturePath('phase0', name);
     const original = readFileSync(path);
@@ -364,7 +364,7 @@ for (const [name, compressTag, field, value, tag, expected] of [
   });
 }
 
-test('server mode: a plan this format cannot hold fails with the reason, and discarding it brings the candidate back; axe finds no problems in the panel', async ({ page }) => {
+test('server mode: a plan this format cannot hold fails with the reason, and discarding it brings the candidate back; axe finds no problems in the panel @chromium', async ({ page }) => {
   test.setTimeout(60_000);
   await openInCompressor(page, SERVER, fixturePath('phase0', 'png_icc.png'));
   const panel = page.locator('#metadata-panel');
@@ -391,7 +391,7 @@ test('server mode: a plan this format cannot hold fails with the reason, and dis
   expect(await axeProblems(page)).toEqual([]);
 });
 
-test('server mode: Immich\'s values can be written into a photo opened from Immich, without writing to Immich @compress', async ({ page, request }) => {
+test('server mode: Immich\'s values can be written into a photo opened from Immich, without writing to Immich @compress @chromium', async ({ page, request }) => {
   await openLibrary(page);
   await page.getByRole('checkbox', { name: 'Select scene.jpg', exact: true }).check();
   await page.getByRole('button', { name: 'Open in compressor' }).click();
@@ -414,7 +414,7 @@ test('server mode: Immich\'s values can be written into a photo opened from Immi
 // .cache/local-fixtures/phone.jpg to run this.
 const PHONE = fileURLToPath(new URL('../../.cache/local-fixtures/phone.jpg', import.meta.url));
 
-test('server mode: a real phone photo keeps its camera and maker tags through compression and a date and location write @compress', async ({ page, request }) => {
+test('server mode: a real phone photo keeps its camera and maker tags through compression and a date and location write @compress @chromium', async ({ page, request }) => {
   test.skip(!existsSync(PHONE), 'No local phone photo in .cache/local-fixtures');
   test.setTimeout(120_000);
   await openInCompressor(page, SERVER, PHONE);

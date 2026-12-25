@@ -148,7 +148,7 @@ for (const [name, path] of [['transparent', alpha], ['ICC-tagged', fixturePath('
   });
 }
 
-test('animated PNGs and oversized images are refused before encoding @compress', async ({ page }) => {
+test('animated PNGs and oversized images are refused before encoding @compress @chromium', async ({ page }) => {
   const r = await withRunner(page, alpha, 'image/png', async ({ makeRunner }) => {
     const msg = async over => makeRunner(undefined, over).then(() => null, e => e.message);
     return {
@@ -213,7 +213,7 @@ test('Balanced optimization recommends a verified candidate within budget @compr
   expect(r.encoder).toMatch(/^canvas-convertToBlob\|/);
 });
 
-test('a detailed image that fails at the highest quality gets no recommendation, nor does a cancelled run @compress', async ({ page }) => {
+test('a detailed image that fails at the highest quality gets no recommendation, nor does a cancelled run @compress @chromium', async ({ page }) => {
   // scene.jpg scores about 72 at quality 85, so nothing up to 85 meets Balanced.
   const r = await withRunner(page, scene, 'image/jpeg', async ({ item, policyMod, load }) => {
     const { optimizeImage } = await load('/js/optimizer/controller.js');
@@ -318,7 +318,7 @@ test.describe('optimizer panel', () => {
     expect(await page.locator('#optimizer-candidates-body tr').count()).toBeGreaterThan(2);
   });
 
-  test('an accepted compressed file is kept until the user loads the recommendation @compress', async ({ page }) => {
+  test('an accepted compressed file is kept until the user loads the recommendation @compress @chromium', async ({ page }) => {
     await openWizard(page, gradient);
     await expect(page.locator('#accept-compressed-btn')).toBeEnabled();
     await page.click('#accept-compressed-btn');
@@ -334,7 +334,7 @@ test.describe('optimizer panel', () => {
     await expect(page.locator('#wizard-quality-slider')).not.toHaveValue('82');
   });
 
-  test('settings: an old colour limit is not used, a preset is saved for the next visit, and invalid values are explained @compress', async ({ page }) => {
+  test('settings: an old colour limit is not used, a preset is saved for the next visit, and invalid values are explained @compress @chromium', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('optimizer-policy-v1', JSON.stringify({ minScore: 75, preset: 'custom', maxMeanRgbError: 3 })));
     await openWizard(page, gradient);
     await page.click('#optimizer-settings summary');
@@ -353,7 +353,7 @@ test.describe('optimizer panel', () => {
     await expect(page.locator('#optimizer-errors')).toContainText('Quality range');
   });
 
-  test('no qualifying result keeps the current candidate @compress', async ({ page }) => {
+  test('no qualifying result keeps the current candidate @compress @chromium', async ({ page }) => {
     await openWizard(page, scene);
     const keyBefore = await container(page).getAttribute('data-analysis-key');
     await page.click('#optimize-btn');
@@ -421,7 +421,7 @@ test.describe('batch optimization', () => {
     await expect(page.locator('#complete-wizard-btn')).toBeVisible();
   });
 
-  test('Accept All Optimal goes on after a photo that fails, and says so @compress', async ({ page }) => {
+  test('Accept All Optimal goes on after a photo that fails, and says so @compress @chromium', async ({ page }) => {
     await openWizard(page, [scene, gradient]);
     await page.evaluate(async () => {
       const { state } = await import('./js/state.js');
@@ -436,7 +436,7 @@ test.describe('batch optimization', () => {
     await expect(page.locator('#accept-status')).toContainText('1 photo accepted. Could not be compressed: gradient_800.jpg. 1 photo left to review.', { timeout: 60_000 });
   });
 
-  test('an image the user has decided is never queued @compress', async ({ page }) => {
+  test('an image the user has decided is never queued @compress @chromium', async ({ page }) => {
     await openWizard(page, [scene, orient6]);
     await expect(page.locator('#accept-original-btn')).toBeEnabled();
     await page.click('#accept-original-btn');
@@ -523,7 +523,7 @@ function csvLine(line) {
   return out;
 }
 
-test('a run finishes into its own image after navigation, and the report records it @compress', async ({ page }) => {
+test('a run finishes into its own image after navigation, and the report records it @compress @chromium', async ({ page }) => {
   test.setTimeout(180_000);
   const ready = () => expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
   const thumb = name => page.locator(`.filmstrip-item[aria-label^="${name},"]`);
@@ -571,7 +571,7 @@ test('a run finishes into its own image after navigation, and the report records
   expect(second[col('candidateFromOptimizer')]).toBe('false');
 });
 
-test('a different metadata plan is a different trial: new cache key, bytes counted after reinsertion @compress', async ({ page }) => {
+test('a different metadata plan is a different trial: new cache key, bytes counted after reinsertion @compress @chromium', async ({ page }) => {
   const r = await withRunner(page, orient6, 'image/jpeg', async ({ makeRunner, item }) => {
     const full = makeRunner();
     // The same image with its APP1 segments dropped from the plan.
@@ -592,7 +592,7 @@ test('a different metadata plan is a different trial: new cache key, bytes count
   expect(r.bytes[0] - r.bytes[1]).toBeGreaterThanOrEqual(r.app1);
 });
 
-test('a trial whose file was dropped is encoded again before its full check @compress', async ({ page }) => {
+test('a trial whose file was dropped is encoded again before its full check @compress @chromium', async ({ page }) => {
   const r = await withRunner(page, scene, 'image/jpeg', async ({ makeRunner, trials }) => {
     trials.setMaxBlobs(4);
     const runner = await makeRunner();
@@ -613,7 +613,7 @@ test('a trial whose file was dropped is encoded again before its full check @com
   expect(r).toEqual({ dropped: true, same: true, score: expect.any(Number), held: true, extraEncodes: 1, cached: true });
 });
 
-test('Thorough re-encodes an evicted winner and checks it is the same bytes @compress', async ({ page }) => {
+test('Thorough re-encodes an evicted winner and checks it is the same bytes @compress @chromium', async ({ page }) => {
   test.setTimeout(120_000);
   const r = await withRunner(page, gradient, 'image/jpeg', async ({ item, trials, policyMod, load }) => {
     trials.setMaxBlobs(4);

@@ -97,7 +97,7 @@ test('the optimizer searches with MozJPEG and its file is the one shown @compres
   expect(csv).toContain('mozjpeg|jsquash-jpeg-1.6.0|4:2:0');
 });
 
-test('switching the encoder drops the optimizer result and the approval, and each encoder keeps its own quality limit @compress', async ({ page }) => {
+test('switching the encoder drops the optimizer result and the approval, and each encoder keeps its own quality limit @compress @chromium', async ({ page }) => {
   await open(page, [scene]);
   const slider = page.locator('#wizard-quality-slider');
   await page.click('#optimize-btn');
@@ -127,7 +127,7 @@ test('switching the encoder drops the optimizer result and the approval, and eac
   await expect(page.locator('#optimizer-policy-summary')).toContainText('quality 40 to 88');
 });
 
-test('a PNG shows the setting only when converted to JPEG, and then uses it @compress', async ({ page }) => {
+test('a PNG shows the setting only when converted to JPEG, and then uses it @compress @chromium', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('compressor-jpeg-encoder', 'mozjpeg'));
   await open(page, [png]);
   await expect(page.locator('#mozjpeg-row')).toBeHidden();
@@ -141,7 +141,7 @@ test('a PNG shows the setting only when converted to JPEG, and then uses it @com
   expect(isProgressive(Buffer.from(zip[0].data))).toBe(true);
 });
 
-test('when MozJPEG cannot load, the photo says so and the browser encoder still works @compress', async ({ page }) => {
+test('when MozJPEG cannot load, the photo says so and the browser encoder still works @compress @chromium', async ({ page }) => {
   await page.context().route('**/mozjpeg_enc.wasm', route => route.abort());
   await open(page, [scene]);
   await box(page).setChecked(true);
