@@ -431,8 +431,19 @@ dialog::backdrop {
   height: min(760px, 94vh);
 }
 
-#sign-in-dialog {
-  width: min(560px, 96vw);
+#sign-in-dialog,
+#replace-dialog {
+  width: min(600px, 96vw);
+}
+
+.replace-steps {
+  padding-left: 24px;
+  display: grid;
+  gap: 4px;
+}
+
+#library-seconds {
+  width: 5em;
 }
 
 #library-files label {

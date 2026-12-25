@@ -1,8 +1,8 @@
 # Video compression tool
 
-Makes smaller copies of video files on this computer. It never changes or deletes an original. The photo app does not need it.
+Makes smaller copies of videos. It never changes or deletes an original file on this computer. In Immich, it moves an original to the trash only after you confirm a replacement. The photo app does not need it.
 
-There is a page to choose, compare and approve videos, and a command for whole folders. The page can also take videos from an Immich server. It only reads from Immich.
+There is a page to choose, compare and approve videos, and a command for whole folders. The page can also take videos from an Immich server, and replace them there.
 
 ## Set up
 
@@ -50,9 +50,23 @@ npm run video
 
 Each video is downloaded when its turn comes, and is used only when it matches the checksum that Immich records. Each user signs in with their own key and sees only their own videos.
 
-An approved copy stays in the program's working folder, and "Save copy" downloads it. Immich does not change: replacing the video there comes later. "Remove from list" deletes the copy.
+An approved copy stays in the program's working folder, and "Save copy" downloads it. "Remove from list" deletes the copy. Nothing changes in Immich until you replace a video.
 
 After a restart, or when you have signed out, your videos wait until you sign in again. When Immich does not answer, the list pauses.
+
+## Replace videos in Immich
+
+**This has not been tried on a real Immich server yet.** Use a test user and videos you can lose first, and check that AV1 plays on your devices.
+
+1. The API key also needs `asset.upload`, `asset.copy`, `asset.update`, `asset.delete`, `tag.read`, `tag.asset`, `album.update`, `sharedLink.read`, `face.read`, `face.update` and `face.create`. Videos in stacks need `stack.read` and `stack.update`, and videos in shared albums need `activity.read`.
+2. Sign in with "Allow replacing videos" checked.
+3. Approve copies, click "Replace ... approved videos in Immich", and confirm.
+
+Each copy is uploaded as a new video and gets the date, location, description, albums, tags and people of the original. The original goes to the Immich trash only after both were compared. The trash must be on in Immich. "Restore original" takes it out of the trash again, as long as Immich has not emptied it.
+
+If something fails, the original stays where it is. "Finish replacing" goes on from there, also after a restart. Keep the working folder until every replacement is finished: it holds the record of each step.
+
+A phone that still has a video and backs up to Immich may upload the original again after Immich has emptied the trash. "Find returned originals" on the library page of the photo app finds such videos.
 
 ## The command
 

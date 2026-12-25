@@ -1,6 +1,6 @@
 # Videos from Immich, read only: tickets VC02 and VC07
 
-Date: 2026-12-25. `video/README.md` explains how to use it. This finishes the sign-in of VC02 and adds the video list and the download of VC07. Nothing here changes Immich. Replacing videos is VC08.
+Date: 2026-12-25. `video/README.md` explains how to use it. This finishes the sign-in of VC02 and adds the video list and the download of VC07. Nothing here changes Immich. Replacing videos is [VC08](vc08-replace.md).
 
 ## What it does
 
@@ -14,7 +14,7 @@ Date: 2026-12-25. `video/README.md` explains how to use it. This finishes the si
 - **A video is downloaded when its turn comes**, so a long list does not fill the disk. The download needs free space of three times the video's size.
 - **Signing out during a download puts the video back in the list.** The spec let a running job keep its own reference to the key. Without one, the key is gone as soon as the user signs out. A compression that already runs does not need the key and goes on.
 - **The list pauses when Immich does not answer or the disk is full**, because the next videos would fail for the same reason. A fault in one video fails only that video.
-- **An approved copy stays in the working folder** until the user removes it from the list. It can be saved from the page. VC08 will upload it.
+- **An approved copy stays in the working folder** until the user removes it from the list or replaces the video in Immich. It can be saved from the page.
 - **The server still answers only this computer.** The rules of the spec for other computers (`VIDEO_HOST`, `TRUSTED_PROXY`, the `Secure` cookie, refusing sign-in over plain HTTP) come when that is opened. The page also lists the folders of this computer, which must not become reachable from others.
 - **Ten failed sign-ins in five minutes stop further attempts.** The count is for the whole server, because all requests come from this computer.
 - **Videos that are offered with a reason instead of a checkbox:** other users' videos, external libraries, videos edited in Immich, and files other than MP4 and MOV. The video parts of live photos are not listed.

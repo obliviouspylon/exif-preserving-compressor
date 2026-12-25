@@ -16,8 +16,14 @@ function show(id, text) {
   $(id).hidden = !text;
 }
 
+// Whether this sign-in may replace videos, and whether that runs now.
+export let canReplace = false;
+export let replacing = false;
+
 // The state the server sends with every answer.
-export function render({ configured, url, message, account }) {
+export function render({ configured, url, message, account, replacing: runs }) {
+  canReplace = !!account?.canReplace;
+  replacing = !!runs;
   $('immich-choose').hidden = !account;
   $('sign-in-open').hidden = !!account;
   $('account').hidden = !account;
@@ -27,6 +33,7 @@ export function render({ configured, url, message, account }) {
   show('immich-warnings', account?.warnings.join(' '));
   // Signed out, also from another tab or after 30 minutes.
   if (!account && $('library').open) $('library').close();
+  if (!canReplace && $('replace-dialog').open) $('replace-dialog').close();
   if (account && $('sign-in-dialog').open) $('sign-in-dialog').close();
 }
 
@@ -68,7 +75,7 @@ async function load(more = false) {
   if (!more) { shown = []; next = null; $('library-files').replaceChildren(); }
   $('library-more').disabled = true;
   $('library-status').textContent = 'Reading the library.';
-  const query = new URLSearchParams({ sort: $('library-sort').value, minMB: $('library-min').value, takenFrom: $('library-from').value, takenTo: $('library-to').value });
+  const query = new URLSearchParams({ sort: $('library-sort').value, minMB: $('library-min').value, minSeconds: $('library-seconds').value, takenFrom: $('library-from').value, takenTo: $('library-to').value });
   if (more) query.set('cursor', next);
   try {
     const page = await get(`immich-videos?${query}`);
@@ -80,7 +87,7 @@ async function load(more = false) {
     next = page.next;
     show('library-problem', null);
     $('library-files').append(...videos.map(row));
-    $('library-status').textContent = shown.length ? `${count(shown.length, 'video')} shown${next ? ', and there are more' : ''}.` : 'No videos match.';
+    $('library-status').textContent = shown.length ? `${count(shown.length, 'video')} shown${next ? ', and there are more' : ''}.` : next ? 'No match so far. "Show more" looks further.' : 'No videos match.';
   } catch (e) {
     if (mine !== asked) return;
     $('library-status').textContent = '';
@@ -94,7 +101,7 @@ async function load(more = false) {
 export function setUp({ state, added }) {
   onState = state;
   onAdded = added;
-  $('sign-in-open').addEventListener('click', () => { show('sign-in-problem', null); $('sign-in-key').value = ''; $('sign-in-dialog').showModal(); });
+  $('sign-in-open').addEventListener('click', () => { show('sign-in-problem', null); $('sign-in-key').value = ''; $('sign-in-replace').checked = false; $('replace-permissions').hidden = true; $('sign-in-dialog').showModal(); });
   $('sign-in-dialog').addEventListener('close', () => { $('sign-in-key').value = ''; });
   $('sign-in-form').addEventListener('submit', async e => {
     e.preventDefault();
@@ -103,7 +110,7 @@ export function setUp({ state, added }) {
     $('sign-in').disabled = true;
     show('sign-in-problem', null);
     try {
-      const result = await post('sign-in', { key });
+      const result = await post('sign-in', { key, replace: $('sign-in-replace').checked });
       $('sign-in').disabled = false;
       onState(result.state);
     } catch (err) {
@@ -112,6 +119,7 @@ export function setUp({ state, added }) {
       $('sign-in-key').focus();
     }
   });
+  $('sign-in-replace').addEventListener('change', () => { $('replace-permissions').hidden = !$('sign-in-replace').checked; });
   $('sign-out').addEventListener('click', async () => {
     picked.clear();
     try { onState((await post('sign-out', {})).state); } catch (e) { onAdded({ problem: e.message }); }
@@ -119,7 +127,7 @@ export function setUp({ state, added }) {
   $('immich-choose').addEventListener('click', () => { picked.clear(); $('library').showModal(); load(); });
   $('library-filters').addEventListener('submit', e => e.preventDefault());
   // A new filter keeps the chosen videos. The button counts them all.
-  for (const id of ['library-sort', 'library-min', 'library-from', 'library-to']) $(id).addEventListener('change', () => load());
+  for (const id of ['library-sort', 'library-min', 'library-seconds', 'library-from', 'library-to']) $(id).addEventListener('change', () => load());
   $('library-more').addEventListener('click', () => load(true));
   $('library-all').addEventListener('change', () => {
     for (const v of shown) if (!v.reason && !v.inList) { if ($('library-all').checked) picked.set(v.id, v); else picked.delete(v.id); }
@@ -145,4 +153,24 @@ export function setUp({ state, added }) {
       showSelection();
     }
   });
+}
+
+// Asks before videos are replaced. start() runs when the user confirms.
+export async function confirmReplace(jobs, start) {
+  const before = jobs.reduce((n, j) => n + j.result.bytes, 0);
+  const after = jobs.reduce((n, j) => n + j.result.newBytes, 0);
+  $('replace-what').textContent = `${count(jobs.length, 'video')}, ${size(before)} now and ${size(after)} afterwards. ${jobs.length > 1 ? 'They are replaced one after the other.' : jobs[0].name}`;
+  $('replace-start').textContent = `Replace ${count(jobs.length, 'video')}`;
+  $('replace-start').disabled = true;
+  $('replace-start').onclick = () => { $('replace-dialog').close(); start(); };
+  show('replace-problem', null);
+  $('replace-dialog').showModal();
+  try {
+    const { problem, days } = await get('replace-check');
+    show('replace-problem', problem);
+    if (days) $('replace-trash').textContent = `The original goes to the Immich trash. Immich deletes it from there after ${count(days, 'day')}.`;
+    $('replace-start').disabled = !!problem;
+  } catch (e) {
+    show('replace-problem', e.message);
+  }
 }

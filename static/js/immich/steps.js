@@ -7,8 +7,10 @@ import { sameScope, scopeOf } from './replace-plan.js';
 import { withAssetLock } from './browser-guards.js';
 import { sleep } from './wait.js';
 
+// files: how to hash a stored file and read one back from Immich, for files
+// too large for memory (video/replace.mjs). upload.js has the defaults.
 export function context(options) {
-  const { client = defaultClient, store = defaultStore, wait = sleep, lock = withAssetLock, onStage = () => {}, now = Date.now, signal } = options;
+  const { client = defaultClient, store = defaultStore, wait = sleep, lock = withAssetLock, onStage = () => {}, now = Date.now, files = {}, signal } = options;
   const scope = scopeOf(client.state());
   if (!scope) throw new Error('Not connected to Immich.');
   const step = async (job, state, detail) => {
@@ -17,7 +19,7 @@ export function context(options) {
     return next;
   };
   const stored = async id => (await store.jobs(scope)).find(j => j.id === id) ?? null;
-  return { client, store, wait, lock, now, signal, scope, step, stored };
+  return { client, store, wait, lock, now, files, signal, scope, step, stored };
 }
 
 export const isAbort = err => err?.name === 'AbortError';

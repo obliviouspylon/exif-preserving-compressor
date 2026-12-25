@@ -2,13 +2,15 @@
 // tested in tests/video; here a prepared copy takes its place.
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { READ_ONLY_PERMISSIONS, startMockImmich } from '../helpers/mock-immich.js';
 import { videoTools } from '../helpers/video-tools.js';
 import { parseImmichUrl } from '../../server/config.mjs';
+import { COPY_PERMISSIONS } from '../../static/js/immich/permissions.js';
 import { Sessions } from '../../video/immich.mjs';
+import { Replacements } from '../../video/replace.mjs';
 import { Queue } from '../../video/queue.mjs';
 import { createStills, createVideoServer, immichDownloads } from '../../video/server.mjs';
 import { run } from '../../video/tools.mjs';
@@ -35,7 +37,8 @@ const test = base.extend({
     const tool = { folder, gate: Promise.resolve() };
     const clip = readFileSync(join(clips.dir, 'original.mp4'));
     const mock = tool.mock = await startMockImmich({
-      keys: { 'page-key': { name: 'Page', permissions: READ_ONLY_PERMISSIONS } },
+      uploads: true,
+      keys: { 'page-key': { name: 'Page', permissions: READ_ONLY_PERMISSIONS }, 'full-key': { name: 'Full', permissions: [...READ_ONLY_PERMISSIONS, 'asset.upload', ...COPY_PERMISSIONS, 'asset.delete', 'stack.read', 'stack.update', 'activity.read'] } },
       // More than one page of 60. The files differ, as Immich has no doubles.
       library: { albums: [], tags: [], stacks: [], assets: Array.from({ length: 65 }, (_, i) => ({ n: i + 1, name: i === 64 ? 'edited.mp4' : `trip-${i + 1}.mp4`, bytes: Buffer.concat([clip, Buffer.alloc(8 * (i + 1))]), mime: 'video/mp4', type: 'VIDEO', duration: 2000, isEdited: i === 64, taken: `2024-05-01T12:${String(i % 60).padStart(2, '0')}:00.000Z` })) },
     });
@@ -48,12 +51,14 @@ const test = base.extend({
         onProgress({ step: 'Encoding at quality 30', done: 0.5 });
         await tool.gate;
         if (basename(input) === 'c.mp4') return { status: 'kept', reason: 'A copy of the same quality would not be smaller enough.' };
-        copyFileSync(join(clips.dir, 'copy.mp4'), output);
+        // Different videos have different copies.
+        writeFileSync(output, Buffer.concat([readFileSync(join(clips.dir, 'copy.mp4')), Buffer.alloc(statSync(input).size % 1000)]));
         return { status: 'compressed', bytes: statSync(input).size, newBytes: statSync(output).size, score: 61.2, codec: 'h264', frames: 60, samples: [{ frame: 10, score: 70 }, { frame: 40, score: 61.2 }] };
       },
     });
     await queue.load();
-    const server = createVideoServer({ queue, sessions, still: createStills(clips.tools), warnings: [] });
+    const replacements = new Replacements({ queue, sessions, wait: async () => {} });
+    const server = createVideoServer({ queue, sessions, replacements, still: createStills(clips.tools), warnings: [] });
     await new Promise(r => { server.listen(0, '127.0.0.1', r); });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await use(tool);
@@ -263,4 +268,48 @@ test('Immich: sign in, choose videos, compare, approve, save and sign out', asyn
   await expect(page.getByRole('button', { name: 'Sign in to Immich' })).toBeVisible();
   expect(tool.sessions.sessions.size).toBe(0);
   expect(tool.mock.writes).toEqual([]);
+});
+
+test('Immich: replace approved videos, finish one that stopped, and restore an original', async ({ page, tool }) => {
+  await page.getByRole('button', { name: 'Sign in to Immich' }).click();
+  await page.getByLabel('Allow replacing videos').check();
+  await expect(page.locator('#replace-permissions')).toBeVisible();
+  await page.getByLabel('API key').fill('full-key');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Add from Immich' }).click();
+  await page.getByLabel(/trip-60\.mp4/).check();
+  await page.getByLabel(/trip-61\.mp4/).check();
+  await page.getByRole('button', { name: /^Add 2 videos/ }).click();
+  await expect(page.locator('[data-status="ready"]')).toHaveCount(2);
+  page.once('dialog', d => d.accept());
+  await page.getByRole('button', { name: 'Approve all 2 to review' }).click();
+  await expect(page.locator('[data-status="approved"]')).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Replace 2 approved videos in Immich' }).click();
+  await expect(page.locator('#replace-trash')).toContainText('after 30 days');
+  expect(await axe(page)).toEqual([]);
+  await page.locator('#replace-dialog [data-close]').click();
+  expect(tool.mock.writes).toEqual([]);
+
+  tool.mock.setFault('DELETE /assets', { status: 500 });
+  await page.getByRole('button', { name: 'Replace 2 approved videos in Immich' }).click();
+  await page.getByRole('button', { name: 'Replace 2 videos', exact: true }).click();
+  const [first, second] = [page.locator('.job').filter({ hasText: 'trip-' }).first(), page.locator('.job').nth(1)];
+  await expect(first).toContainText('Replacement not finished');
+  await expect(second).toContainText('Not replaced, Immich is unchanged');
+  expect(await axe(page)).toEqual([]);
+  tool.mock.clearFaults();
+  await first.getByRole('button', { name: /^Finish replacing/ }).click();
+  await expect(first).toContainText('Replaced. The original is in the Immich trash.');
+  await second.getByRole('button', { name: /^Replace/ }).click();
+  await page.getByRole('button', { name: 'Replace 1 video', exact: true }).click();
+  await expect(page.locator('[data-status="replaced"]')).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Replaced (2)' }).click();
+  page.once('dialog', d => d.accept());
+  await first.getByRole('button', { name: /^Restore original/ }).click();
+  await expect(first).toContainText('back from the trash');
+  await expect(first.getByRole('button')).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

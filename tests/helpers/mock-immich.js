@@ -56,6 +56,7 @@ function dimensions(buf, mime) {
   if (mime === 'image/png') return pngSize(buf);
   if (mime === 'image/webp' && buf.toString('latin1', 12, 16) === 'VP8X') return { width: buf.readUIntLE(24, 3) + 1, height: buf.readUIntLE(27, 3) + 1 };
   if (mime === 'image/webp' && buf.toString('latin1', 12, 16) === 'VP8 ') return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+  if (mime.startsWith('video/')) return { width: 1920, height: 1080 };
   return { width: null, height: null };
 }
 
@@ -562,12 +563,12 @@ export function createMockImmich({
       const bytes = Buffer.from(await file.arrayBuffer());
       // Immich goes by the extension and does not look into the file.
       const name = form.get('filename') || file.name;
-      const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[name.split('.').pop().toLowerCase()];
+      const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp4: 'video/mp4' }[name.split('.').pop().toLowerCase()];
       if (!mime) throw new MockError(400, `Unsupported file type ${name}`);
       const same = ownWithChecksum(createHash('sha1').update(bytes).digest('hex'), auth.user);
       if (same) return { id: same.dto.id, status: 'duplicate' };
       const asset = state.makeAsset({
-        n: 900000 + ++uploaded, name, bytes, mime,
+        n: 900000 + ++uploaded, name, bytes, mime, ...(mime.startsWith('video/') ? { type: 'VIDEO', duration: 5000 } : {}),
         taken: new Date(form.get('fileCreatedAt')).toISOString(), visibility: form.get('visibility') || 'timeline',
       });
       // The mock reads no EXIF. The camera values come from the asset of the

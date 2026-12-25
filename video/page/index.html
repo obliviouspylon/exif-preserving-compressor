@@ -14,7 +14,7 @@
 <body>
   <header class="app-bar">
     <h1>Video Compressor</h1>
-    <p class="app-tagline muted">Runs on this computer. Your originals are never changed.</p>
+    <p class="app-tagline muted">Runs on this computer. Your originals stay until you replace them in Immich.</p>
     <div class="account">
       <button type="button" id="sign-in-open" class="nav-btn">Sign in to Immich</button>
       <span id="account" hidden><span id="account-name"></span> <button type="button" id="sign-out" class="nav-btn">Sign out</button></span>
@@ -40,6 +40,8 @@
     <section aria-label="Videos">
       <div class="list-bar">
         <div class="segmented" id="filters" role="group" aria-label="Show"></div>
+        <button type="button" id="replace-all" class="main-btn" hidden></button>
+        <button type="button" id="stop-replacing" class="nav-btn" hidden>Stop replacing</button>
         <button type="button" id="approve-all" class="nav-btn" hidden></button>
       </div>
       <p id="empty" class="muted">Add videos from this computer. Each one gets a smaller copy that you can compare with the original before you keep it.</p>
@@ -97,7 +99,9 @@
       <button id="sign-in" class="main-btn">Sign in</button>
     </form>
     <p id="sign-in-problem" class="notice notice-error" role="alert" hidden></p>
-    <p class="muted">Create a key in Immich under Account settings, API keys, with these permissions: asset.read, asset.view, asset.download, album.read and user.read. The video tool only reads from Immich.</p>
+    <label><input type="checkbox" id="sign-in-replace" form="sign-in-form" /> Allow replacing videos</label>
+    <p class="muted">Create a key in Immich under Account settings, API keys, with these permissions: asset.read, asset.view, asset.download, album.read and user.read. With them the video tool only reads from Immich.</p>
+    <p class="muted" id="replace-permissions" hidden>To replace videos, the key also needs: asset.upload, asset.copy, asset.update, asset.delete, tag.read, tag.asset, album.update, sharedLink.read, face.read, face.update and face.create. For videos in stacks: stack.read and stack.update. For videos in shared albums: activity.read. Nothing changes in Immich until you confirm it.</p>
     <p class="muted">The key stays in the memory of the video tool. It is forgotten when you sign out, after 30 minutes without use, and when the tool stops.</p>
   </dialog>
 
@@ -116,6 +120,7 @@
         </select>
       </label>
       <label>At least <input id="library-min" type="number" min="0" step="any" /> MB</label>
+      <label>Longer than <input id="library-seconds" type="number" min="0" step="any" /> s</label>
       <label>From <input id="library-from" type="date" /></label>
       <label>To <input id="library-to" type="date" /></label>
     </form>
@@ -129,8 +134,34 @@
       <button type="button" id="library-more" class="nav-btn" hidden>Show more</button>
     </div>
     <div class="dialog-foot">
-      <p class="muted">Each video is downloaded when its turn comes. Nothing in Immich changes.</p>
+      <p class="muted">Each video is downloaded when its turn comes. Adding them changes nothing in Immich.</p>
       <button type="button" id="library-add" class="main-btn" disabled>Add</button>
+    </div>
+  </dialog>
+
+  <dialog id="replace-dialog" aria-labelledby="replace-title">
+    <div class="dialog-head">
+      <h2 id="replace-title">Replace videos in Immich</h2>
+      <button type="button" class="nav-btn" data-close>Cancel</button>
+    </div>
+    <p id="replace-problem" class="notice notice-error" role="alert" hidden></p>
+    <p id="replace-what"></p>
+    <ol class="replace-steps">
+      <li>The copy is uploaded as a new video.</li>
+      <li>Its date, location, description, albums, tags and people are set to those of the original.</li>
+      <li>Both videos are compared.</li>
+      <li id="replace-trash">The original goes to the Immich trash.</li>
+    </ol>
+    <p>If a check fails, the original stays where it is.</p>
+    <p class="notice">This has been tested against a stand-in for Immich, not yet against a real server. Try it with a test user first, on videos you can lose.</p>
+    <ul class="replace-steps">
+      <li>The copies are AV1 videos. Check first that they play on your phone and TV.</li>
+      <li>A phone that still has a video and backs up to Immich uploads the original again once Immich empties it from the trash. To avoid that, delete the video from the phone or turn off backup for its album first.</li>
+      <li>A video with comments or likes in a shared album is left out, because Immich cannot move them.</li>
+    </ul>
+    <div class="dialog-foot">
+      <span class="spring"></span>
+      <button type="button" id="replace-start" class="main-btn" disabled>Replace</button>
     </div>
   </dialog>
 

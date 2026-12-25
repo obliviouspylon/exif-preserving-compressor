@@ -23,7 +23,7 @@ async function* library(c) {
   do {
     const page = await c.client.search({
       size: PAGE, withExif: true, orderBy: { field: 'fileCreatedAt', direction: 'desc' },
-      filter: { type: { eq: 'IMAGE' }, visibility: { in: ['timeline', 'archive'] }, trashedAt: { eq: null } },
+      filter: { type: { in: ['IMAGE', 'VIDEO'] }, visibility: { in: ['timeline', 'archive'] }, trashedAt: { eq: null } },
       ...(cursor ? { cursor } : {}),
     }, { signal: c.signal });
     yield page.items;
@@ -74,7 +74,7 @@ async function inspect(c, pair, links) {
   if (!kept || kept.asset.isTrashed || kept.asset.isOffline) return { gone: 'The compressed photo is not there any more, so the original stays.' };
   if (checksumToHex(returned.asset.checksum) !== pair.mark.originalSha1 || checksumToHex(kept.asset.checksum) !== pair.mark.sha1
     || pair.returnedId === pair.keptId || kept.asset.ownerId !== c.scope.accountId) return { gone: 'The two photos are no pair any more, so the original stays.' };
-  const blockers = remoteBlockers(returned.asset, { source: { checksum: returned.asset.checksum } }, c.scope.accountId);
+  const blockers = remoteBlockers(returned.asset, { source: { checksum: returned.asset.checksum, mime: returned.asset.originalMimeType } }, c.scope.accountId);
   const albumProblem = await sharedAlbumProblem(c.client, returned.albums, pair.returnedId, { signal: c.signal });
   if (albumProblem) blockers.push(albumProblem);
   const { reasons, notes } = comparePair(returned, kept, links);
@@ -102,10 +102,10 @@ export async function findReturned(options = {}) {
       byId.set(a.id, sha1);
       const name = a.originalFileName.toLowerCase();
       byName.set(name, [...(byName.get(name) ?? []), a.id]);
-      const [, base, ext] = /^(.*)\.(png|jpg|webp)$/.exec(name) ?? [];
+      const [, base, ext] = /^(.*)\.(png|jpg|webp|mov|mp4)$/.exec(name) ?? [];
       if (ext) {
-        const same = converted.get(base) ?? { png: false, others: [] };
-        if (ext === 'png') same.png = true;
+        const same = converted.get(base) ?? { source: false, others: [] };
+        if (ext === 'png' || ext === 'mov') same.source = true;
         else same.others.push(a.id);
         converted.set(base, same);
       }
@@ -127,10 +127,11 @@ export async function findReturned(options = {}) {
   // Any other replaced photo is recognised by its note. Reading the notes of
   // a whole library takes too long. An original comes back under the file
   // name its compressed photo has, so only names used more than once count. A
-  // converted PNG has another extension: a JPEG or WebP next to a PNG counts.
+  // converted PNG has another extension: a JPEG or WebP next to a PNG counts,
+  // and so does an MP4 next to a MOV.
   const toRead = [...new Set([
     ...[...byName.values()].filter(ids => ids.length > 1).flat(),
-    ...[...converted.values()].filter(c => c.png).flatMap(c => c.others),
+    ...[...converted.values()].filter(c => c.source).flatMap(c => c.others),
   ])].filter(id => !marks.has(id));
   let read = 0;
   await eachOf(toRead, async id => {

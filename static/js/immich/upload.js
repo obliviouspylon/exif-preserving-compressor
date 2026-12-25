@@ -23,6 +23,12 @@ import { sha256Hex } from '../report.js';
 const READ_WAITS = [500, 1000, 2000, 4000, 8000, 15000, 30000, 60000];
 const ARRIVAL_WAITS = [2000, 5000, 10000];
 
+const inMemory = {
+  sha1: sha1Hex,
+  sha256: sha256Hex,
+  readBack: (client, assetId, { sha1, bytes, mime }, { signal }) => client.original(assetId, { checksum: sha1, bytes, mime }, { signal }),
+};
+
 // A problem with one photo. The batch goes on with the next one.
 class Blocked extends Error {}
 
@@ -53,8 +59,9 @@ async function preflight(c, job) {
   if (missing.length) throw new Blocked(`The API key lacks ${missing.join(', ')}.`);
   const [original, candidate] = await Promise.all([c.store.blob(job.id, 'original'), c.store.blob(job.id, 'candidate')]);
   if (!original || !candidate) throw new Blocked('Its files are no longer in the browser\'s storage. Prepare it again.');
-  if ((await sha1Hex(original)) !== job.source.sha1 || (await sha1Hex(candidate)) !== job.candidate.sha1
-    || (await sha256Hex(candidate)) !== job.candidate.sha256) throw new Blocked('Its stored files are damaged. Prepare it again.');
+  const { sha1, sha256 } = { ...inMemory, ...c.files };
+  if ((await sha1(original)) !== job.source.sha1 || (await sha1(candidate)) !== job.candidate.sha1
+    || (await sha256(candidate)) !== job.candidate.sha256) throw new Blocked('Its stored files are damaged. Prepare it again.');
 
   const { asset, albums, faces, video, stack, problems } = await readSource(c, job);
   const reasons = remoteBlockers(asset, { source: job.source }, c.scope.accountId);
@@ -98,7 +105,7 @@ async function verify(c, job, assetId) {
   if (problem?.wait) return { ok: false, stop: true, wait: true, job, message: 'Uploaded, but Immich has not finished reading the file. Check it again later.' };
   if (!problem) {
     // The stored bytes, not only the checksum Immich reports.
-    const r = await c.client.original(assetId, { checksum: job.candidate.sha1, bytes: job.candidate.bytes, mime: job.candidate.mime }, { signal: c.signal });
+    const r = await { ...inMemory, ...c.files }.readBack(c.client, assetId, job.candidate, { signal: c.signal });
     // A download that broke off says nothing about the stored file.
     if (!r.ok && ['http', 'truncated', 'timeout'].includes(r.code)) return { ok: false, stop: true, job, message: `Uploaded, but the check could not download it: ${r.message}` };
     if (!r.ok) problem = `The file downloaded from Immich differs from the one that was sent. ${r.message}`;

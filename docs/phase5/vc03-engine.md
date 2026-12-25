@@ -1,6 +1,6 @@
 # Video engine: tickets VC03, VC04 and VC05
 
-Date: 2026-12-24. `video/` holds the compression engine and a command for local files. `video/README.md` explains how to use it. The page for local files came next ([VC06](vc06-page.md)). The Immich connection (VC02 sign-in, VC07, VC08) is not built. The engine came first because it can be tested without them.
+Date: 2026-12-24. `video/` holds the compression engine and a command for local files. `video/README.md` explains how to use it. The page for local files came next ([VC06](vc06-page.md)). The Immich connection followed on 2026-12-25 ([VC07](vc07-immich-read.md), [VC08](vc08-replace.md)). The engine came first because it can be tested without them.
 
 ## Result on the owner's 22 clips, whole files
 

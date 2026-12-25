@@ -175,6 +175,8 @@ test('the list of videos: filters, pages, and what cannot be compressed', async 
   assert.equal(json.videos[0].seconds, 5);
   assert.deepEqual((await b.send('immich-videos?takenFrom=2024-05-02&takenTo=2024-05-03&sort=taken-asc')).json.videos.map(v => v.name), ['v2.mp4', 'v3.mp4']);
   assert.equal((await b.send('immich-videos?minMB=1')).json.videos.length, 0);
+  assert.equal((await b.send('immich-videos?minSeconds=6')).json.videos.length, 0);
+  assert.equal((await b.send('immich-videos?minSeconds=5')).json.videos.length, 9);
   const thumbnail = await b.send(`thumbnail/${uuid('asset', 1)}`);
   assert.equal(thumbnail.status, 200);
   assert.match(thumbnail.headers.get('content-type'), /^image\//);
@@ -184,6 +186,10 @@ test('the list of videos: filters, pages, and what cannot be compressed', async 
   assert.deepEqual(added.skipped.map(s => s.reason), ['It is already in the list.', 'External library.', 'Has edits in Immich.', 'Not a video.']);
   assert.equal((await b.send('immich-videos?sort=taken-asc')).json.videos[0].inList, true);
   assert.equal((await b.send('add-immich', { body: { ids: ['../../secret'] } })).status, 400);
+  // One that was deleted meanwhile does not stop the others.
+  const some = (await b.add(2, 999)).json;
+  assert.equal(some.added, 1);
+  assert.deepEqual(some.skipped, [{ name: '1 video', reason: 'No longer in Immich.' }]);
   assert.equal(mock.writes.length, 0);
 });
 
@@ -216,7 +222,7 @@ test('a video is downloaded, checked, compressed and kept for its user only', as
   assert.equal((await mine.send(`video/${job.id}/original`)).status, 200);
 
   await mine.send('approve', { body: { id: job.id } });
-  await until(() => !existsSync(queue.originalOf(job)));
+  assert.ok(existsSync(queue.originalOf(job)), 'a replacement needs it');
   const saved = await mine.send(`video/${job.id}/copy?save`);
   assert.equal(saved.text, `copy of ${video(1).bytes.length}`);
   assert.match(saved.headers.get('content-disposition'), /^attachment; filename="v1\.mp4"; filename\*=UTF-8''v1\.mp4$/);

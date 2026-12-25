@@ -101,7 +101,10 @@ export const isRemovable = state => isUncommitted(state) || state === 'FAILED_SA
 
 // Reasons in what Immich says about the original now. asset: AssetResponseDto.
 export function remoteBlockers(asset, fileItem, accountId) {
-  const out = summarize(asset, accountId).protection.map(p => `${p.label}.`);
+  // Only the video tool prepares videos. The photo app leaves them out.
+  const video = asset.type === 'VIDEO' && !!fileItem.source.mime?.startsWith('video/');
+  const out = summarize(asset, accountId).protection.filter(p => !(video && p.code === 'video')).map(p => `${p.label}.`);
+  if (video && asset.visibility === 'hidden') out.push('It is the video of a live photo.');
   if (asset.checksum !== fileItem.source.checksum) out.push('The original changed in Immich after it was downloaded.');
   return out;
 }

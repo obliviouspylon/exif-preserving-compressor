@@ -1,5 +1,5 @@
 // Sign-in to Immich for the video page (spec, Phase 5 section 5.4). It only
-// reads from Immich.
+// reads from Immich, unless the user signs in to replace videos (replace.mjs).
 //
 // - Each sign-in gets its own session and its own client. The API key is held
 //   only by that client, in memory. It is never written to a file or a log and
@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { errorKind } from '../server/immich-proxy.mjs';
 import { createImmichClient, ImmichRequestError } from '../static/js/immich/client.js';
 import { buildSearch, protectionReasons } from '../static/js/immich/gallery-model.js';
+import { isGone } from '../static/js/immich/steps.js';
 import { isVideo } from './files.mjs';
 
 const IDLE_MS = 30 * 60_000;
@@ -18,6 +19,9 @@ const COOKIE = 'video_session';
 const MAX_FAILED = 10;
 const FAILED_MS = 5 * 60_000;
 const PAGE_SIZE = 60;
+// Immich cannot search by length. With that filter, one request looks through
+// up to this many pages of 250 videos.
+const LENGTH_PAGES = 8;
 
 const MESSAGES = {
   network: 'The video tool could not reach Immich at its configured address. Immich may be down, or IMMICH_URL may be wrong.',
@@ -38,7 +42,10 @@ export function directFetch(fetchImpl = fetch) {
   return async (url, { mode, credentials, cache, ...options }) => {
     let res;
     try {
-      res = await fetchImpl(url, { ...options, redirect: 'manual' });
+      // Node keeps a second copy of the whole body in memory in case of a
+      // redirect. These two options together stop that (measured with Node 26).
+      const upload = options.body instanceof FormData;
+      res = await fetchImpl(url, { ...options, ...(upload ? { redirect: 'error', window: null } : { redirect: 'manual' }) });
     } catch (err) {
       if (options.signal?.aborted) throw err;
       return failure(errorKind(err));
@@ -74,22 +81,23 @@ export class Sessions {
     this.timer.unref();
   }
 
-  // Returns the new session's ID. The old one of this browser ends.
-  async signIn(key, oldCookie) {
+  // Returns the new session's ID. The old one of this browser ends. mode:
+  // 'read', or 'replace' to allow replacing videos.
+  async signIn(key, oldCookie, mode = 'read') {
     if (!this.immich.ok) throw new SignInError(this.immich.message, 409);
     this.failed = this.failed.filter(t => t > this.now() - FAILED_MS);
     if (this.failed.length >= MAX_FAILED) throw new SignInError('Too many failed attempts. Wait five minutes and try again.', 429);
     const attempt = this.now();
     // Counted before the answer, so attempts at the same time count too.
     this.failed.push(attempt);
-    const client = createImmichClient({ fetchImpl: this.fetch, apiBase: this.immich.apiBase });
-    const result = await client.connect(typeof key === 'string' ? key : '', { immichUrl: this.immich.display });
+    const client = createImmichClient({ fetchImpl: this.fetch, apiBase: this.immich.apiBase, transferTimeoutMs: null });
+    const result = await client.connect(typeof key === 'string' ? key : '', { immichUrl: this.immich.display, mode });
     if (!result.ok && result.kind !== 'auth') this.failed.splice(this.failed.indexOf(attempt), 1);
     if (!result.ok) throw new SignInError(MESSAGES[result.kind] && result.kind !== 'timeout' ? MESSAGES[result.kind] : result.message);
     this.failed.splice(this.failed.indexOf(attempt), 1);
     this.signOut(oldCookie);
     const id = randomBytes(32).toString('hex');
-    this.sessions.set(id, { id, client, userId: result.account.id, name: result.account.name || result.account.email, version: result.version, warnings: result.warnings, used: this.now() });
+    this.sessions.set(id, { id, client, userId: result.account.id, name: result.account.name || result.account.email, version: result.version, mode, warnings: result.warnings, used: this.now() });
     this.onChange();
     return id;
   }
@@ -121,9 +129,9 @@ export class Sessions {
     }
   }
 
-  // A session of this user, or null.
-  of(userId) {
-    return [...this.sessions.values()].find(s => s.userId === userId) ?? null;
+  // A session of this user, or null. mode: only one that may replace.
+  of(userId, mode = null) {
+    return [...this.sessions.values()].find(s => s.userId === userId && (!mode || s.mode === mode)) ?? null;
   }
 
   useOf(userId, action) {
@@ -147,14 +155,30 @@ export class Sessions {
     }
   }
 
+  // Several videos by ID. One that Immich does not have any more is left out.
+  async read(session, ids) {
+    const read = id => client => client.asset(id).catch(e => { if (isGone(e)) return null; throw e; });
+    const found = [];
+    for (let i = 0; i < ids.length; i += 8) found.push(...await Promise.all(ids.slice(i, i + 8).map(id => this.use(session, read(id)))));
+    return found.filter(Boolean);
+  }
+
   // One page of the user's videos.
-  async videos(session, { sort, cursor, minMB, takenFrom, takenTo }) {
+  async videos(session, { sort, cursor, minMB, minSeconds, takenFrom, takenTo }) {
     const date = text => (/^\d{4}-\d\d-\d\d$/.test(text || '') ? text : '');
-    const body = { ...buildSearch({ media: 'VIDEO', minMB: minMB ?? '', takenFrom: date(takenFrom), takenTo: date(takenTo) }, sort, cursor || null), size: PAGE_SIZE };
-    const page = await this.use(session, client => client.search(body));
+    const minMs = Number(minSeconds) > 0 ? Number(minSeconds) * 1000 : 0;
+    const items = [];
+    let next = cursor || null;
+    for (let i = 0; i < (minMs ? LENGTH_PAGES : 1); i++) {
+      const body = { ...buildSearch({ media: 'VIDEO', minMB: minMB ?? '', takenFrom: date(takenFrom), takenTo: date(takenTo) }, sort, next), size: minMs ? 250 : PAGE_SIZE };
+      const page = await this.use(session, client => client.search(body));
+      items.push(...page.items.filter(a => !minMs || a.duration >= minMs));
+      next = page.nextCursor ?? null;
+      if (!next || items.length >= PAGE_SIZE) break;
+    }
     return {
-      next: page.nextCursor ?? null,
-      videos: page.items.map(a => ({
+      next,
+      videos: items.map(a => ({
         id: a.id,
         name: a.originalFileName,
         size: a.exifInfo?.fileSizeInByte ?? null,

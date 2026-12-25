@@ -97,8 +97,9 @@ export class ImmichRequestError extends Error {
 }
 
 // One client per page. Tests pass their own fetch and the address of a photo
-// server's pass-through.
-export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a), apiBase = null, wait = sleep } = {}) {
+// server's pass-through. transferTimeoutMs: how long an original may take, or
+// null when the caller's fetch ends a transfer that stalls.
+export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a), apiBase = null, wait = sleep, transferTimeoutMs = ORIGINAL_TIMEOUT_MS } = {}) {
   // { server, key, controller, info }. Null when disconnected.
   let session = null;
   const listeners = new Set();
@@ -396,7 +397,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
         form.append('livePhotoVideoId', livePhotoVideoId);
       }
       form.append('assetData', blob, name);
-      const res = await rawRequest(s, 'upload', { form, checksum: sha1, signal, timeoutMs: ORIGINAL_TIMEOUT_MS });
+      const res = await rawRequest(s, 'upload', { form, checksum: sha1, signal, timeoutMs: transferTimeoutMs });
       if (!res.ok) throw await errorFor(res);
       const data = await res.json();
       if (!UUID.test(String(data?.id)) || !['created', 'duplicate'].includes(data.status)) throw new ImmichRequestError('invalid-response', 'Immich gave no usable answer to the upload.');
@@ -491,7 +492,7 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     // cancelled download throws AbortError.
     async original(id, expected, { signal } = {}) {
       const s = current();
-      const res = await rawRequest(s, 'original', { params: { id }, query: { edited: false }, signal, timeoutMs: ORIGINAL_TIMEOUT_MS });
+      const res = await rawRequest(s, 'original', { params: { id }, query: { edited: false }, signal, timeoutMs: transferTimeoutMs });
       if (!res.ok) {
         const err = await errorFor(res);
         return { ok: false, code: 'http', message: err.message };

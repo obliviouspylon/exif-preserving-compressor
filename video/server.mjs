@@ -29,6 +29,7 @@ import { probe } from './probe.mjs';
 import { Queue } from './queue.mjs';
 import { Scorer, stillImage } from './score.mjs';
 import { withLocalTools } from './local-tools.mjs';
+import { Replacements } from './replace.mjs';
 import { findTools } from './tools.mjs';
 
 const PAGE_ROOT = fileURLToPath(new URL('./page', import.meta.url));
@@ -92,7 +93,7 @@ async function sendVideo(req, res, file, more = {}) {
 
 // `still(file, frame)` returns a PNG. `tools` describes the programs.
 // `sessions` holds the sign-ins to Immich.
-export function createVideoServer({ queue, still, versions = {}, warnings = [], sessions = new Sessions({ immich: parseImmichUrl('') }) }) {
+export function createVideoServer({ queue, still, versions = {}, warnings = [], sessions = new Sessions({ immich: parseImmichUrl('') }), replacements = new Replacements({ queue, sessions }) }) {
   const fileOf = (job, version) => {
     if (version === 'original') return queue.originalOf(job);
     return job.status === 'approved' && !job.owner ? job.output : queue.copyOf(job);
@@ -101,7 +102,8 @@ export function createVideoServer({ queue, still, versions = {}, warnings = [], 
     configured: sessions.immich.ok,
     url: sessions.immich.display ?? null,
     message: sessions.immich.message ?? null,
-    account: session && { name: session.name, version: session.version, warnings: session.warnings },
+    replacing: !!session && replacements.isBusy(session.userId),
+    account: session && { canReplace: session.mode === 'replace', name: session.name, version: session.version, warnings: session.warnings },
   });
   const stateFor = (session, revision) => ({ ...queue.state(revision, session?.userId ?? null), immich: immichState(session) });
   const signedIn = session => { if (!session) throw new SignInError('Sign in to Immich first.'); return session; };
@@ -109,11 +111,11 @@ export function createVideoServer({ queue, still, versions = {}, warnings = [], 
   // Reads each video again, so the page cannot name another file or size.
   async function addFromImmich(ids, session) {
     if (!Array.isArray(ids) || ids.length > 500 || !ids.every(id => UUID.test(String(id)))) throw new HttpError(400, 'The list of videos is not valid.');
-    const videos = [];
-    for (let i = 0; i < ids.length; i += 8) {
-      videos.push(...await Promise.all(ids.slice(i, i + 8).map(id => sessions.use(session, client => client.asset(id)))));
-    }
-    return queue.addFromImmich(videos.map(a => ({ id: a.id, name: a.originalFileName, size: a.exifInfo?.fileSizeInByte, reason: videoReason(a, session.userId) })), session.userId);
+    const videos = await sessions.read(session, ids);
+    const gone = ids.length - videos.length;
+    const result = await queue.addFromImmich(videos.map(a => ({ id: a.id, name: a.originalFileName, size: a.exifInfo?.fileSizeInByte, reason: videoReason(a, session.userId) })), session.userId);
+    if (gone) result.skipped.push({ name: `${gone} ${gone === 1 ? 'video' : 'videos'}`, reason: 'No longer in Immich.' });
+    return result;
   }
 
   const actions = {
@@ -127,6 +129,12 @@ export function createVideoServer({ queue, still, versions = {}, warnings = [], 
     reject: ({ id }, session) => queue.reject(id, session?.userId),
     again: ({ id }, session) => queue.again(id, session?.userId),
     remove: ({ id }, session) => queue.remove(id, session?.userId),
+    replace: ({ ids }, session) => {
+      if (!Array.isArray(ids) || ids.length > 1000) throw new HttpError(400, 'The list of videos is not valid.');
+      return replacements.start(signedIn(session), ids);
+    },
+    'stop-replacing': (_, session) => replacements.stop(signedIn(session).userId),
+    restore: ({ id }, session) => replacements.restore(signedIn(session), id),
     'add-immich': ({ ids }, session) => addFromImmich(ids, signedIn(session)),
   };
 
@@ -136,8 +144,8 @@ export function createVideoServer({ queue, still, versions = {}, warnings = [], 
     // The page asks for the state every second. That is not use of the session.
     const session = sessions.get(req.headers.cookie, route !== 'state');
     if (req.method === 'POST' && route === 'sign-in' && !id) {
-      const { key } = await readJson(req) ?? {};
-      const newId = await sessions.signIn(key, req.headers.cookie);
+      const { key, replace } = await readJson(req) ?? {};
+      const newId = await sessions.signIn(key, req.headers.cookie, replace === true ? 'replace' : 'read');
       const cookie = sessionCookie(newId);
       return sendJson(res, 200, { state: stateFor(sessions.get(cookie)) }, { 'Set-Cookie': cookie });
     }
@@ -157,9 +165,10 @@ export function createVideoServer({ queue, still, versions = {}, warnings = [], 
     if (route === 'folder') return sendJson(res, 200, await listFolder(url.searchParams.get('path')));
     if (route === 'immich-videos') {
       const q = url.searchParams;
-      const page = await sessions.videos(signedIn(session), Object.fromEntries(['sort', 'cursor', 'minMB', 'takenFrom', 'takenTo'].map(k => [k, q.get(k)])));
+      const page = await sessions.videos(signedIn(session), Object.fromEntries(['sort', 'cursor', 'minMB', 'minSeconds', 'takenFrom', 'takenTo'].map(k => [k, q.get(k)])));
       return sendJson(res, 200, { ...page, videos: page.videos.map(v => ({ ...v, inList: queue.hasAsset(v.id, session.userId) })) });
     }
+    if (route === 'replace-check') return sendJson(res, 200, await replacements.check(signedIn(session)));
     if (route === 'thumbnail' && UUID.test(id ?? '')) {
       const blob = await sessions.use(signedIn(session), client => client.thumbnail(id));
       // Only picture types that cannot hold a script.
@@ -227,14 +236,16 @@ async function main() {
   const tools = await findTools(withLocalTools());
   const scorer = new Scorer();
   const base = process.env.VIDEO_WORK_DIR || fileURLToPath(new URL('./.work', import.meta.url));
-  const sessions = new Sessions({ immich: parseImmichUrl(process.env.IMMICH_URL), isBusy: user => queue.isBusy(user), onChange: () => queue.usersChanged() });
+  const sessions = new Sessions({ immich: parseImmichUrl(process.env.IMMICH_URL), isBusy: user => queue.isBusy(user) || replacements.isBusy(user), onChange: () => queue.usersChanged() });
   const queue = new Queue({ dir: join(base, 'page'), compress: job => compressVideo({ tools, scorer, ...job }), ...immichDownloads(sessions) });
-  const server = createVideoServer({ sessions, queue, still: createStills(tools), versions: tools.versions, warnings: tools.warnings });
+  const replacements = new Replacements({ queue, sessions });
+  const server = createVideoServer({ sessions, replacements, queue, still: createStills(tools), versions: tools.versions, warnings: tools.warnings });
   // The port also makes sure that only one server uses the list.
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); }).catch(e => {
     throw new Error(e.code === 'EADDRINUSE' ? `Port ${port} is in use. The video page may be open already at http://localhost:${port}/` : e.message);
   });
   await queue.load();
+  await replacements.recover();
   tools.warnings.forEach(w => console.log(`Warning: ${w}`));
   console.log(`Video page: http://localhost:${port}/`);
   console.log(sessions.immich.ok ? `Immich: ${sessions.immich.display}` : sessions.immich.message);
@@ -242,6 +253,7 @@ async function main() {
   const stop = async () => {
     server.close();
     server.closeAllConnections();
+    await replacements.close();
     await queue.close();
     sessions.close();
     await scorer.close();

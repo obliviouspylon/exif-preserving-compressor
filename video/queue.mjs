@@ -4,8 +4,8 @@
 //
 // A video from Immich has an `owner`, the Immich user who added it. Only that
 // user sees it and decides about it. It is downloaded when its turn comes, and
-// waits while its owner is not signed in. Its approved copy stays in the
-// working folder.
+// waits while its owner is not signed in. Its files stay in the working folder
+// until it is replaced in Immich (replace.mjs) or taken off the list.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -13,13 +13,17 @@ import { basename, dirname, extname, isAbsolute, join } from 'node:path';
 import { WaitError } from './download.mjs';
 import { copyPath, FileError, isVideo } from './files.mjs';
 import { publish } from './pipeline.mjs';
+import { fileSha256 } from './replace.mjs';
 
 // queued -> running -> ready -> approved or rejected
 //                   -> kept, failed or stopped
+// An Immich video goes from approved to replaced.
 const AGAIN = ['kept', 'failed', 'stopped', 'rejected'];
 const MAX_WAITING = 1000;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const FINISHED = ['ready', 'kept', 'approved', 'rejected'];
+const FINISHED = ['ready', 'kept', 'approved', 'rejected', 'replaced'];
+// Started in Immich, and not at an end.
+const isOpen = job => ['waiting', 'working'].includes(job.replace?.status) || (!!job.replace?.started && !job.replace.final);
 
 const visible = (job, user) => !job.owner || job.owner === user;
 
@@ -64,7 +68,7 @@ export class Queue {
   async sweep() {
     const wanted = new Set(this.jobs.flatMap(j => [
       ...(j.status === 'ready' || (j.owner && j.status === 'approved') ? [this.copyOf(j)] : []),
-      ...(j.owner && j.status === 'ready' ? [this.originalOf(j)] : []),
+      ...(j.owner && ['ready', 'approved'].includes(j.status) ? [this.originalOf(j)] : []),
     ]));
     const owners = await readdir(this.users);
     for (const folder of [this.dir, ...owners.map(o => join(this.users, o))].flatMap(d => [join(d, 'copies'), join(d, 'originals')])) {
@@ -89,8 +93,8 @@ export class Queue {
 
   // Deletes a copy that is no longer needed. Windows refuses while a program
   // still reads it. Then it stays until the next start, when load() sweeps.
-  discard(job, { copy = true } = {}) {
-    const files = [...(copy ? [this.copyOf(job)] : []), ...(job.owner ? [this.originalOf(job)] : [])];
+  discard(job) {
+    const files = [this.copyOf(job), ...(job.owner ? [this.originalOf(job)] : [])];
     this.discarding = Promise.allSettled([this.discarding, ...files.map(f => rm(f, { force: true, maxRetries: 5, retryDelay: 100 }))]);
   }
 
@@ -161,7 +165,7 @@ export class Queue {
     return this.jobs.some(j => j.owner === owner && j.assetId === assetId);
   }
 
-  // Whether this user's Immich key is still needed.
+  // Whether this user's Immich key is still needed for the list.
   isBusy(owner) {
     return this.current?.job.owner === owner || (!this.paused && this.jobs.some(j => j.owner === owner && j.status === 'queued'));
   }
@@ -214,6 +218,8 @@ export class Queue {
           input, output: this.copyOf(job), workDir: this.temporary, signal: stop.signal,
           onProgress: p => Object.assign(this.current, p),
         });
+        // The file that may later go to Immich.
+        if (job.owner && result.status === 'compressed') job.sha256 = await fileSha256(this.copyOf(job));
       }
     } catch (e) {
       if (stop.signal.aborted) result = { status: 'stopped' };
@@ -242,14 +248,13 @@ export class Queue {
     }
   }
 
-  // Puts the copy next to the original. The original is only read. A copy of
-  // an Immich video stays in the working folder.
+  // Puts the copy next to the original. The original is only read. Both files
+  // of an Immich video stay in the working folder.
   async approve(id, user) {
     const job = this.find(id, user);
     if (job.status !== 'ready' || job.busy) throw new FileError(`${job.name} is not waiting for a decision.`);
     if (job.owner) {
       job.status = 'approved';
-      this.discard(job, { copy: false });
       return this.changed();
     }
     job.busy = true;
@@ -279,8 +284,9 @@ export class Queue {
 
   async again(id, user) {
     const job = this.find(id, user);
-    if (!AGAIN.includes(job.status)) throw new FileError(`${job.name} cannot be compressed again now.`);
-    Object.assign(job, { status: 'queued', reason: null, result: null });
+    const notReplaced = job.status === 'approved' && job.replace?.status === 'kept' && !job.replace.started;
+    if (!AGAIN.includes(job.status) && !notReplaced) throw new FileError(`${job.name} cannot be compressed again now.`);
+    Object.assign(job, { status: 'queued', reason: null, result: null, replace: null });
     await this.changed();
     this.next();
   }
@@ -290,6 +296,7 @@ export class Queue {
   async remove(id, user) {
     const job = this.find(id, user);
     if (job.status === 'running' || job.busy) throw new FileError('Stop this video first.');
+    if (isOpen(job)) throw new FileError('Finish the replacement of this video in Immich first.');
     this.jobs.splice(this.jobs.indexOf(job), 1);
     this.discard(job);
     await this.changed();
@@ -319,7 +326,7 @@ export class Queue {
       othersRun: !!current && !shown,
       current: shown && { id: current.job.id, step: current.step, done: current.done },
       timeLeft: this.timeLeft(),
-      ...(revision === this.revision ? {} : { jobs: this.jobs.filter(j => visible(j, user)).map(({ busy, owner, ...job }) => ({ ...job, fromImmich: !!owner })) }),
+      ...(revision === this.revision ? {} : { jobs: this.jobs.filter(j => visible(j, user)).map(({ busy, owner, sha256, ...job }) => ({ ...job, fromImmich: !!owner })) }),
     };
   }
 

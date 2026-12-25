@@ -33,6 +33,39 @@ export async function downloadOriginal(client, options) {
   }
 }
 
+// Reads a video back from Immich and compares it with the file that was sent.
+// The answer has the form of verifyOriginal() in the photo app.
+export async function compareStored(client, assetId, { sha1, bytes }, { signal, stallMs = STALL_MS } = {}) {
+  const stall = new AbortController();
+  let timer;
+  const alive = () => { clearTimeout(timer); timer = setTimeout(() => stall.abort(), stallMs); };
+  const fail = (code, message) => ({ ok: false, code, message });
+  try {
+    alive();
+    const { body, contentType } = await client.originalStream(assetId, { signal: AbortSignal.any([stall.signal, ...(signal ? [signal] : [])]) });
+    if (/^text\/html/i.test(contentType) || !body) {
+      body?.cancel().catch(() => {});
+      return fail('http', 'The server sent a web page instead of the video.');
+    }
+    const hash = createHash('sha1');
+    let done = 0;
+    for await (const chunk of body) {
+      alive();
+      hash.update(chunk);
+      done += chunk.length;
+    }
+    if (done < bytes) return fail('truncated', `The download stopped early: ${done} of ${bytes} bytes.`);
+    if (done !== bytes || hash.digest('hex') !== sha1) return fail('checksum', 'The SHA-1 differs.');
+    return { ok: true };
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    if (e?.name === 'AbortError' && !stall.signal.aborted) throw e;
+    return fail(stall.signal.aborted ? 'timeout' : 'truncated', stall.signal.aborted ? 'Immich stopped sending.' : e.message);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function download(client, { assetId, userId, output, signal, onProgress = () => {}, stallMs = STALL_MS, freeBytes }) {
   const asset = await client.asset(assetId, { signal });
   const reason = videoReason(asset, userId);

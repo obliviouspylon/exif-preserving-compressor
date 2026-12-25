@@ -13,6 +13,8 @@ import { Halt, context, guarded, halting, inTurn, isAbort, isGone } from './step
 
 // How often to look whether a request with a lost answer has worked.
 const READ_WAITS = [2000, 5000, 10000];
+// Immich makes the preview of a video after other work, which can take a while.
+const VIDEO_PREVIEW_WAITS = [5000, 10000, 20000, 40000, 60000];
 
 // Why this connection cannot move originals to the trash, or null. trash: the
 // client's trashSettings(), or null when they could not be read.
@@ -133,11 +135,16 @@ async function trashLocked(c, id) {
       throw new Halt('PAUSED', `The two photos differ now, so the original stays. ${explain(diff)}`, { stop: false });
     }
     // Immich can only make this picture when it can read the new file.
-    try {
-      await c.client.thumbnail(assetId, 'preview', { signal: c.signal });
-    } catch (err) {
-      if (isAbort(err)) throw err;
-      throw new Halt('PAUSED', `Immich shows no preview of the new photo, so the original stays. ${err.message}`, { stop: false });
+    const waits = job.source.mime.startsWith('video/') ? [...VIDEO_PREVIEW_WAITS] : [];
+    for (;;) {
+      try {
+        await c.client.thumbnail(assetId, 'preview', { signal: c.signal });
+        break;
+      } catch (err) {
+        if (isAbort(err)) throw err;
+        if (!waits.length) throw new Halt('PAUSED', `Immich shows no preview of the new photo, so the original stays. ${err.message}`, { stop: false });
+        await c.wait(waits.shift(), c.signal);
+      }
     }
 
     // The original's checksum, to recognise it when a phone uploads it again.
