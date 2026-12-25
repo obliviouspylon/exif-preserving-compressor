@@ -1,7 +1,8 @@
 // The video page: the list of videos and what the user can do with each.
-import { get, post } from './api.js';
+import { get, mediaUrl, post } from './api.js';
 import * as compare from './compare.js';
 import { count, duration, element, saving, size } from './format.js';
+import * as immich from './immich.js';
 import * as picker from './picker.js';
 
 const $ = id => document.getElementById(id);
@@ -17,7 +18,7 @@ const NOTES = {
   queued: () => 'Waiting',
   running: () => 'Compressing',
   ready: j => `Ready to review. Lowest score ${j.result.score.toFixed(1)}.`,
-  approved: j => `Approved. Saved as ${j.output}`,
+  approved: j => (j.fromImmich ? 'Approved. The copy is in the video tool only. Immich is unchanged.' : `Approved. Saved as ${j.output}`),
   rejected: () => 'Rejected. The copy was removed.',
   stopped: () => 'Stopped.',
   kept: j => `Original kept. ${j.reason ?? ''}`,
@@ -59,6 +60,13 @@ function actionsOf(job) {
   const send = route => () => act(route, { id: job.id });
   if (job.status === 'ready') return [button('Compare', job, () => compare.open(job, state.jobs)), button('Approve', job, send('approve')), button('Reject', job, send('reject'))];
   if (job.status === 'running' || job.status === 'queued') return [button('Stop', job, send('stop'))];
+  if (job.status === 'approved' && job.fromImmich) {
+    const save = element('a', { className: 'nav-btn', href: `${mediaUrl('video', job.id, 'copy')}?save`, textContent: 'Save copy' });
+    save.setAttribute('aria-label', `Save copy: ${job.name}`);
+    save.dataset.key = `${job.id} Save copy`;
+    const remove = () => { if (confirm(`Remove ${job.name} from the list and delete its compressed copy? The original in Immich stays.`)) send('remove')(); };
+    return [save, button('Remove from list', job, remove)];
+  }
   if (job.status === 'approved') return [button('Remove from list', job, send('remove'))];
   return [button('Compress again', job, send('again')), button('Remove from list', job, send('remove'))];
 }
@@ -67,9 +75,9 @@ function row(job) {
   const result = job.result;
   const node = element(
     'li',
-    { className: 'job', title: job.input },
+    { className: 'job', title: job.input ?? 'From Immich' },
     element('span', { className: 'job-name', textContent: job.name }),
-    element('span', { className: 'job-note', textContent: NOTES[job.status](job) }),
+    element('span', { className: 'job-note', textContent: `${job.fromImmich ? 'Immich. ' : ''}${NOTES[job.status](job)}` }),
     element('span', { className: 'job-size' }, result ? `${size(result.bytes)} to ${size(result.newBytes)}` : size(job.size), result ? element('strong', { textContent: saving(result.bytes, result.newBytes) }) : null),
     element('span', { className: 'job-actions' }, ...actionsOf(job)),
   );
@@ -105,11 +113,11 @@ function render() {
 }
 
 function renderProgress() {
-  const { jobs, current, paused, timeLeft } = state;
+  const { jobs, current, paused, timeLeft, others, othersRun, notice } = state;
   const queued = jobs.filter(j => j.status === 'queued').length;
   const running = current && jobs.find(j => j.id === current.id);
   const now = running ? `${running.name}: ${current.step}${current.done === null ? '' : `, ${Math.floor(current.done * 100)}%`}`
-    : paused && queued ? 'Paused.' : jobs.length ? 'All videos in the list are done.' : 'No videos in the list.';
+    : othersRun ? 'Another user\'s video is being compressed.' : paused && queued ? 'Paused.' : queued ? 'Waiting.' : jobs.length ? 'All videos in the list are done.' : 'No videos in the list.';
   if ($('now').textContent !== now) $('now').textContent = now;
   $('now-progress').hidden = !running;
   if (running && current.done !== null) $('now-progress').value = current.done;
@@ -117,12 +125,14 @@ function renderProgress() {
   const done = jobs.filter(j => j.result);
   const saved = done.reduce((n, j) => n + j.result.bytes - j.result.newBytes, 0);
   $('summary').textContent = [
+    notice ?? '',
     queued ? `${count(queued, 'video')} waiting.` : '',
+    others ? `${count(others, 'Immich video')} of ${state.immich?.account ? 'other users' : 'users who are signed out here'} in the list.` : '',
     paused && running && queued ? 'The list pauses after this video.' : '',
     timeLeft && (queued || running) ? `About ${duration(timeLeft)} left.` : '',
     done.length ? `${size(saved)} saved with ${count(done.length, 'copy', 'copies')}.` : '',
   ].filter(Boolean).join(' ');
-  $('pause').hidden = !queued && !(running && paused);
+  $('pause').hidden = !queued && !others && !(running && paused);
   $('pause').textContent = paused ? 'Continue' : 'Pause';
 }
 
@@ -133,6 +143,7 @@ function apply(next) {
   state = { ...state, ...next };
   if (changed) render();
   renderProgress();
+  if (next.immich) immich.render(next.immich);
   if (next.warnings) {
     $('warnings').textContent = next.warnings.join(' ');
     $('warnings').hidden = !next.warnings.length;
@@ -165,7 +176,7 @@ $('pause').addEventListener('click', () => act('pause', { paused: !state.paused 
 $('more').addEventListener('click', () => { shown += PAGE; render(); });
 $('approve-all').addEventListener('click', async () => {
   const ready = state.jobs.filter(j => j.status === 'ready');
-  if (!confirm(`Save ${count(ready.length, 'copy', 'copies')} without comparing the ones you have not looked at? The originals stay.`)) return;
+  if (!confirm(`Approve ${count(ready.length, 'copy', 'copies')} without comparing the ones you have not looked at? The originals stay.`)) return;
   $('approve-all').disabled = true;
   const problems = [];
   for (const job of ready) if (!await act('approve', { id: job.id })) problems.push($('problem').textContent);
@@ -182,6 +193,13 @@ document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click
 picker.setUp(result => {
   apply(result.state);
   problem(result.skipped.length ? result.skipped.map(s => `${s.name}: ${s.reason}`).join(' ') : null);
+});
+immich.setUp({
+  state: apply,
+  added: result => {
+    if (result.state) apply(result.state);
+    problem(result.problem ?? (result.skipped?.length ? result.skipped.map(s => `${s.name}: ${s.reason}`).join(' ') : null));
+  },
 });
 compare.setUp();
 

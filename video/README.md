@@ -2,7 +2,7 @@
 
 Makes smaller copies of video files on this computer. It never changes or deletes an original. The photo app does not need it.
 
-There is a page to choose, compare and approve videos, and a command for whole folders. The Immich connection comes later.
+There is a page to choose, compare and approve videos, and a command for whole folders. The page can also take videos from an Immich server. It only reads from Immich.
 
 ## Set up
 
@@ -33,7 +33,26 @@ Then open http://localhost:8081/. Set `VIDEO_PORT` for another port.
 
 After a restart the list is still there, and waits until you press Continue. The video that was running starts again from its beginning.
 
-The page can list the folders of this computer, so its server answers only this computer, and refuses requests from other sites. There is no sign-in: other people who use this computer at the same time could open the page too.
+The page can list the folders of this computer, so its server answers only this computer, and refuses requests from other sites. Other people who use this computer at the same time could open the page too. They see the videos added from folders, but not those that someone added from Immich.
+
+## Videos from Immich
+
+Set `IMMICH_URL` before you start the page. In PowerShell:
+
+```powershell
+$env:IMMICH_URL = "http://your-immich-server:2283"
+npm run video
+```
+
+1. Create an API key in Immich under Account settings, API keys, with the permissions `asset.read`, `asset.view`, `asset.download`, `album.read` and `user.read`.
+2. Click "Sign in to Immich" and paste the key. The program keeps it in memory only. It forgets the key when you sign out, after 30 minutes without use, and when it stops.
+3. Click "Add from Immich" and choose videos.
+
+Each video is downloaded when its turn comes, and is used only when it matches the checksum that Immich records. Each user signs in with their own key and sees only their own videos.
+
+An approved copy stays in the program's working folder, and "Save copy" downloads it. Immich does not change: replacing the video there comes later. "Remove from list" deletes the copy.
+
+After a restart, or when you have signed out, your videos wait until you sign in again. When Immich does not answer, the list pauses.
 
 ## The command
 
@@ -47,7 +66,7 @@ npm run video:files -- [--out folder] [--limit 60] files or folders...
 - `--limit` is the lowest quality score allowed, from 30 to 95. A higher limit gives larger files.
 - A report with every score is saved as JSON in the output folder, or in `video/.work/` without `--out`. It holds file names.
 
-Set `VIDEO_WORK_DIR` to keep the working files somewhere other than `video/.work/`. Each video needs free space of twice its size while it is compressed. The page also keeps copies there until you decide on them.
+Set `VIDEO_WORK_DIR` to keep the working files somewhere other than `video/.work/`. Each video needs free space of twice its size while it is compressed, and of three times its size when it comes from Immich. The page also keeps copies there until you decide on them.
 
 ## What it does with each video
 

@@ -409,3 +409,64 @@ dialog::backdrop {
     display: none;
   }
 }
+
+/* Immich: the account in the header, and the library dialog. */
+.account {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#account:not([hidden]) {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 10px;
+}
+
+#library {
+  width: min(900px, 96vw);
+  height: min(760px, 94vh);
+}
+
+#sign-in-dialog {
+  width: min(560px, 96vw);
+}
+
+#library-files label {
+  grid-template-columns: auto 72px minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.job-actions a.nav-btn {
+  text-decoration: none;
+}
+
+.app-bar {
+  flex-wrap: wrap;
+}
+
+#library-min {
+  width: 6em;
+}
+
+.library-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.library-scroll img {
+  width: 72px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: var(--r-sm, 4px);
+  background: var(--raised);
+}
+
+.library-name {
+  display: grid;
+  overflow-wrap: anywhere;
+}

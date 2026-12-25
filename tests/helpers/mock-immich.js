@@ -421,6 +421,7 @@ const toBase64 = sha1 => (CHECKSUM_HEX.test(sha1) ? Buffer.from(sha1, 'hex').toS
 export function createMockImmich({
   library = defaultLibrary(),
   keys = { 'test-read-key': { name: 'Read only', permissions: READ_ONLY_PERMISSIONS } },
+  // A key with user: 'friend' belongs to the second user.
   sessionCookie = 'test-session-token',
   version = MOCK_VERSION,
   featureLevel = 1,
@@ -476,7 +477,7 @@ export function createMockImmich({
     const secret = req.headers['x-api-key'];
     if (secret !== undefined) {
       const key = keyRecords[secret];
-      return key ? { user: state.owner, key } : { invalid: 'Invalid API key' };
+      return key ? { user: keys[secret].user === 'friend' ? state.users[OTHER_USER_ID] : state.owner, key } : { invalid: 'Invalid API key' };
     }
     return null;
   }

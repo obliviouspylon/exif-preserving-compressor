@@ -2,12 +2,15 @@
 // tested in tests/video; here a prepared copy takes its place.
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { READ_ONLY_PERMISSIONS, startMockImmich } from '../helpers/mock-immich.js';
 import { videoTools } from '../helpers/video-tools.js';
+import { parseImmichUrl } from '../../server/config.mjs';
+import { Sessions } from '../../video/immich.mjs';
 import { Queue } from '../../video/queue.mjs';
-import { createStills, createVideoServer } from '../../video/server.mjs';
+import { createStills, createVideoServer, immichDownloads } from '../../video/server.mjs';
 import { run } from '../../video/tools.mjs';
 
 const test = base.extend({
@@ -30,24 +33,35 @@ const test = base.extend({
     mkdirSync(join(folder, 'more'), { recursive: true });
     for (const name of ['a.mp4', 'b.mp4', 'c.mp4']) copyFileSync(join(clips.dir, 'original.mp4'), join(folder, name));
     const tool = { folder, gate: Promise.resolve() };
-    const queue = tool.queue = new Queue({
+    const clip = readFileSync(join(clips.dir, 'original.mp4'));
+    const mock = tool.mock = await startMockImmich({
+      keys: { 'page-key': { name: 'Page', permissions: READ_ONLY_PERMISSIONS } },
+      // More than one page of 60. The files differ, as Immich has no doubles.
+      library: { albums: [], tags: [], stacks: [], assets: Array.from({ length: 65 }, (_, i) => ({ n: i + 1, name: i === 64 ? 'edited.mp4' : `trip-${i + 1}.mp4`, bytes: Buffer.concat([clip, Buffer.alloc(8 * (i + 1))]), mime: 'video/mp4', type: 'VIDEO', duration: 2000, isEdited: i === 64, taken: `2024-05-01T12:${String(i % 60).padStart(2, '0')}:00.000Z` })) },
+    });
+    let queue;
+    const sessions = tool.sessions = new Sessions({ immich: parseImmichUrl(mock.origin), isBusy: user => queue.isBusy(user), onChange: () => queue.usersChanged() });
+    queue = tool.queue = new Queue({
+      ...immichDownloads(sessions),
       dir: join(dir, 'work'),
       async compress({ input, output, onProgress }) {
         onProgress({ step: 'Encoding at quality 30', done: 0.5 });
         await tool.gate;
-        if (input.endsWith('c.mp4')) return { status: 'kept', reason: 'A copy of the same quality would not be smaller enough.' };
+        if (basename(input) === 'c.mp4') return { status: 'kept', reason: 'A copy of the same quality would not be smaller enough.' };
         copyFileSync(join(clips.dir, 'copy.mp4'), output);
         return { status: 'compressed', bytes: statSync(input).size, newBytes: statSync(output).size, score: 61.2, codec: 'h264', frames: 60, samples: [{ frame: 10, score: 70 }, { frame: 40, score: 61.2 }] };
       },
     });
     await queue.load();
-    const server = createVideoServer({ queue, still: createStills(clips.tools), warnings: [] });
+    const server = createVideoServer({ queue, sessions, still: createStills(clips.tools), warnings: [] });
     await new Promise(r => { server.listen(0, '127.0.0.1', r); });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await use(tool);
     server.closeAllConnections();
     server.close();
     await queue.close();
+    sessions.close();
+    await mock.close();
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   },
 });
@@ -57,7 +71,7 @@ async function addAll(page, tool) {
   await page.getByLabel('Folder', { exact: true }).fill(tool.folder);
   await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('#files li')).toHaveCount(3);
-  await page.getByLabel('Select all').check();
+  await page.getByLabel('Select all', { exact: true }).check();
   await page.getByRole('button', { name: /^Add 3 videos/ }).click();
 }
 
@@ -203,4 +217,50 @@ test('no accessibility problems, and nothing wider than a narrow screen', async 
   expect(problems).toEqual([]);
   await page.setViewportSize({ width: 360, height: 700 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test('Immich: sign in, choose videos, compare, approve, save and sign out', async ({ page, tool }) => {
+  await expect(page.getByRole('button', { name: 'Add from Immich' })).toBeHidden();
+  await page.getByRole('button', { name: 'Sign in to Immich' }).click();
+  await expect(page.locator('#sign-in-server')).toHaveText(`Immich server: ${tool.mock.origin}`);
+  expect(await axe(page)).toEqual([]);
+  const key = page.getByLabel('API key');
+  await key.fill('wrong');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#sign-in-problem')).toContainText('did not accept the API key');
+  await expect(key).toHaveValue('');
+  await key.fill('page-key');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.locator('#account-name')).toHaveText('Test Owner on Immich 4.0.0');
+  await expect(page.locator('#sign-in-dialog')).toBeHidden();
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.cookie, document.documentElement.outerHTML]))).not.toMatch(/page-key|video_session/);
+
+  await page.getByRole('button', { name: 'Add from Immich' }).click();
+  await expect(page.locator('#library-files li')).toHaveCount(60);
+  await expect(page.locator('#library-files li').first()).toContainText('Has edits in Immich');
+  await expect(page.locator('#library-files li input').first()).toBeDisabled();
+  await page.getByRole('button', { name: 'Show more' }).click();
+  await expect(page.locator('#library-status')).toHaveText('65 videos shown.');
+  expect(await axe(page)).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.library-scroll').scrollWidth <= document.querySelector('.library-scroll').clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByLabel(/trip-3\.mp4/).check();
+  await page.getByLabel(/trip-4\.mp4/).check();
+  await page.getByRole('button', { name: /^Add 2 videos/ }).click();
+  await expect(page.locator('[data-status="ready"]')).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Compare: trip-3.mp4' }).click();
+  await expect(page.locator('#compare-title')).toHaveText('trip-3.mp4');
+  await page.locator('#compare [data-close]').click();
+  await page.getByRole('button', { name: 'Approve: trip-3.mp4' }).click();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Save copy: trip-3.mp4' }).click();
+  expect((await downloading).suggestedFilename()).toBe('trip-3.mp4');
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.locator('.job')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sign in to Immich' })).toBeVisible();
+  expect(tool.sessions.sessions.size).toBe(0);
+  expect(tool.mock.writes).toEqual([]);
 });

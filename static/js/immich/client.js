@@ -141,7 +141,8 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     if (key) headers['x-api-key'] = key;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (checksum) headers['x-immich-checksum'] = checksum;
-    const signals = [s.controller.signal, AbortSignal.timeout(timeoutMs)];
+    const signals = [s.controller.signal];
+    if (timeoutMs) signals.push(AbortSignal.timeout(timeoutMs));
     if (signal) signals.push(signal);
     let res;
     try {
@@ -474,6 +475,15 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     async restoreAsset(id) {
       requireIds(id);
       await write('restoreAsset', { body: { ids: [id] } });
+    },
+    // The unedited original as a stream, for the video tool: a video does not
+    // fit in memory. Nothing is verified here (video/download.mjs does that),
+    // and the caller ends a request that stalls.
+    async originalStream(id, { signal } = {}) {
+      const res = await rawRequest(current(), 'original', { params: { id }, query: { edited: false }, signal, timeoutMs: null });
+      if (!res.ok) throw await errorFor(res);
+      const length = res.headers.get('content-length');
+      return { body: res.body, contentType: res.headers.get('content-type') || '', contentLength: length === null || res.headers.get('content-encoding') ? null : Number(length) };
     },
     // Downloads the unedited original and verifies it (verify-original.js).
     // expected: { checksum, bytes, mime } from the asset record. Returns

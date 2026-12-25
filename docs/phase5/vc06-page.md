@@ -1,6 +1,6 @@
 # Video page for local files: ticket VC06
 
-Date: 2026-12-24. `video/README.md` explains how to use it. The page needs no Immich, so it was built before the sign-in of VC02. That ticket stays open for the Immich part.
+Date: 2026-12-24. `video/README.md` explains how to use it. The page needs no Immich, so it was built before the sign-in of VC02. The Immich part is in [vc07-immich-read.md](vc07-immich-read.md).
 
 ## What it does
 

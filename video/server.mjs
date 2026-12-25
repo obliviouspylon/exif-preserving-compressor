@@ -3,6 +3,9 @@
 //
 //   node video/server.mjs [port]
 //
+// With IMMICH_URL set, each user can also sign in to Immich and choose videos
+// from there (immich.mjs).
+//
 // It can list folders and read videos, so it answers only this computer:
 // - it listens on 127.0.0.1, and there is no setting to change that
 // - the Host header must be a local name, so another site cannot reach it
@@ -14,9 +17,13 @@ import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseImmichUrl } from '../server/config.mjs';
 import { fromOtherSite } from '../server/metadata-routes.mjs';
 import { SECURITY_HEADERS, serveStatic, STATIC_ROOT } from '../server/static-files.mjs';
-import { FileError, listFolder, places } from './files.mjs';
+import { UUID } from '../static/js/immich/routes.js';
+import { downloadOriginal } from './download.mjs';
+import { copyName, FileError, listFolder, places } from './files.mjs';
+import { NO_COOKIE, sessionCookie, Sessions, SignInError, videoReason } from './immich.mjs';
 import { compressVideo } from './pipeline.mjs';
 import { probe } from './probe.mjs';
 import { Queue } from './queue.mjs';
@@ -34,10 +41,13 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-function sendJson(res, status, body) {
-  res.writeHead(status, { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+function sendJson(res, status, body, headers = {}) {
+  res.writeHead(status, { ...HEADERS, ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
 }
+
+// The plain name is for browsers that do not read the encoded one.
+const attachment = name => `attachment; filename="${name.replace(/[^\w .()-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16)}`)}`;
 
 const isLocalHost = (host, port) => ['localhost', '127.0.0.1', '[::1]'].some(name => host === `${name}:${port}`);
 
@@ -67,10 +77,10 @@ export function parseRange(header, size) {
   return start <= end && start < size ? { start, end } : undefined;
 }
 
-async function sendVideo(req, res, file) {
+async function sendVideo(req, res, file, more = {}) {
   const { size } = await stat(file).catch(() => { throw new HttpError(404, 'The file is no longer there.'); });
   const range = parseRange(req.headers.range, size);
-  const headers = { ...HEADERS, 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
+  const headers = { ...HEADERS, ...more, 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
   if (range === undefined) return void res.writeHead(416, { ...headers, 'Content-Range': `bytes */${size}` }).end();
   const { start, end } = range ?? { start: 0, end: size - 1 };
   res.writeHead(range ? 206 : 200, { ...headers, 'Content-Length': end - start + 1, ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}) });
@@ -81,12 +91,30 @@ async function sendVideo(req, res, file) {
 }
 
 // `still(file, frame)` returns a PNG. `tools` describes the programs.
-export function createVideoServer({ queue, still, versions = {}, warnings = [] }) {
-  const fileOf = (id, version) => {
-    const job = queue.find(id);
-    if (version === 'original') return job.input;
-    return job.status === 'approved' ? job.output : queue.copyOf(job);
+// `sessions` holds the sign-ins to Immich.
+export function createVideoServer({ queue, still, versions = {}, warnings = [], sessions = new Sessions({ immich: parseImmichUrl('') }) }) {
+  const fileOf = (job, version) => {
+    if (version === 'original') return queue.originalOf(job);
+    return job.status === 'approved' && !job.owner ? job.output : queue.copyOf(job);
   };
+  const immichState = session => ({
+    configured: sessions.immich.ok,
+    url: sessions.immich.display ?? null,
+    message: sessions.immich.message ?? null,
+    account: session && { name: session.name, version: session.version, warnings: session.warnings },
+  });
+  const stateFor = (session, revision) => ({ ...queue.state(revision, session?.userId ?? null), immich: immichState(session) });
+  const signedIn = session => { if (!session) throw new SignInError('Sign in to Immich first.'); return session; };
+
+  // Reads each video again, so the page cannot name another file or size.
+  async function addFromImmich(ids, session) {
+    if (!Array.isArray(ids) || ids.length > 500 || !ids.every(id => UUID.test(String(id)))) throw new HttpError(400, 'The list of videos is not valid.');
+    const videos = [];
+    for (let i = 0; i < ids.length; i += 8) {
+      videos.push(...await Promise.all(ids.slice(i, i + 8).map(id => sessions.use(session, client => client.asset(id)))));
+    }
+    return queue.addFromImmich(videos.map(a => ({ id: a.id, name: a.originalFileName, size: a.exifInfo?.fileSizeInByte, reason: videoReason(a, session.userId) })), session.userId);
+  }
 
   const actions = {
     add: ({ files }) => {
@@ -94,30 +122,60 @@ export function createVideoServer({ queue, still, versions = {}, warnings = [] }
       return queue.add(files);
     },
     pause: ({ paused }) => queue.pause(paused === true),
-    stop: ({ id }) => queue.stop(id),
-    approve: ({ id }) => queue.approve(id),
-    reject: ({ id }) => queue.reject(id),
-    again: ({ id }) => queue.again(id),
-    remove: ({ id }) => queue.remove(id),
+    stop: ({ id }, session) => queue.stop(id, session?.userId),
+    approve: ({ id }, session) => queue.approve(id, session?.userId),
+    reject: ({ id }, session) => queue.reject(id, session?.userId),
+    again: ({ id }, session) => queue.again(id, session?.userId),
+    remove: ({ id }, session) => queue.remove(id, session?.userId),
+    'add-immich': ({ ids }, session) => addFromImmich(ids, signedIn(session)),
   };
 
   async function api(req, res, url) {
     if (fromOtherSite(req)) throw new HttpError(403, 'Refused a request from another site.');
     const [, , route, id, version] = url.pathname.split('/');
+    // The page asks for the state every second. That is not use of the session.
+    const session = sessions.get(req.headers.cookie, route !== 'state');
+    if (req.method === 'POST' && route === 'sign-in' && !id) {
+      const { key } = await readJson(req) ?? {};
+      const newId = await sessions.signIn(key, req.headers.cookie);
+      const cookie = sessionCookie(newId);
+      return sendJson(res, 200, { state: stateFor(sessions.get(cookie)) }, { 'Set-Cookie': cookie });
+    }
+    if (req.method === 'POST' && route === 'sign-out' && !id) {
+      await readJson(req);
+      sessions.signOut(req.headers.cookie);
+      return sendJson(res, 200, { state: stateFor(null) }, { 'Set-Cookie': NO_COOKIE });
+    }
     if (req.method === 'POST') {
       if (!Object.hasOwn(actions, route) || id) throw new HttpError(404, 'No such route.');
-      const result = await actions[route](await readJson(req) ?? {});
-      return sendJson(res, 200, { ...result, state: queue.state() });
+      const result = await actions[route](await readJson(req) ?? {}, session);
+      return sendJson(res, 200, { ...result, state: stateFor(session) });
     }
     if (req.method !== 'GET') throw new HttpError(405, 'Use GET or POST.');
-    if (route === 'state') return sendJson(res, 200, { ...queue.state(Number(url.searchParams.get('revision'))), versions, warnings });
+    if (route === 'state') return sendJson(res, 200, { ...stateFor(session, Number(url.searchParams.get('revision'))), versions, warnings });
     if (route === 'places') return sendJson(res, 200, places());
     if (route === 'folder') return sendJson(res, 200, await listFolder(url.searchParams.get('path')));
+    if (route === 'immich-videos') {
+      const q = url.searchParams;
+      const page = await sessions.videos(signedIn(session), Object.fromEntries(['sort', 'cursor', 'minMB', 'takenFrom', 'takenTo'].map(k => [k, q.get(k)])));
+      return sendJson(res, 200, { ...page, videos: page.videos.map(v => ({ ...v, inList: queue.hasAsset(v.id, session.userId) })) });
+    }
+    if (route === 'thumbnail' && UUID.test(id ?? '')) {
+      const blob = await sessions.use(signedIn(session), client => client.thumbnail(id));
+      // Only picture types that cannot hold a script.
+      if (!/^image\/(webp|jpeg|png)$/.test(blob.type)) throw new HttpError(502, 'The thumbnail is not a picture.');
+      res.writeHead(200, { ...HEADERS, 'Content-Type': blob.type, 'Content-Length': blob.size, 'Cache-Control': 'private, no-store' });
+      return void res.end(Buffer.from(await blob.arrayBuffer()));
+    }
     if (['video', 'still'].includes(route) && ['original', 'copy'].includes(version)) {
-      const file = fileOf(id, version);
-      if (route === 'video') return await sendVideo(req, res, file);
+      const job = queue.find(id, session?.userId);
+      const file = fileOf(job, version);
+      if (route === 'video') {
+        const save = url.searchParams.has('save') && version === 'copy';
+        return await sendVideo(req, res, file, save ? { 'Content-Disposition': attachment(copyName(job.name)) } : {});
+      }
       const image = await still(file, Number(url.searchParams.get('frame')));
-      res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/png', 'Content-Length': image.length, 'Cache-Control': 'private, max-age=600' });
+      res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/png', 'Content-Length': image.length, 'Cache-Control': job.owner ? 'no-store' : 'private, max-age=600' });
       return void res.end(image);
     }
     throw new HttpError(404, 'No such route.');
@@ -132,7 +190,7 @@ export function createVideoServer({ queue, still, versions = {}, warnings = [] }
       await serveStatic({ method: req.method, url: shared ? `/${shared[1]}` : url.pathname }, res, shared ? STATIC_ROOT : PAGE_ROOT);
     } catch (e) {
       if (res.headersSent) return void res.destroy();
-      const known = e instanceof HttpError || e instanceof FileError;
+      const known = e instanceof HttpError || e instanceof FileError || e instanceof SignInError;
       if (!known) console.error(`Video server error: ${e.message}`);
       req.resume();
       sendJson(res, e.status ?? (known ? 409 : 500), { message: known ? e.message : 'Something went wrong on the video server.' });
@@ -158,13 +216,20 @@ export function createStills(tools) {
   };
 }
 
+// How the queue gets videos from Immich, with the key of their owner.
+export const immichDownloads = sessions => ({
+  signedIn: owner => !!sessions.of(owner),
+  download: ({ job, ...options }) => sessions.useOf(job.owner, client => downloadOriginal(client, { assetId: job.assetId, userId: job.owner, ...options })),
+});
+
 async function main() {
   const port = Number(process.argv[2] || process.env.VIDEO_PORT || 8081);
   const tools = await findTools(withLocalTools());
   const scorer = new Scorer();
   const base = process.env.VIDEO_WORK_DIR || fileURLToPath(new URL('./.work', import.meta.url));
-  const queue = new Queue({ dir: join(base, 'page'), compress: job => compressVideo({ tools, scorer, ...job }) });
-  const server = createVideoServer({ queue, still: createStills(tools), versions: tools.versions, warnings: tools.warnings });
+  const sessions = new Sessions({ immich: parseImmichUrl(process.env.IMMICH_URL), isBusy: user => queue.isBusy(user), onChange: () => queue.usersChanged() });
+  const queue = new Queue({ dir: join(base, 'page'), compress: job => compressVideo({ tools, scorer, ...job }), ...immichDownloads(sessions) });
+  const server = createVideoServer({ sessions, queue, still: createStills(tools), versions: tools.versions, warnings: tools.warnings });
   // The port also makes sure that only one server uses the list.
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); }).catch(e => {
     throw new Error(e.code === 'EADDRINUSE' ? `Port ${port} is in use. The video page may be open already at http://localhost:${port}/` : e.message);
@@ -172,11 +237,13 @@ async function main() {
   await queue.load();
   tools.warnings.forEach(w => console.log(`Warning: ${w}`));
   console.log(`Video page: http://localhost:${port}/`);
+  console.log(sessions.immich.ok ? `Immich: ${sessions.immich.display}` : sessions.immich.message);
   console.log('Press Ctrl+C to stop. The list is kept.');
   const stop = async () => {
     server.close();
     server.closeAllConnections();
     await queue.close();
+    sessions.close();
     await scorer.close();
     process.exit(0);
   };

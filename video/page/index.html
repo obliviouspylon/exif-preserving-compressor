@@ -15,11 +15,16 @@
   <header class="app-bar">
     <h1>Video Compressor</h1>
     <p class="app-tagline muted">Runs on this computer. Your originals are never changed.</p>
+    <div class="account">
+      <button type="button" id="sign-in-open" class="nav-btn">Sign in to Immich</button>
+      <span id="account" hidden><span id="account-name"></span> <button type="button" id="sign-out" class="nav-btn">Sign out</button></span>
+    </div>
   </header>
 
   <main>
     <p id="problem" class="notice notice-error" role="alert" hidden></p>
     <p id="warnings" class="notice" hidden></p>
+    <p id="immich-warnings" class="notice" hidden></p>
 
     <section class="queue-head" aria-label="Progress">
       <div class="queue-status">
@@ -28,6 +33,7 @@
         <p id="summary" class="muted"></p>
       </div>
       <button type="button" id="pause" class="nav-btn" hidden>Pause</button>
+      <button type="button" id="immich-choose" class="main-btn" hidden>Add from Immich</button>
       <button type="button" id="choose" class="main-btn">Add videos</button>
     </section>
 
@@ -76,6 +82,55 @@
     <div class="dialog-foot">
       <p class="muted">The copy goes to a folder named "compressed" next to the original, after you approve it.</p>
       <button type="button" id="add" class="main-btn" disabled>Add</button>
+    </div>
+  </dialog>
+
+  <dialog id="sign-in-dialog" aria-labelledby="sign-in-title">
+    <div class="dialog-head">
+      <h2 id="sign-in-title">Sign in to Immich</h2>
+      <button type="button" class="nav-btn" data-close>Close</button>
+    </div>
+    <p id="sign-in-server"></p>
+    <form id="sign-in-form" class="path-row">
+      <label for="sign-in-key">API key</label>
+      <input id="sign-in-key" type="password" autocomplete="off" spellcheck="false" required />
+      <button id="sign-in" class="main-btn">Sign in</button>
+    </form>
+    <p id="sign-in-problem" class="notice notice-error" role="alert" hidden></p>
+    <p class="muted">Create a key in Immich under Account settings, API keys, with these permissions: asset.read, asset.view, asset.download, album.read and user.read. The video tool only reads from Immich.</p>
+    <p class="muted">The key stays in the memory of the video tool. It is forgotten when you sign out, after 30 minutes without use, and when the tool stops.</p>
+  </dialog>
+
+  <dialog id="library" aria-labelledby="library-title">
+    <div class="dialog-head">
+      <h2 id="library-title">Add videos from Immich</h2>
+      <button type="button" class="nav-btn" data-close>Close</button>
+    </div>
+    <form id="library-filters" class="list-bar">
+      <label>Sort by
+        <select id="library-sort">
+          <option value="size-desc">Largest first</option>
+          <option value="size-asc">Smallest first</option>
+          <option value="taken-desc">Newest first</option>
+          <option value="taken-asc">Oldest first</option>
+        </select>
+      </label>
+      <label>At least <input id="library-min" type="number" min="0" step="any" /> MB</label>
+      <label>From <input id="library-from" type="date" /></label>
+      <label>To <input id="library-to" type="date" /></label>
+    </form>
+    <p id="library-problem" class="notice notice-error" role="alert" hidden></p>
+    <div class="list-bar">
+      <label><input type="checkbox" id="library-all" /> Select all shown</label>
+      <span id="library-status" class="muted" role="status"></span>
+    </div>
+    <div class="library-scroll">
+      <ul id="library-files" class="file-list"></ul>
+      <button type="button" id="library-more" class="nav-btn" hidden>Show more</button>
+    </div>
+    <div class="dialog-foot">
+      <p class="muted">Each video is downloaded when its turn comes. Nothing in Immich changes.</p>
+      <button type="button" id="library-add" class="main-btn" disabled>Add</button>
     </div>
   </dialog>
 
