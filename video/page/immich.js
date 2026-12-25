@@ -8,6 +8,7 @@ const picked = new Map(); // id -> video
 let shown = [];
 let next = null;
 let asked = 0;
+let reading = null;
 let onState = () => {};
 let onAdded = () => {};
 
@@ -15,6 +16,8 @@ function show(id, text) {
   $(id).textContent = text ?? '';
   $(id).hidden = !text;
 }
+
+const CODEC_NAMES = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1' };
 
 // Whether this sign-in may replace videos, and whether that runs now.
 export let signedIn = false;
@@ -27,6 +30,7 @@ export function render({ configured, url, message, account, replacing: runs }) {
   canReplace = !!account?.canReplace;
   replacing = !!runs;
   $('immich-choose').hidden = !account;
+  $('returned-open').hidden = !canReplace;
   $('sign-in-open').hidden = !!account;
   $('account').hidden = !account;
   $('account-name').textContent = account ? `${account.name} on Immich ${account.version}` : '';
@@ -35,7 +39,7 @@ export function render({ configured, url, message, account, replacing: runs }) {
   show('immich-warnings', account?.warnings.join(' '));
   // Signed out, also from another tab or after 30 minutes.
   if (!account && $('library').open) $('library').close();
-  if (!canReplace && $('replace-dialog').open) $('replace-dialog').close();
+  for (const id of ['replace-dialog', 'returned']) if (!canReplace && $(id).open) $(id).close();
   if (account && $('sign-in-dialog').open) $('sign-in-dialog').close();
 }
 
@@ -63,6 +67,7 @@ function row(video) {
     video.seconds === null ? null : duration(video.seconds),
     video.width && video.height ? `${video.width}x${video.height}` : null,
     video.size && video.seconds ? `${(video.size * 8 / 1e6 / video.seconds).toFixed(1)} Mbit/s` : null,
+    CODEC_NAMES[video.codec],
   ].filter(Boolean).join(', ');
   const picture = element('img', { src: `/api/thumbnail/${video.id}`, alt: '', loading: 'lazy', width: 72, height: 48 });
   picture.addEventListener('error', () => { picture.style.visibility = 'hidden'; });
@@ -77,11 +82,13 @@ async function load(more = false) {
   const mine = ++asked;
   if (!more) { shown = []; next = null; $('library-files').replaceChildren(); }
   $('library-more').disabled = true;
-  $('library-status').textContent = 'Reading the library.';
-  const query = new URLSearchParams({ sort: $('library-sort').value, minMB: $('library-min').value, minSeconds: $('library-seconds').value, minMbps: $('library-rate').value, takenFrom: $('library-from').value, takenTo: $('library-to').value });
+  $('library-status').textContent = $('library-codec').value ? 'Reading the start of each video. This can take a while.' : 'Reading the library.';
+  reading?.abort();
+  reading = new AbortController();
+  const query = new URLSearchParams({ sort: $('library-sort').value, minMB: $('library-min').value, minSeconds: $('library-seconds').value, minMbps: $('library-rate').value, codec: $('library-codec').value, takenFrom: $('library-from').value, takenTo: $('library-to').value });
   if (more) query.set('cursor', next);
   try {
-    const page = await get(`immich-videos?${query}`);
+    const page = await get(`immich-videos?${query}`, reading.signal);
     if (mine !== asked) return;
     // The library can change between two pages.
     const known = new Set(shown.map(v => v.id));
@@ -143,8 +150,10 @@ export function setUp({ state, added }) {
   });
   $('immich-choose').addEventListener('click', openLibrary);
   $('library-filters').addEventListener('submit', e => e.preventDefault());
+  // Reading the codecs of a closed dialog helps nobody.
+  $('library').addEventListener('close', () => { asked++; reading?.abort(); });
   // A new filter keeps the chosen videos. The button counts them all.
-  for (const id of ['library-sort', 'library-min', 'library-seconds', 'library-rate', 'library-from', 'library-to']) $(id).addEventListener('change', () => load());
+  for (const id of ['library-sort', 'library-min', 'library-seconds', 'library-rate', 'library-codec', 'library-from', 'library-to']) $(id).addEventListener('change', () => load());
   $('library-more').addEventListener('click', () => load(true));
   $('library-all').addEventListener('change', () => {
     for (const v of shown) if (!v.reason && !v.inList) { if ($('library-all').checked) picked.set(v.id, v); else picked.delete(v.id); }

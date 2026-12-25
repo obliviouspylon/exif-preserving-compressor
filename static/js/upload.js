@@ -9,6 +9,8 @@ import {
 import { formatBytes, escapeHtml, isSupportedUpload } from './format.js';
 import { runWorkerTask, cancelWorkerTask } from './worker-client.js';
 import { switchView } from './views.js';
+import { dropOptimization } from './optimizer-ui.js';
+import { approvalChanged } from './approval.js';
 
 dropzone.addEventListener('click', () => filesInput.click());
 
@@ -217,8 +219,20 @@ export function renderQueue() {
 // Security Policy blocks inline onclick handlers.
 queueList.addEventListener('click', e => {
   const button = e.target.closest('[data-remove-index]');
-  if (button) removeQueueItem(Number(button.dataset.removeIndex));
+  if (button) removeOpenPhoto(state.files[Number(button.dataset.removeIndex)]);
 });
+
+// The user takes one photo out. Its optimizer run and its approval end too.
+export function removeOpenPhoto(fileItem) {
+  dropOptimization(fileItem);
+  if (fileItem.decision !== 'pending') {
+    // Its approval goes too, with a copy prepared for Immich.
+    fileItem.decision = 'pending';
+    fileItem.evidence = null;
+    approvalChanged(fileItem);
+  }
+  removeFiles(f => f === fileItem);
+}
 
 // Takes every photo the test says yes to out of the queue.
 export function removeFiles(test) {

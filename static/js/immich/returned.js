@@ -18,12 +18,12 @@ import { checksumToHex } from './verify-original.js';
 const PAGE = 1000;
 const READS_AT_ONCE = 4;
 
-async function* library(c) {
+async function* library(c, type) {
   let cursor = null;
   do {
     const page = await c.client.search({
       size: PAGE, withExif: true, orderBy: { field: 'fileCreatedAt', direction: 'desc' },
-      filter: { type: { in: ['IMAGE', 'VIDEO'] }, visibility: { in: ['timeline', 'archive'] }, trashedAt: { eq: null } },
+      filter: { type: { eq: type }, visibility: { in: ['timeline', 'archive'] }, trashedAt: { eq: null } },
       ...(cursor ? { cursor } : {}),
     }, { signal: c.signal });
     yield page.items;
@@ -81,19 +81,20 @@ async function inspect(c, pair, links) {
   return { reasons: [...blockers, ...reasons], notes, name: returned.asset.originalFileName, bytes: returned.asset.exifInfo?.fileSizeInByte ?? pair.mark.originalBytes, keptBytes: kept.asset.exifInfo?.fileSizeInByte ?? null };
 }
 
-// Looks through the whole library. Returns { pairs, scanned, unmarked }.
+// Looks through all photos, or with type 'VIDEO' through all videos (the video
+// tool). Returns { pairs, scanned, unmarked }.
 // Each pair: { returnedId, keptId, mark, name, bytes, keptBytes, reasons,
 // notes }. Changes nothing, except that a connection that may write adds the
 // notes missing on photos this browser replaced. unmarked: how many still
 // lack one.
 export async function findReturned(options = {}) {
   const c = context(options);
-  const { onProgress = () => {} } = options;
+  const { onProgress = () => {}, type = 'IMAGE' } = options;
   const byChecksum = new Map();
   const byId = new Map();
   const byName = new Map();
   const converted = new Map();
-  for await (const items of library(c)) {
+  for await (const items of library(c, type)) {
     for (const a of items) {
       // An external library may hold the same file on purpose.
       if (a.ownerId !== c.scope.accountId || a.libraryId) continue;

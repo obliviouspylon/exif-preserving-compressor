@@ -417,8 +417,8 @@ always.addEventListener('change', () => {
 
 // Photos that are replaced, or that cannot be, leave the compressor. They stay
 // on the finish page until the user goes on. A photo from Immich whose original
-// the user accepted leaves whenever the user goes to the library or comes back
-// to the compressor, because nothing is left to do for it.
+// the user accepted leaves whenever the user goes to the library, the start page
+// or back to the compressor, because nothing is left to do for it.
 const keptAsIs = f => f.source?.kind === 'immich' && f.decision === 'accepted_original';
 function dropHandled({ originals = false } = {}) {
   const handled = f => (!run?.active && (f.replaced || f.rejected)) || (originals && keptAsIs(f));
@@ -437,7 +437,7 @@ document.addEventListener('viewchange', () => {
   if (state.currentView === 'summary') seen = true;
   else {
     problem = '';
-    dropHandled({ originals: ['gallery', 'wizard'].includes(state.currentView) });
+    dropHandled({ originals: ['gallery', 'wizard', 'upload'].includes(state.currentView) });
   }
   renderFinish();
 });

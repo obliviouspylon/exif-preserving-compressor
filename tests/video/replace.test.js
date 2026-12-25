@@ -338,7 +338,7 @@ test('a large upload is not held in memory', async () => {
   assert.ok(peak < size / 2, `${Math.round(peak / 1e6)} MB more memory`);
 });
 
-test('the photo app finds an original video that a phone uploaded again', async () => {
+test('an original video that a phone uploaded again is found without the journal', async () => {
   const w = await setUp();
   const b = await w.approve(2);
   await w.replace(b);
@@ -347,11 +347,57 @@ test('the photo app finds an original video that a phone uploaded again', async 
   state.assets.push(state.makeAsset({ ...video(9), name: 'v2.MOV', mime: 'video/quicktime', bytes: movie('video 2 '), taken: '2024-05-02T12:00:00.000Z' }));
   const client = createImmichClient({ fetchImpl: directFetch(), apiBase: parseImmichUrl(w.mock.origin).apiBase });
   await client.connect('full-secret', { immichUrl: 'x', mode: 'replace' });
-  const options = { client, store: memoryStore(), wait: async () => {}, lock: (s, i, fn) => fn() };
+  const options = { client, store: memoryStore(), wait: async () => {}, lock: (s, i, fn) => fn(), type: 'VIDEO' };
+  assert.deepEqual((await findReturned({ ...options, type: 'IMAGE' })).pairs, [], 'the photo app looks at photos only');
   const { pairs } = await findReturned(options);
   assert.deepEqual(pairs.map(p => [p.returnedId, p.keptId, p.reasons]), [[uuid('asset', 9), w.added()[0].dto.id, []]]);
   assert.equal((await trashReturned(pairs, options))[0].ok, true);
   assert.equal(w.inMock(9).dto.isTrashed, true);
+});
+
+test('the video page finds returned originals and moves only the ones that lose nothing', async () => {
+  const w = await setUp();
+  const b = await w.approve(1, 2);
+  await w.replace(b);
+  const { state } = w.mock;
+  // Immich empties its trash, and the phone uploads both again.
+  for (const i of [1, 2]) state.assets.splice(state.assets.indexOf(w.inMock(i)), 1);
+  state.assets.push(state.makeAsset({ ...video(8), name: 'v1.mp4', bytes: movie('video 1 '), description: 'Another text' }));
+  state.assets.push(state.makeAsset({ ...video(9), name: 'v2.MOV', mime: 'video/quicktime', bytes: movie('video 2 '), taken: '2024-05-02T12:00:00.000Z' }));
+  const done = async () => {
+    let answer;
+    do { await new Promise(r => { setTimeout(r, 5); }); answer = (await b.send('returned')).json; } while (answer.busy);
+    return answer;
+  };
+  const deletes = w.deletes();
+  assert.equal((await b.send('find-returned', {})).status, 200);
+  assert.equal((await b.send('find-returned', {})).status, 409, 'one at a time');
+  const found = await done();
+  assert.match(found.message, /^2 returned originals found in \d videos\. 1 left out/);
+  const [kept, free] = [8, 9].map(i => found.pairs.find(p => p.id === uuid('asset', i)));
+  assert.deepEqual(kept.reasons, ['It has another description.']);
+  assert.deepEqual(free.reasons, []);
+  assert.equal(w.deletes(), deletes, 'a search moves nothing');
+
+  // Another user sees nothing of it, and cannot move it.
+  const friend = w.browser();
+  assert.equal((await friend.send('returned')).status, 401);
+  await friend.signIn('friend-secret');
+  assert.deepEqual((await friend.send('returned')).json.pairs, []);
+  assert.equal((await friend.send('move-returned', { ids: [free.id] })).status, 409);
+  assert.equal((await b.send('move-returned', { ids: [kept.id, w.added()[0].dto.id] })).status, 409, 'only what was found and loses nothing');
+
+  assert.equal((await b.send('move-returned', { ids: [kept.id, free.id] })).status, 200);
+  const moved = await done();
+  assert.match(moved.message, /^1 returned original moved to the Immich trash/);
+  assert.deepEqual(moved.pairs.map(p => p.id), [kept.id]);
+  assert.equal(w.inMock(9).dto.isTrashed, true);
+  assert.equal(w.inMock(8).dto.isTrashed, false);
+  assert.ok(w.added().every(a => !a.dto.isTrashed));
+
+  await b.send('sign-out', {});
+  await b.signIn();
+  assert.deepEqual((await b.send('returned')).json.pairs, [], 'the result goes with the sign-in');
 });
 
 // The cases below were found by a review of the first version.

@@ -30,7 +30,7 @@ import { JournalStore } from './journal-store.mjs';
 const FINAL = ['FAILED_SAFE', 'RESTORED', 'COMPLETE'];
 
 // The shared steps speak of photos and of the browser.
-const inWords = text => (text ?? '')
+export const inWords = text => (text ?? '')
   .replace("no longer in the browser's storage. Prepare it again", 'no longer in the working folder. Compress it again')
   .replace('Prepare it again', 'Compress it again')
   .replace('after you prepared it', 'after the replacement started')

@@ -311,6 +311,47 @@ test('Immich: replace approved videos, finish one that stopped, and restore an o
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('Immich: filter by codec, and find an original that came back', async ({ page, tool }) => {
+  await page.getByRole('button', { name: 'Replace videos in Immich', exact: true }).click();
+  await page.getByLabel('API key').fill('full-key');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByLabel('Codec').selectOption('AV1');
+  await expect(page.locator('#library-status')).toHaveText('No videos match.');
+  await page.getByLabel('Codec').selectOption('H.264');
+  await expect(page.locator('#library-status')).toContainText('64 videos shown');
+  await expect(page.locator('#library-files li').first()).toContainText('H.264');
+  await page.getByLabel(/trip-60\.mp4/).check();
+  await page.getByRole('button', { name: /^Add 1 video/ }).click();
+  await page.getByRole('button', { name: /^Approve: / }).click();
+  await page.getByRole('button', { name: /^Replace: / }).click();
+  await page.getByRole('button', { name: 'Replace 1 video', exact: true }).click();
+  await expect(page.locator('[data-status="replaced"]')).toHaveCount(1);
+
+  // Immich empties its trash, and the phone uploads the original again.
+  const { state } = tool.mock;
+  const at = state.assets.findIndex(a => a.dto.originalFileName === 'trip-60.mp4' && a.dto.isTrashed);
+  const [old] = state.assets.splice(at, 1);
+  const back = state.makeAsset({ n: 500, name: 'trip-60.mp4', bytes: old.bytes, mime: 'video/mp4', type: 'VIDEO', duration: 2000, taken: old.dto.fileCreatedAt });
+  state.assets.push(back);
+  await page.getByRole('button', { name: 'Find returned originals' }).click();
+  await page.getByRole('button', { name: 'Search the library' }).click();
+  await expect(page.locator('#returned-status')).toContainText('1 returned original found in');
+  const row = page.locator('#returned-files li');
+  await expect(row).toContainText('trip-60.mp4');
+  expect(await axe(page)).toEqual([]);
+  const move = page.locator('#returned-move');
+  await row.getByRole('checkbox').uncheck();
+  await expect(move).toBeDisabled();
+  await row.getByRole('checkbox').check();
+  page.once('dialog', d => d.accept());
+  await move.click();
+  await expect(page.locator('#returned-status')).toContainText('1 returned original moved to the Immich trash. You can restore it in Immich.');
+  await expect(row).toHaveCount(0);
+  expect(back.dto.isTrashed).toBe(true);
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test('Immich: the link from the photo page asks for the key, and a lost original can be saved @chromium', async ({ page, tool }) => {
   await page.goto(`${page.url().split('#')[0]}#immich`);
   await page.reload();

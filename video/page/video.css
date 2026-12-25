@@ -436,6 +436,11 @@ dialog::backdrop {
   width: min(600px, 96vw);
 }
 
+#returned {
+  width: min(700px, 96vw);
+  max-height: 94vh;
+}
+
 .replace-steps {
   padding-left: 24px;
   display: grid;

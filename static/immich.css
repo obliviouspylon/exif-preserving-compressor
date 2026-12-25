@@ -13,6 +13,19 @@
   border: 0;
 }
 
+/* Photos that are still open, on the start page */
+.start-return {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+}
+
+.start-return[hidden] {
+  display: none;
+}
+
 /* Source picker */
 .source-tabs {
   display: flex;

@@ -7,12 +7,10 @@ import {
   completionToast, toastCloseBtn
 } from './dom.js';
 import { renderWizardItem, onCompleteWizard } from './wizard.js';
-import { removeFiles } from './upload.js';
-import { dropOptimization } from './optimizer-ui.js';
+import { removeOpenPhoto } from './upload.js';
 import { switchView } from './views.js';
 import { immich } from './immich/client.js';
 import { openLibrary } from './immich/connection-ui.js';
-import { approvalChanged } from './approval.js';
 import { queueState, QUEUE_STATES } from './optimizer/batch.js';
 
 const acceptedLabel = document.getElementById('accepted-label');
@@ -76,14 +74,7 @@ function removePhoto(fileItem) {
   const strip = fileItem.filmstripDom.parentElement;
   const place = [...strip.children].indexOf(fileItem.filmstripDom);
   const wasShown = index === state.currentIndex;
-  dropOptimization(fileItem);
-  if (fileItem.decision !== 'pending') {
-    // Its approval goes too, with a copy prepared for Immich.
-    fileItem.decision = 'pending';
-    fileItem.evidence = null;
-    approvalChanged(fileItem);
-  }
-  removeFiles(f => f === fileItem);
+  removeOpenPhoto(fileItem);
   if (!state.files.length) {
     if (immich.connected) openLibrary();
     else switchView('upload');

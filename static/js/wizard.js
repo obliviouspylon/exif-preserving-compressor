@@ -25,7 +25,7 @@ import { applyPlan } from './metadata/write.js';
 import { isEmptyPlan, planKey } from './metadata/plan.js';
 import { metadataOnly } from './metadata/original-only.js';
 import { ensureDigest, decisionEvidence } from './report.js';
-import { renderOptimizer, cancelOptimizationFor, dropOptimization } from './optimizer-ui.js';
+import { renderOptimizer, cancelOptimizationFor, dropOptimization, foundNothingGood } from './optimizer-ui.js';
 import { outputType, formatLabel } from './output-format.js';
 import { renderFormatGroup } from './convert-ui.js';
 import { encoderFor, qualityCap } from './jpeg/encoder.js';
@@ -675,11 +675,12 @@ let accepting = null; // { stopped } while Accept All Optimal runs
 const ACCEPT_ALL = acceptAllOptimalBtn.textContent;
 const photoCount = n => `${n.toLocaleString()} photo${n === 1 ? '' : 's'}`;
 
-// Accepts the smaller file of one photo. Returns whether it was accepted.
+// Accepts the smaller file of one photo, or the original when the optimizer
+// found nothing good enough. Returns whether something was accepted.
 async function acceptOptimal(fileItem) {
   let blob = null;
   try {
-    blob = await getOrCompressItem(fileItem);
+    if (!foundNothingGood(fileItem)) blob = await getOrCompressItem(fileItem);
   } catch (err) {
     // An image above the canvas limit keeps its original picture.
     if (err.message !== TOO_LARGE_MESSAGE) throw err;
@@ -698,6 +699,10 @@ async function acceptOptimal(fileItem) {
     if (withChanges) await withChanges.promise;
     if (!stillOpen() || (withChanges && fileItem.metadataOnly !== withChanges)) return false;
     fileItem.decision = withChanges ? 'accepted_metadata' : 'accepted_original';
+    if (fileItem.activeWorkerTaskId !== undefined && fileItem.activeWorkerTaskId !== null) {
+      cancelWorkerTask(fileItem.activeWorkerTaskId);
+      fileItem.activeWorkerTaskId = null;
+    }
     fileItem.compressedBlob = null;
     fileItem.compressionPromise = null;
     if (fileItem.compressedUrl) {
@@ -724,9 +729,11 @@ async function acceptAllRemainingOptimal() {
     showProgress('The optimizer is still working on these photos. Wait for it, or stop it first.');
     return;
   }
-  const scored = f => !!f.compressedBlob && approvalState(f).allowed;
+  const scored = f => foundNothingGood(f) || (!!f.compressedBlob && approvalState(f).allowed);
+  const keeping = files.filter(foundNothingGood).length;
   const unscored = files.filter(f => !scored(f)).length;
   if (!confirm(`Accept the smaller file for ${photoCount(files.length)}?\n\n`
+    + (keeping ? `${photoCount(keeping)} ${keeping === 1 ? 'keeps its' : 'keep their'} original, because the optimizer found no smaller file that is good enough.\n\n` : '')
     + (unscored ? `${photoCount(unscored)} without a score ${unscored === 1 ? 'is' : 'are'} compressed and scored first, which can take a while.\n\n` : '')
     + 'For JPEG and WebP files this applies lossy compression, which may lose a little visual detail.')) return;
 
@@ -735,6 +742,7 @@ async function acceptAllRemainingOptimal() {
   acceptAllOptimalBtn.textContent = 'Stop accepting';
   ui.isToastDismissed = false;
   let accepted = 0;
+  let kept = 0;
   const failed = [];
   // The ones with a score take no time, so they go first.
   files.sort((a, b) => scored(b) - scored(a));
@@ -744,7 +752,10 @@ async function acceptAllRemainingOptimal() {
     showProgress(`Accepting ${i + 1} of ${files.length}: ${fileItem.name}`);
     fileItem.accepting = true;
     try {
-      if (await acceptOptimal(fileItem)) accepted++;
+      if (await acceptOptimal(fileItem)) {
+        accepted++;
+        if (fileItem.decision !== 'accepted_compressed') kept++;
+      }
     } catch (err) {
       if (state.files.includes(fileItem)) {
         console.error('Could not accept a photo: ', err);
@@ -760,6 +771,7 @@ async function acceptAllRemainingOptimal() {
   const left = state.files.filter(f => f.decision === 'pending').length;
   showProgress([
     `${photoCount(accepted)} accepted.`,
+    kept && `${kept.toLocaleString()} of them ${kept === 1 ? 'keeps its' : 'keep their'} original.`,
     failed.length && `Could not be compressed: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ` and ${failed.length - 3} more` : ''}.`,
     left && `${photoCount(left)} left to review.`,
   ].filter(Boolean).join(' '));

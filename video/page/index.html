@@ -33,6 +33,7 @@
         <p id="summary" class="muted"></p>
       </div>
       <button type="button" id="pause" class="nav-btn" hidden>Pause</button>
+      <button type="button" id="returned-open" class="nav-btn" hidden>Find returned originals</button>
       <button type="button" id="immich-choose" class="main-btn" hidden>Add from Immich</button>
       <button type="button" id="choose" class="main-btn">Add videos</button>
     </section>
@@ -120,6 +121,15 @@
       <label>At least <input id="library-min" type="number" min="0" step="any" /> MB</label>
       <label>Longer than <input id="library-seconds" type="number" min="0" step="any" /> s</label>
       <label>At least <input id="library-rate" type="number" min="0" step="any" /> Mbit/s</label>
+      <label>Codec
+        <select id="library-codec">
+          <option value="">Any codec</option>
+          <option value="h264">H.264</option>
+          <option value="hevc">HEVC (H.265)</option>
+          <option value="av1">AV1</option>
+          <option value="other">Other or unknown</option>
+        </select>
+      </label>
       <label>From <input id="library-from" type="date" /></label>
       <label>To <input id="library-to" type="date" /></label>
     </form>
@@ -161,6 +171,23 @@
     <div class="dialog-foot">
       <span class="spring"></span>
       <button type="button" id="replace-start" class="main-btn" disabled>Replace</button>
+    </div>
+  </dialog>
+
+  <dialog id="returned" aria-labelledby="returned-title">
+    <div class="dialog-head">
+      <h2 id="returned-title">Find returned originals</h2>
+      <button type="button" class="nav-btn" data-close>Close</button>
+    </div>
+    <p>A phone that still has a video may upload the original again after Immich has emptied its trash. This finds such originals next to their compressed video.</p>
+    <p id="returned-problem" class="notice notice-error" role="alert" hidden></p>
+    <p id="returned-status" class="muted" role="status"></p>
+    <ul id="returned-files" class="file-list" aria-label="Returned originals"></ul>
+    <div class="dialog-foot">
+      <span class="spring"></span>
+      <button type="button" id="returned-stop" class="nav-btn" hidden>Stop</button>
+      <button type="button" id="returned-find" class="nav-btn">Search the library</button>
+      <button type="button" id="returned-move" class="main-btn" hidden></button>
     </div>
   </dialog>
 

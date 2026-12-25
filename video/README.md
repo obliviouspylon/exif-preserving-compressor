@@ -65,7 +65,7 @@ Each copy is uploaded as a new video and gets the date, location, description, a
 
 If something fails, the original stays where it is. "Finish replacing" goes on from there, also after a restart. When it fails the same way each time, "Give up" ends the replacement, and Immich then has both videos. If Immich has lost the original meanwhile, "Save original" downloads the copy from the working folder. Keep the working folder until every replacement is finished: it holds the record of each step.
 
-A phone that still has a video and backs up to Immich may upload the original again after Immich has emptied the trash. "Find returned originals" on the library page of the photo app finds such videos.
+A phone that still has a video and backs up to Immich may upload the original again after Immich has emptied the trash. "Find returned originals" finds such videos, shows what differs from the compressed one, and moves the ones you choose to the trash. An original with an album, tag or text that the compressed video lacks is left out.
 
 ## The command
 

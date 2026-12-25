@@ -743,6 +743,9 @@ test('an accepted original leaves the compressor on the way to the library, with
   await expect(back).toHaveText('Return to compressor (1)');
   await back.click();
   await expect(page.locator('#wizard-file-name')).toHaveText('scene.jpg');
+  await page.click('#wizard-start-btn');
+  await expect(page.locator('#start-return-text')).toHaveText('1 photo is still open in the compressor.');
+  await page.click('#start-return-btn');
   await page.click('#accept-original-btn');
   await page.click('#complete-wizard-btn');
   await expect(page.locator('#ready-title')).toHaveText('No photos changed');

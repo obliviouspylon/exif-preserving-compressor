@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { READ_ONLY_PERMISSIONS, startMockImmich, uuid } from '../helpers/mock-immich.js';
 import { parseImmichUrl } from '../../server/config.mjs';
+import { readCodec } from '../../video/codec.mjs';
+import { makeBox } from '../../video/boxes.mjs';
 import { Sessions } from '../../video/immich.mjs';
 import { Queue } from '../../video/queue.mjs';
 import { createVideoServer, immichDownloads } from '../../video/server.mjs';
@@ -196,6 +198,58 @@ test('the list of videos: filters, pages, and what cannot be compressed', async 
   assert.equal(some.added, 1);
   assert.deepEqual(some.skipped, [{ name: '1 video', reason: 'No longer in Immich.' }]);
   assert.equal(mock.writes.length, 0);
+});
+
+// A file with a sound track first, and the video data before or after moov.
+const track = (kind, codec) => makeBox('trak', makeBox('tkhd', Buffer.alloc(84)), makeBox('mdia', makeBox('mdhd', Buffer.alloc(24)),
+  makeBox('hdlr', Buffer.concat([Buffer.alloc(8), Buffer.from(kind), Buffer.alloc(13)])),
+  makeBox('minf', makeBox('stbl', makeBox('stsd', Buffer.from([0, 0, 0, 0, 0, 0, 0, 1]), makeBox(codec, Buffer.alloc(78))), makeBox('stts', Buffer.alloc(40_000))))));
+const coded = (codec, { late = true, fill = 0 } = {}) => {
+  const [moov, mdat] = [makeBox('moov', makeBox('mvhd', Buffer.alloc(100)), track('soun', 'mp4a'), track('vide', codec)), makeBox('mdat', Buffer.alloc(300_000, fill))];
+  return Buffer.concat([makeBox('ftyp', Buffer.from('mp42\0\0\0\0')), ...(late ? [mdat, moov] : [moov, mdat])]);
+};
+
+test('the codec is read from a few kilobytes, wherever the index is', async () => {
+  const codecOf = async file => {
+    let sent = 0;
+    const codec = await readCodec(file.length, async (start, end) => { sent += end - start; return file.subarray(start, end); });
+    assert.ok(sent <= 5 * 16 * 1024, `${sent} bytes read`);
+    return codec;
+  };
+  for (const [name, codec] of [['avc1', 'h264'], ['hvc1', 'hevc'], ['hev1', 'hevc'], ['av01', 'av1'], ['mp4v', 'other']]) {
+    for (const late of [true, false]) assert.equal(await codecOf(coded(name, { late })), codec, `${name} ${late}`);
+  }
+  const large = coded('avc1');
+  const long = Buffer.concat([large.subarray(0, 16), Buffer.from([0, 0, 0, 1]), Buffer.from('mdat'), Buffer.alloc(8), large.subarray(24)]);
+  long.writeBigUInt64BE(BigInt(300_016), 24);
+  assert.equal(await codecOf(long), 'h264', 'a 64-bit size');
+  assert.equal(await codecOf(makeBox('ftyp', Buffer.alloc(8))), null);
+  assert.equal(await codecOf(movie('no boxes')), null);
+  assert.equal(await codecOf(large.subarray(0, 200_000)), null, 'cut off');
+});
+
+test('the library can show one codec, without downloading the videos', async () => {
+  const library = () => ({ albums: [], tags: [], stacks: [], assets: ['avc1', 'hvc1', 'av01', 'avc1', 'mp4v'].map((codec, i) => video(i + 1, { bytes: coded(codec, { fill: i }) })) });
+  const { browser, mock } = await setUp({ library: library() });
+  const b = browser();
+  await b.signIn(KEY);
+  const names = async codec => (await b.send(`immich-videos?sort=taken-asc&codec=${codec}`)).json.videos.map(v => `${v.name} ${v.codec}`);
+  assert.deepEqual(await names('h264'), ['v1.mp4 h264', 'v4.mp4 h264']);
+  const asked = () => mock.requests.filter(r => r.route === 'GET /assets/{id}/original').length;
+  const before = asked();
+  assert.ok(before > 0);
+  assert.deepEqual(await names('hevc'), ['v2.mp4 hevc']);
+  assert.deepEqual(await names('av1'), ['v3.mp4 av1']);
+  assert.deepEqual(await names('other'), ['v5.mp4 other']);
+  assert.equal(asked(), before, 'each file is read once');
+
+  const whole = await setUp({ library: library(), ranges: false });
+  const c = whole.browser();
+  await c.signIn(KEY);
+  const refused = await c.send('immich-videos?codec=h264');
+  assert.equal(refused.status, 502);
+  assert.match(refused.json.message, /Any codec/);
+  assert.equal((await c.send('immich-videos')).json.videos.length, 5);
 });
 
 test('a video is downloaded, checked, compressed and kept for its user only', async () => {

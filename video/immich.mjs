@@ -13,6 +13,7 @@ import { createImmichClient, ImmichRequestError } from '../static/js/immich/clie
 import { COPY_PERMISSIONS, TRASH_PERMISSIONS, UPLOAD_PERMISSIONS, missingPermissions } from '../static/js/immich/permissions.js';
 import { buildSearch, protectionReasons } from '../static/js/immich/gallery-model.js';
 import { isGone } from '../static/js/immich/steps.js';
+import { CODECS, readCodec } from './codec.mjs';
 import { isVideo } from './files.mjs';
 
 const IDLE_MS = 30 * 60_000;
@@ -23,6 +24,11 @@ const PAGE_SIZE = 60;
 // Immich cannot search by length or bitrate. With these filters, one request looks through
 // up to this many pages of 250 videos.
 const FILTER_PAGES = 8;
+// The codec filter reads a part of every file, so it looks at fewer: up to
+// this many pages of 60, some at a time.
+const CODEC_PAGES = 4;
+const CODEC_READS = 6;
+const CODECS_KEPT = 20_000;
 
 const MESSAGES = {
   network: 'The video tool could not reach Immich at its configured address. Immich may be down, or IMMICH_URL may be wrong.',
@@ -79,7 +85,7 @@ export class Sessions {
   // whether that user's videos are still being worked on. onChange runs when
   // someone signs in or out.
   constructor({ immich, fetchImpl, now = Date.now, isBusy = () => false, onChange = () => {} }) {
-    Object.assign(this, { immich, now, isBusy, onChange, fetch: directFetch(fetchImpl), sessions: new Map(), failed: [] });
+    Object.assign(this, { immich, now, isBusy, onChange, fetch: directFetch(fetchImpl), sessions: new Map(), failed: [], codecs: new Map() });
     this.timer = setInterval(() => this.expire(), 60_000);
     this.timer.unref();
   }
@@ -175,8 +181,34 @@ export class Sessions {
     return found.filter(Boolean);
   }
 
+  // Adds the codec to each video that can be compressed. It is remembered by
+  // the file's checksum.
+  async addCodecs(session, videos, signal) {
+    const rest = videos.filter(v => !videoReason(v, session.userId));
+    const codecOf = a => this.use(session, client => readCodec(a.exifInfo.fileSizeInByte, async (start, end) => {
+      const part = await client.originalPart(a.id, start, end, { signal });
+      if (!part) throw new SignInError('Immich did not send a part of a file, so the videos cannot be filtered by codec. Choose "Any codec".', 502);
+      return Buffer.from(part.buffer);
+    }).catch(e => { if (isGone(e)) return null; throw e; }));
+    await Promise.all(Array.from({ length: CODEC_READS }, async () => {
+      while (rest.length) {
+        const a = rest.shift();
+        if (this.codecs.has(a.checksum)) continue;
+        try {
+          const codec = await codecOf(a);
+          if (this.codecs.size >= CODECS_KEPT) this.codecs.clear();
+          this.codecs.set(a.checksum, codec);
+        } catch (e) {
+          rest.length = 0; // the other readers stop too
+          throw e;
+        }
+      }
+    }));
+  }
+
   // One page of the user's videos.
-  async videos(session, { sort, cursor, minMB, minSeconds, minMbps, takenFrom, takenTo }) {
+  async videos(session, { sort, cursor, minMB, minSeconds, minMbps, codec, takenFrom, takenTo }, { signal } = {}) {
+    const wantedCodec = CODECS.includes(codec) ? codec : null;
     const date = text => (/^\d{4}-\d\d-\d\d$/.test(text || '') ? text : '');
     const minMs = Number(minSeconds) > 0 ? Number(minSeconds) * 1000 : 0;
     const minRate = Number(minMbps) > 0 ? Number(minMbps) * 1e6 : 0;
@@ -184,10 +216,16 @@ export class Sessions {
     const wanted = a => a.duration >= minMs && (!minRate || (a.exifInfo?.fileSizeInByte ?? 0) * 8000 / a.duration >= minRate);
     const items = [];
     let next = cursor || null;
-    for (let i = 0; i < (filtered ? FILTER_PAGES : 1); i++) {
-      const body = { ...buildSearch({ media: 'VIDEO', minMB: minMB ?? '', takenFrom: date(takenFrom), takenTo: date(takenTo) }, sort, next), size: filtered ? 250 : PAGE_SIZE };
-      const page = await this.use(session, client => client.search(body));
-      items.push(...page.items.filter(a => !filtered || wanted(a)));
+    const pages = wantedCodec ? CODEC_PAGES : filtered ? FILTER_PAGES : 1;
+    for (let i = 0; i < pages; i++) {
+      const body = { ...buildSearch({ media: 'VIDEO', minMB: minMB ?? '', takenFrom: date(takenFrom), takenTo: date(takenTo) }, sort, next), size: filtered && !wantedCodec ? 250 : PAGE_SIZE };
+      const page = await this.use(session, client => client.search(body, { signal }));
+      let found = page.items.filter(a => !filtered || wanted(a));
+      if (wantedCodec) {
+        await this.addCodecs(session, found, signal);
+        found = found.filter(a => (this.codecs.get(a.checksum) ?? 'other') === wantedCodec);
+      }
+      items.push(...found);
       next = page.nextCursor ?? null;
       if (!next || items.length >= PAGE_SIZE) break;
     }
@@ -201,6 +239,7 @@ export class Sessions {
         height: a.height ?? null,
         seconds: Number.isFinite(a.duration) ? a.duration / 1000 : null,
         taken: a.localDateTime ?? null,
+        codec: this.codecs.get(a.checksum) ?? null,
         reason: videoReason(a, session.userId),
       })),
     };

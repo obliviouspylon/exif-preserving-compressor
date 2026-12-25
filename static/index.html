@@ -29,6 +29,12 @@
       </div>
 
       <div class="navigation-row">
+        <button type="button" id="wizard-start-btn" class="nav-btn" title="Back to the start page, to choose photos or videos. The photos here stay.">
+          <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"></path>
+          </svg>
+          <span>Start</span>
+        </button>
         <button type="button" id="wizard-library-btn" class="nav-btn" title="Back to the Immich library. The photos here stay." hidden>
           <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"></path>
@@ -76,6 +82,10 @@
         <button type="button" role="tab" id="source-tab-local" aria-selected="true" aria-controls="source-local">Local files</button>
         <button type="button" role="tab" id="source-tab-immich" aria-selected="false" aria-controls="source-immich" tabindex="-1">Replace photos</button>
         <button type="button" role="tab" id="source-tab-video" aria-selected="false" aria-controls="source-video" tabindex="-1">Replace videos</button>
+      </div>
+      <div id="start-return" class="start-return" hidden>
+        <span id="start-return-text"></span>
+        <button type="button" id="start-return-btn" class="immich-secondary-btn">Return to compressor</button>
       </div>
       <div id="source-local" role="tabpanel" aria-labelledby="source-tab-local">
       <div class="card upload-card">
@@ -1035,7 +1045,7 @@ npm run video</code></pre>
 
   <dialog id="returned-page" class="convert-dialog replace-card" aria-labelledby="returned-title">
     <h2 id="returned-title">Find returned originals</h2>
-    <p class="field-note">A phone that still has a photo may upload the original again after Immich has emptied its trash. This finds such originals.</p>
+    <p class="field-note">A phone that still has a photo may upload the original again after Immich has emptied its trash. This finds such originals. For videos, use the same button on the video page.</p>
     <p id="returned-status" role="status" aria-live="polite" tabindex="-1"></p>
     <progress id="returned-progress" max="1" value="0" aria-label="Search progress" hidden></progress>
     <ul id="returned-rows" class="replace-started" aria-label="Returned originals"></ul>

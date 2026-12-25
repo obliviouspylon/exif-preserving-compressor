@@ -42,6 +42,33 @@ test('a pending photo can be removed from the strip, and a click on the picture 
   await expect(page.locator('#view-upload')).toHaveClass(/active/);
 });
 
+test('the start page opens from the compressor, and the photos stay @compress', async ({ page }) => {
+  await addFilesInOrder(page, paths);
+  await page.click('#start-wizard-btn');
+  const name = page.locator('#wizard-file-name');
+  await expect(name).toHaveText('scene.jpg');
+  await page.click('#next-btn');
+  await expect(name).toHaveText('alpha_scene.png');
+  await page.click('#wizard-start-btn');
+  await expect(page.locator('#view-upload')).toHaveClass(/active/);
+  await expect(page.locator('#queue-list .queue-item')).toHaveCount(3);
+  const bar = page.locator('#start-return');
+  await expect(bar).toBeHidden();
+  await page.getByRole('tab', { name: 'Replace videos' }).click();
+  await expect(bar).toContainText('3 photos are still open in the compressor.');
+  await page.setViewportSize({ width: 390, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.click('#start-return-btn');
+  await expect(name).toHaveText('alpha_scene.png');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  // Taken out on the start page.
+  await page.click('#wizard-start-btn');
+  await page.getByRole('tab', { name: 'Local files' }).click();
+  await page.getByRole('button', { name: 'Remove scene.jpg' }).click();
+  await page.click('#start-wizard-btn');
+  await expect(page.locator('#wizard-step-index')).toHaveText('Image 1 of 2');
+});
+
 test('removing the last photo goes back to the start page @compress', async ({ page }) => {
   await addFilesInOrder(page, paths.slice(0, 1));
   await page.click('#start-wizard-btn');

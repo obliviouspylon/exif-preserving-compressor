@@ -136,12 +136,13 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
     }
   }
 
-  async function sendOnce(s, routeName, { params, query, body, form, checksum, signal, key = s.key, timeoutMs = TIMEOUT_MS } = {}) {
+  async function sendOnce(s, routeName, { params, query, body, form, checksum, range, signal, key = s.key, timeoutMs = TIMEOUT_MS } = {}) {
     const { method, url } = buildUrl(s, routeName, params, query);
     const headers = { Accept: body === undefined && routeName !== 'thumbnail' && routeName !== 'original' ? 'application/json' : '*/*' };
     if (key) headers['x-api-key'] = key;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (checksum) headers['x-immich-checksum'] = checksum;
+    if (range) headers.Range = range;
     const signals = [s.controller.signal];
     if (timeoutMs) signals.push(AbortSignal.timeout(timeoutMs));
     if (signal) signals.push(signal);
@@ -485,6 +486,17 @@ export function createImmichClient({ fetchImpl = (...a) => globalThis.fetch(...a
       if (!res.ok) throw await errorFor(res);
       const length = res.headers.get('content-length');
       return { body: res.body, contentType: res.headers.get('content-type') || '', contentLength: length === null || res.headers.get('content-encoding') ? null : Number(length) };
+    },
+    // Some bytes of the unedited original, end not included, for the video
+    // tool. Null when the server does not send parts of a file.
+    async originalPart(id, start, end, { signal } = {}) {
+      const res = await rawRequest(current(), 'original', { params: { id }, query: { edited: false }, range: `bytes=${start}-${end - 1}`, signal });
+      if (!res.ok) throw await errorFor(res);
+      if (res.status !== 206) {
+        res.body?.cancel().catch(() => {});
+        return null;
+      }
+      return new Uint8Array(await res.arrayBuffer());
     },
     // Downloads the unedited original and verifies it (verify-original.js).
     // expected: { checksum, bytes, mime } from the asset record. Returns

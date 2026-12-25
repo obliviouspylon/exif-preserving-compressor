@@ -267,10 +267,17 @@ export function cancelOptimizationFor(fileItem) {
   if (!opt || !opt.run) return;
   if (opt.status === 'optimizing') {
     opt.run.cancel();
-  } else if (opt.status === 'recommended' && opt.result.best && fileItem.quality !== opt.result.best.quality) {
+  } else if (!opt.result?.best || fileItem.quality !== opt.result.best.quality) {
     opt.superseded = true;
   }
   if (currentFile() === fileItem) renderOptimizer(fileItem);
+}
+
+// Whether the optimizer looked and found no smaller file that is good enough,
+// and the user has not chosen another quality since.
+export function foundNothingGood(fileItem) {
+  const opt = fileItem.optimizer;
+  return !!opt && !opt.superseded && ['no-qualifying-result', 'budget-exhausted'].includes(opt.status);
 }
 
 // Forgets this image's optimization, running or done, because its files no

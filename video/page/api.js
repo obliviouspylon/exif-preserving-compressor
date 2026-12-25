@@ -7,7 +7,7 @@ async function answer(response) {
 
 const unreachable = () => { throw new Error('The video server does not answer. Is it still running?'); };
 
-export const get = path => fetch(`/api/${path}`).catch(unreachable).then(answer);
+export const get = (path, signal) => fetch(`/api/${path}`, { signal }).catch(unreachable).then(answer);
 
 export const post = (route, body) => fetch(`/api/${route}`, {
   method: 'POST',

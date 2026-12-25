@@ -14,6 +14,8 @@ It passed on a real Immich 4.0.0 server on 2026-12-23, with a test user who has 
 
 It needs no permission beyond the ones of A11.
 
+The library page searches photos only. The video page has the same window for videos, which runs on the video server with the same code (`video/returned.mjs`, [VC08](../phase5/vc08-replace.md)).
+
 ## The note
 
 Right before an original goes to the trash, the app saves a note on the new photo with `PUT /assets/{id}/metadata` and reads it back. The key is `exif-preserving-compressor.original`. The value holds the original's SHA-1, size and asset ID, and the new file's SHA-1. Immich does not show it.
@@ -26,7 +28,7 @@ The v4.0.0 API cannot list the photos that carry a note, and asking for the note
 
 1. It reads the list of photos, 1,000 per request. Each entry has the checksum.
 2. It takes the pairs of original and new file from this browser's journal.
-3. For other photos, it reads the note only where two or more photos have the same file name. An original comes back under the file name its compressed photo has. A converted PNG differs in its extension, so a `.jpg` or `.webp` next to a `.png` of the same base name counts too ([PL02d](pl02d-format-change.md)). Since 2026-12-25 the search covers videos, and an `.mp4` next to a `.mov` counts in the same way ([VC08](../phase5/vc08-replace.md)).
+3. For other photos, it reads the note only where two or more photos have the same file name. An original comes back under the file name its compressed photo has. A converted PNG differs in its extension, so a `.jpg` or `.webp` next to a `.png` of the same base name counts too ([PL02d](pl02d-format-change.md)). An `.mp4` next to a `.mov` counts in the same way.
 4. A photo is a returned original when its checksum equals the one in a journal record or note, and the compressed photo is still there with the checksum recorded for it.
 
 An original that has its first asset ID is not listed, because the user restored it. Photos in the locked folder and in external libraries are not searched.

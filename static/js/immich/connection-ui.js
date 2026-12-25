@@ -6,6 +6,7 @@ import { checkVideoTool } from './video-link.js';
 import { openGallery, closeGallery } from './gallery-ui.js';
 import { switchView } from '../views.js';
 import { state } from '../state.js';
+import { renderQueue } from '../upload.js';
 
 const SETUP_GUIDE = 'https://github.com/obliviouspylon/exif-preserving-compressor/blob/main/docs/phase3/deployment.md';
 // Earlier versions remembered a typed server address under this key.
@@ -35,6 +36,7 @@ export function selectSource(which) {
     $(tab.getAttribute('aria-controls')).hidden = !on;
   }
   if (which === 'video') checkVideoTool();
+  renderReturn();
 }
 
 tabs.forEach((tab, i) => {
@@ -224,6 +226,25 @@ export function openLibrary() {
   openGallery();
   $('gallery-title').focus();
 }
+// From the compressor to the start page, to switch between photos and videos.
+// The photos stay open. The "Local files" tab lists them with its own button.
+function renderReturn() {
+  const open = state.files.length;
+  $('start-return').hidden = !open || !$('source-local').hidden;
+  $('start-return-text').textContent = `${open.toLocaleString()} photo${open === 1 ? ' is' : 's are'} still open in the compressor.`;
+}
+$('wizard-start-btn').addEventListener('click', () => {
+  renderQueue();
+  switchView('upload');
+  document.querySelector('.source-tabs [aria-selected="true"]').focus();
+});
+$('start-return-btn').addEventListener('click', () => {
+  state.currentIndex = Math.min(state.currentIndex, state.files.length - 1);
+  switchView('wizard');
+});
+// After finish-ui.js has taken out the photos that are done.
+document.addEventListener('viewchange', () => queueMicrotask(renderReturn));
+
 export function openConnection() {
   switchView('upload');
   selectSource('immich');

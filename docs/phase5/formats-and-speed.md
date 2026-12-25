@@ -29,6 +29,12 @@ The copy is an MP4 file. ExifTool lists a few details of how QuickTime describes
 
 ffmpeg copies every audio track and every `mov_text` subtitle track. The check compares the stored sound, each subtitle with its time, and the start of each track to within 2 ms. A test uses a clip with two audio tracks, one of them starting later, and subtitles in a third language. Tracks linked by a `tref` box and all data tracks stay blocked, because ffmpeg drops the link.
 
+## Codec filter
+
+Immich 4.0.0 has no codec in its search or its list of videos. The library's codec filter therefore reads it from the files (`video/codec.mjs`). It asks Immich for parts of 16 KB with a `Range` header and follows the box sizes to the entry that names the codec, which takes one to four requests for a usual file. It looks at up to 240 videos for each click, six at a time, and remembers the result by checksum until the program stops. The other filters run first.
+
+Immich sends originals with the same function as its video playback, which it documents as able to send parts. This was read in its source for v4.0.0 and tested against the mock, not on a real server. If a server sends the whole file instead, the request is dropped and the page says that the filter does not work.
+
 ## Limits
 
 - No real HDR, 10-bit or `.mov` file from a camera was available. The tests use generated clips and one 4K clip converted to HDR10.

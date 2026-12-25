@@ -414,11 +414,31 @@ test.describe('batch optimization', () => {
     await expect(page.locator('#comparison-container')).toHaveAttribute('data-analysis-status', 'ready', { timeout: 30_000 });
     await expect(page.locator('#accept-compressed-btn')).not.toHaveClass(/selected/);
 
-    page.on('dialog', d => d.accept());
+    // scene.jpg has no good result, so it keeps its original.
+    let asked = '';
+    page.on('dialog', d => { asked = d.message(); d.accept(); });
     await page.click('#accept-all-optimal-btn');
-    await expect(page.locator('#accept-status')).toContainText('2 photos accepted.', { timeout: 60_000 });
+    await expect(page.locator('#accept-status')).toHaveText('2 photos accepted. 1 of them keeps its original.', { timeout: 10_000 });
+    expect(asked).toContain('1 photo keeps its original');
+    expect(asked).not.toContain('without a score');
+    await expect(thumb(page, 'scene.jpg')).toHaveAttribute('aria-label', /original accepted/);
+    await expect(thumb(page, 'gradient_800.jpg')).toHaveAttribute('aria-label', /compressed accepted/);
     await expect(page.locator('#filmstrip-accepted .filmstrip-item')).toHaveCount(2);
     await expect(page.locator('#complete-wizard-btn')).toBeVisible();
+  });
+
+  test('a quality chosen after a search without a good result counts for Accept All Optimal @compress @chromium', async ({ page }) => {
+    await openWizard(page, [scene]);
+    const nothingGood = () => page.evaluate(async () => {
+      const { state } = await import('./js/state.js');
+      const { foundNothingGood } = await import('./js/optimizer-ui.js');
+      return foundNothingGood(state.files[0]);
+    });
+    await page.click('#optimize-btn');
+    await expect(page.locator('#optimizer-status')).toContainText('No qualifying result', { timeout: 60_000 });
+    expect(await nothingGood()).toBe(true);
+    await page.locator('#wizard-quality-slider').fill('60');
+    expect(await nothingGood()).toBe(false);
   });
 
   test('Accept All Optimal goes on after a photo that fails, and says so @compress @chromium', async ({ page }) => {

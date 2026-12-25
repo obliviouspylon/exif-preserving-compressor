@@ -22,7 +22,7 @@ If a step fails, the original stays where it is and the videos after it do not s
 - **The key decides whether a sign-in may replace.** The page says which permissions a key lacks. Nothing that changes Immich is sent before the user confirms the list.
 - **The original stays in the working folder until the replacement is complete.** VC07 deleted it at approval. A video that was approved with that version has to be compressed again before it can be replaced.
 - **An approved copy whose video is gone or changed is kept.** The page says why, and offers to compress it again.
-- **"Find returned originals" of the photo app now looks at videos too**, and at an `.mp4` next to a `.mov` of the same name.
+- **"Find returned originals" is on the video page** (`video/returned.mjs`), and also looks at an `.mp4` next to a `.mov` of the same name. The search and the comparison are those of the photo app ([A11b](../phase3/a11b-returned-originals.md)), whose own search covers photos only. It runs on the server, one at a time for each user. The page sends only the IDs of originals to move, and the server takes them from the last search. The result goes when the user signs out.
 
 ## A fault found on the way
 

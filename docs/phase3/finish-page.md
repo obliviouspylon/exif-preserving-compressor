@@ -51,7 +51,7 @@ On every other page a tray at the bottom shows the progress. After a closed tab,
 
 ## Photos that are not replaced
 
-A photo that a check turns down, such as a photo with comments in a shared album, leaves the compressor when the user goes to another page. A photo from Immich whose original the user accepted leaves whenever the user goes to the library or comes back to the compressor, also when nothing was replaced. The finish page still names it with the reason. A photo stays in the compressor when the run stopped before it, or when Immich or the connection failed, because it can be tried again.
+A photo that a check turns down, such as a photo with comments in a shared album, leaves the compressor when the user goes to another page. A photo from Immich whose original the user accepted leaves whenever the user goes to the library or the start page or comes back to the compressor, also when nothing was replaced. The finish page still names it with the reason. A photo stays in the compressor when the run stopped before it, or when Immich or the connection failed, because it can be tried again.
 
 ## Replaced photos
 
@@ -70,4 +70,4 @@ The list comes from the journal in this browser. It does not have photos replace
 
 "Prepare for Immich" under "Details", and "Replacement details" below the list of replaced photos, open the page with the separate steps, the records and the journal. The one-button replacement does not save a journal file by itself. If the browser's data is deleted in the middle of a run, the app cannot finish or restore those photos. The originals are then still in Immich or in its trash.
 
-"Find returned originals" ([A11b](a11b-returned-originals.md)) is on the library page.
+"Find returned originals" ([A11b](a11b-returned-originals.md)) is on the library page, and for videos on the video page.

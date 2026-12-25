@@ -4,6 +4,7 @@ import * as compare from './compare.js';
 import { count, duration, element, saving, size } from './format.js';
 import * as immich from './immich.js';
 import * as picker from './picker.js';
+import * as returned from './returned.js';
 
 const $ = id => document.getElementById(id);
 const PAGE = 50;
@@ -245,6 +246,7 @@ immich.setUp({
   },
 });
 compare.setUp();
+returned.setUp();
 
 (async function loop(first) {
   await poll();

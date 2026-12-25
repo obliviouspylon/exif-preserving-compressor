@@ -432,6 +432,8 @@ export function createMockImmich({
   // truncate: the connection drops halfway through the body.
   // html: a 200 answer holding a proxy error page.
   damage = {},
+  // Whether a Range header gets a part of an original.
+  ranges = true,
   // Lets uploads and the writes after them through (WRITES).
   uploads = false,
   // How long after an upload Immich has read the file's metadata.
@@ -763,7 +765,7 @@ export function createMockImmich({
       if (!['thumbnail', 'preview', 'fullsize'].includes(size)) throw new MockError(400, 'Invalid size');
       return { raw: asset.thumbnail, headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' } };
     },
-    'GET /assets/{id}/original': ({ params, auth }) => {
+    'GET /assets/{id}/original': ({ params, auth, req }) => {
       const asset = assetFor(params.id, auth.user);
       if (!asset) throw new MockError(400, 'Not found or no asset.download access');
       const n = Number(params.id.slice(-12));
@@ -777,8 +779,10 @@ export function createMockImmich({
         bytes[bytes.length >> 1] ^= 0xff;
       }
       if (kind === 'short') bytes = bytes.subarray(0, bytes.length - 100);
+      const range = ranges && /^bytes=(\d+)-(\d+)$/.exec(req.headers.range || '');
       return {
-        raw: bytes,
+        raw: range ? bytes.subarray(Number(range[1]), Number(range[2]) + 1) : bytes,
+        partial: !!range,
         truncate: kind === 'truncate',
         headers: {
           'Content-Type': asset.dto.originalMimeType,
@@ -932,7 +936,7 @@ export function createMockImmich({
         setTimeout(() => res.destroy(), 50);
         return;
       }
-      if (result?.raw) return reply(200, result.raw, result.headers);
+      if (result?.raw) return reply(result.partial ? 206 : 200, result.raw, result.headers);
       return reply(200, result);
     } catch (err) {
       if (err instanceof MockError) return fail(err.status, err.message);
