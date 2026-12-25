@@ -16,6 +16,9 @@ export const DEFAULTS = Object.freeze({
 });
 
 const SEGMENT_SECONDS = 2.5;
+// A score this close above the limit ends the search. One more step of CRF
+// costs about 1.3 points.
+const NEAR = 1.3;
 
 // Windows to test. `looks` has one entry per keyframe: { time, dark, detail,
 // motion }. A long video is tested where it is darkest, where it moves most
@@ -60,7 +63,7 @@ export async function searchQuality(measure, { limit, best, smallest, start }, m
     tried.set(q, result);
     if (result.score >= limit) pass = { q, ...result };
     else fail = { q, ...result };
-    if (pass && (pass.q === smallest || pass.score < limit + 0.7)) break;
+    if (pass && (pass.q === smallest || pass.score < limit + NEAR)) break;
     if (fail && fail.q === best) break;
     if (pass && fail && fail.q - pass.q <= 1) break;
     const slope = pass && fail ? (pass.score - fail.score) / (fail.q - pass.q) : 1.3;

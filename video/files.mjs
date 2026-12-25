@@ -8,8 +8,16 @@ import { basename, dirname, extname, isAbsolute, join, normalize, parse } from '
 export const VIDEO_TYPES = ['.mp4', '.m4v', '.mov'];
 export const isVideo = name => VIDEO_TYPES.includes(extname(name).toLowerCase());
 
+// The name of the copy. It is an MP4 file, so .mov changes to .mp4, or to
+// .mov.mp4 when the folder has another video with that name.
+export function copyName(input) {
+  const { dir, name, ext } = parse(input);
+  if (ext.toLowerCase() !== '.mov') return basename(input);
+  return existsSync(join(dir, `${name}.mp4`)) ? `${name}${ext}.mp4` : `${name}.mp4`;
+}
+
 // Where the approved copy of a video goes.
-export const copyPath = input => join(dirname(input), 'compressed', basename(input));
+export const copyPath = input => join(dirname(input), 'compressed', copyName(input));
 
 export class FileError extends Error {}
 

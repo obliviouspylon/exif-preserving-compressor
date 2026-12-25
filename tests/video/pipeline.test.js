@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runExifTool } from '../../server/exiftool.mjs';
 import { compressVideo } from '../../video/pipeline.mjs';
-import { probe } from '../../video/probe.mjs';
+import { probe, readHdrData } from '../../video/probe.mjs';
 import { readTags } from '../../video/readback.mjs';
-import { Scorer } from '../../video/score.mjs';
+import { grabFrames, Scorer } from '../../video/score.mjs';
 import { run } from '../../video/tools.mjs';
 import { audioHash } from '../../video/validate.mjs';
 import { videoTools } from '../helpers/video-tools.js';
@@ -86,6 +86,56 @@ test('uneven frame times and a rate above 240 are kept exactly', options, async 
   assert.ok(a.frames.every((f, i) => Math.abs(f.time - b.frames[i].time) < 0.0001));
 });
 
+const deep = (transfer, more = '') => ({
+  // Less noise: in HLG most of this picture is very bright.
+  picture: PICTURE.replace('alls=6', 'alls=2').replace('yuv420p', 'yuv420p10le').replace(/bt709/g, transfer === 'bt709' ? 'bt709' : 'bt2020').replace('color_trc=bt2020', `color_trc=${transfer}`).replace('colorspace=bt2020', 'colorspace=bt2020nc'),
+  video: ['-c:v', 'libx265', '-preset', 'ultrafast', '-crf', '4', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1', '-x265-params', `log-level=error${more}`],
+});
+const MASTER = ':hdr10=1:repeat-headers=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400';
+
+for (const [name, transfer, more] of [['10-bit', 'bt709'], ['HLG', 'arib-std-b67'], ['HDR10', 'smpte2084', MASTER]]) test(`${name}: bit depth, colours and brightness data are kept`, options, async () => {
+  const file = await makeClip(`${transfer}.mp4`, deep(transfer, more));
+  const r = await compress(file, `${transfer}.mp4`);
+  assert.equal(r.status, 'compressed', r.reason);
+  assert.equal(r.hdr, name !== '10-bit');
+  const out = join(dir, 'out', `${transfer}.mp4`);
+  const { video } = await probe(tools, out);
+  assert.equal(video.pixelFormat, 'yuv420p10le');
+  assert.equal(video.transfer, transfer);
+  if (more) {
+    const data = await readHdrData(tools, out);
+    assert.equal(data.length, 60);
+    for (const [light, master] of data) {
+      assert.equal(light.max_content, 1000);
+      assert.equal(master.max_luminance, 1000);
+    }
+  }
+});
+
+test('HDR: damage only in the bright parts lowers the score', options, async () => {
+  const video = { width: 320, height: 240, transfer: 'smpte2084', range: 'tv', primaries: 'bt2020', matrix: 'bt2020nc' };
+  const make = async (name, bright) => {
+    const file = join(dir, name);
+    // Everything here is brighter than 203 nits (PQ 0.58), the white of normal video.
+    await run(tools.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=size=320x240:rate=30:duration=0.4,format=yuv420p10le,geq=lum='${bright}':cb=512:cr=512,setparams=range=tv:color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc`, '-c:v', 'libx265', '-x265-params', 'log-level=error:lossless=1', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1', file]);
+    return (await grabFrames(tools, file, [3], video)).frames[0];
+  };
+  const [plain, damaged] = await Promise.all([make('bright.mp4', '600+100*X/W'), make('bright2.mp4', '600+100*X/W+25*mod(floor(X/4)+floor(Y/4),2)')]);
+  assert.ok(await scorer.score(plain, plain, video) > 99);
+  assert.ok(await scorer.score(plain, damaged, video) < 60);
+});
+
+test('a .mov file becomes an .mp4 with the same metadata', options, async () => {
+  const plain = await makeClip('quicktime.mov');
+  const tags = ['-overwrite_original', '-QuickTime:CreateDate=2025:03:04 05:06:07', '-Keys:GPSCoordinates=1.5, 2.5, 3', '-Keys:Model=Phone 5', plain];
+  assert.equal((await runExifTool(tools.exiftool, ['-@', '-'], tags.join('\n'))).code, 0);
+  const r = await compress(plain, 'quicktime.mp4');
+  assert.equal(r.status, 'compressed', r.reason);
+  const after = await readTags(tools, join(dir, 'out', 'quicktime.mp4'));
+  assert.equal(after['Keys:Model'], 'Phone 5');
+  assert.equal(after['QuickTime:CreateDate'], '2025:03:04 05:06:07');
+});
+
 test('videos the tool does not know are kept with a reason', options, async () => {
   const damaged = await makeClip('damaged.mp4', { extra: ['-movflags', '+faststart'] });
   truncateSync(damaged, Math.floor(statSync(damaged).size / 2));
@@ -94,12 +144,10 @@ test('videos the tool does not know are kept with a reason', options, async () =
   const playlist = join(dir, 'list.mp4');
   writeFileSync(playlist, `#EXTM3U\n#EXTINF:1,\n${join(dir, 'plain.mp4')}\n`);
   const cases = await Promise.all([
-    makeClip('tenbit.mp4', { video: ['-c:v', 'libx265', '-x265-params', 'log-level=error', '-pix_fmt', 'yuv420p10le'] }),
-    makeClip('hdr.mp4', { video: ['-c:v', 'libx264', '-preset', 'veryfast', '-vf', 'setparams=color_trc=smpte2084'] }),
+    makeClip('chroma.mp4', { video: ['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv422p'] }),
     makeClip('two.mp4', { extra: ['-map', '0', '-map', '1', '-map', '1'] }),
-    makeClip('quicktime.mov'),
   ]);
-  const reasons = [/pixel format/, /HDR/, /more than one audio/, /\.mov/];
+  const reasons = [/pixel format/, /more than one audio/];
   for (const [i, file] of [...cases, damaged, html, playlist].entries()) {
     const r = await compress(file, `blocked-${i}.mp4`);
     assert.notEqual(r.status, 'compressed', file);

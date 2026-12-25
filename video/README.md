@@ -41,7 +41,7 @@ The page can list the folders of this computer, so its server answers only this 
 npm run video:files -- [--out folder] [--limit 60] files or folders...
 ```
 
-- Copies go to a folder named `compressed` next to the originals, or to the `--out` folder. They keep the file name and the file date.
+- Copies go to a folder named `compressed` next to the originals, or to the `--out` folder. They keep the file name, except for `.mov` files, and the file date.
 - A file that already has a copy there is skipped, so you can stop with Ctrl+C and run the same command again.
 - A folder is read without its subfolders.
 - `--limit` is the lowest quality score allowed, from 30 to 95. A higher limit gives larger files.
@@ -60,12 +60,20 @@ If a check fails, or the copy is not at least 10% and 100 kB smaller, there is n
 
 The limit of 60 comes from a blind test by one person ([VC01](../docs/phase5/vc01-trial.md)). Compare some copies yourself before you delete any original.
 
+## HDR, 10-bit and .mov files
+
+- 10-bit video stays 10-bit. HDR10 and HLG keep their colours and brightness data. If any of that data would be lost, as may happen with HDR10+, the original is kept.
+- An HDR frame is scored twice, once for its normal light and once for its highlights, and the lower score counts. The limit of 60 comes from a test with normal video, so compare HDR copies with more care. Single frames of HDR video are shown converted for a normal screen.
+- A copy is always an `.mp4` file. The copy of `trip.mov` is `trip.mp4`, or `trip.mov.mp4` when the folder also has a `trip.mp4`.
+
+These formats were tested with generated files only, not with files from a real camera.
+
 ## Not supported yet
 
 These are left alone, with the reason shown:
 
-- HDR and 10-bit video
-- QuickTime `.mov` files
+- Dolby Vision and HDR Vivid
+- QuickTime `.mov` files with extra tracks, which iPhones write, or with uncompressed sound
 - more than one audio track, subtitles and data tracks
 - interlaced video
 

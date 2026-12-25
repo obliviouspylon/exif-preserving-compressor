@@ -26,7 +26,7 @@ All 19 copies also open in Edge with the right size and length. Edge on this com
 - **Frames are scored in pairs of neighbours.** SVT-AV1 gives every second frame less quality. Samples at an even distance missed those frames and chose settings that were too low.
 - **Colours follow the container.** A screen recording names one colour standard in the container and another in the video stream. The copy and the scoring use the container's.
 - **The last frame's display time** is written back into the file structure, because ffmpeg does not keep it.
-- **QuickTime `.mov` is blocked** until there are clips to test with.
+- **`.mov`, 10-bit and HDR** came later ([formats and speed](formats-and-speed.md)).
 - **The quality value stays from 18 to 42**, close to the range VC01 tried.
 
 ## Limits

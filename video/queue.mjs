@@ -163,7 +163,7 @@ export class Queue {
       if (info.size !== job.size || info.mtimeMs !== job.mtimeMs) throw new FileError(`${job.name} changed after it was compressed. Compress it again.`);
       const output = copyPath(job.input);
       await publish(this.copyOf(job), output, info).catch(e => {
-        throw new FileError(e.code === 'EEXIST' ? `The folder "compressed" already has a file named ${job.name}.` : `The copy of ${job.name} could not be saved (${e.code ?? e.message}).`);
+        throw new FileError(e.code === 'EEXIST' ? `The folder "compressed" already has a file named ${basename(output)}.` : `The copy of ${job.name} could not be saved (${e.code ?? e.message}).`);
       });
       Object.assign(job, { status: 'approved', output });
       this.discard(job);

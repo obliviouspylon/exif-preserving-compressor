@@ -37,7 +37,7 @@ function showFiles() {
     box.addEventListener('change', () => { picked[box.checked ? 'add' : 'delete'](v.path); showSelection(); });
     return element('li', {}, element('label', {}, box, element('span', { textContent: v.name }), element('span', { className: 'muted', textContent: v.hasCopy ? 'Has a copy' : size(v.size) })));
   }));
-  if (!videos.length) $('files').append(element('li', { className: 'muted', textContent: 'No MP4 videos in this folder.' }));
+  if (!videos.length) $('files').append(element('li', { className: 'muted', textContent: 'No videos in this folder.' }));
   showSelection();
 }
 

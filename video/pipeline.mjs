@@ -5,7 +5,7 @@ import { copyFile, link, mkdir, mkdtemp, rm, stat, statfs, utimes } from 'node:f
 import { dirname, join } from 'node:path';
 import { copyMetadataBoxes, listBoxes, BoxError } from './boxes.mjs';
 import { blockReason } from './classify.mjs';
-import { colourLabel, INPUT, probe } from './probe.mjs';
+import { colourLabel, INPUT, isHdr, probe, readHdrData, sameHdrData } from './probe.mjs';
 import { changedTags, readTags } from './readback.mjs';
 import { grabFrames, lookAtKeyframes } from './score.mjs';
 import { DEFAULTS, pickSegments, retryQuality, sampleIndexes, searchQuality, worthIt } from './search.mjs';
@@ -20,6 +20,7 @@ const MAX_ENCODER_RATE = 240;
 // keep every frame time.
 export function encodeArgs(video, q) {
   const args = ['-vf', colourLabel(video), '-c:v', ENCODER, '-preset', PRESET, '-crf', q, '-fps_mode', 'passthrough', '-enc_time_base', 'demux'];
+  if (video.pixelFormat === 'yuv420p10le') args.push('-pix_fmt', 'yuv420p10le');
   if (video.timescale) args.push('-video_track_timescale', video.timescale);
   // Screen recordings can declare 90,000 frames per second. SVT-AV1 refuses
   // more than 240. This value changes no frame time.
@@ -62,7 +63,7 @@ async function compress(tools, scorer, input, output, folder, settings, { signal
   const blocked = blockReason(info, boxes);
   if (blocked) keep(blocked);
   const { video } = info;
-  const facts = { width: video.width, height: video.height, codec: video.codec, duration: info.duration, frames: info.frames.length };
+  const facts = { width: video.width, height: video.height, codec: video.codec, hdr: isHdr(video), duration: info.duration, frames: info.frames.length };
 
   const disk = await statfs(folder);
   if (disk.bavail * disk.bsize < before.size * 2) keep('There is not enough free disk space for the working files.');
@@ -133,6 +134,10 @@ async function compress(tools, scorer, input, output, folder, settings, { signal
   if (info.streams.some(s => s.type === 'audio')) {
     const [a, b] = await Promise.all([input, encoded].map(f => audioHash(tools, f, { signal })));
     if (!a || a !== b) problems.push('The audio changed.');
+  }
+  if (isHdr(video)) {
+    const [a, b] = await Promise.all([input, encoded].map(f => readHdrData(tools, f, { signal })));
+    if (!sameHdrData(a, b)) problems.push('The HDR brightness data would be lost or changed.');
   }
   const [tagsBefore, tagsAfter] = await Promise.all([input, encoded].map(f => readTags(tools, f)));
   const changed = changedTags(tagsBefore, tagsAfter);

@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { blockReason } from '../../video/classify.mjs';
 import { makeBox, matchLength, parseBoxes, BoxError } from '../../video/boxes.mjs';
-import { colourLabel, parsePackets, parseProbe } from '../../video/probe.mjs';
+import { copyName } from '../../video/files.mjs';
+import { colourLabel, parseHdrData, parsePackets, parseProbe, sameHdrData } from '../../video/probe.mjs';
 import { encodeArgs } from '../../video/pipeline.mjs';
 import { changedTags } from '../../video/readback.mjs';
 import { DEFAULTS, pickSegments, retryQuality, sampleIndexes, searchQuality, worthIt } from '../../video/search.mjs';
@@ -34,11 +35,11 @@ test('probe: reads rotation, rates and timescale, and hides packets an edit list
 
 test('classify: a normal phone video passes, and everything untested is blocked with a reason', () => {
   assert.equal(blockReason(info(), BOXES), null);
+  assert.equal(blockReason(info(), { ...BOXES, brand: 'qt  ' }), null);
+  for (const color_transfer of ['bt709', 'smpte2084', 'arib-std-b67']) assert.equal(blockReason(info({ color_transfer, pix_fmt: 'yuv420p10le' }), BOXES), null);
   const cases = [
-    [info({ color_transfer: 'smpte2084' }), BOXES, /HDR/],
-    [info({ color_transfer: 'arib-std-b67' }), BOXES, /HDR/],
-    [info({ side_data_list: [{ side_data_type: 'DOVI configuration record' }] }), BOXES, /HDR/],
-    [info({ pix_fmt: 'yuv420p10le' }), BOXES, /pixel format yuv420p10le/],
+    [info({ side_data_list: [{ side_data_type: 'DOVI configuration record' }] }), BOXES, /Dolby Vision/],
+    [info({ pix_fmt: 'yuv422p10le' }), BOXES, /pixel format yuv422p10le/],
     [info({ field_order: 'tt' }), BOXES, /Interlaced/],
     [info({ codec_name: 'mpeg4' }), BOXES, /codec mpeg4/],
     [info({ width: 1921 }), BOXES, /size 1921x1080/],
@@ -46,7 +47,6 @@ test('classify: a normal phone video passes, and everything untested is blocked 
     [info({}, [{ index: 2, codec_type: 'data' }]), { ...BOXES, tracks: 3 }, /data track/],
     [info({}, [{ index: 2, codec_type: 'video', codec_name: 'mjpeg', disposition: { attached_pic: 1 } }]), BOXES, /more than one video or picture/],
     [info(), { ...BOXES, tracks: 3 }, /does not list/],
-    [info(), { ...BOXES, brand: 'qt  ' }, /\.mov/],
     [info(), { ...BOXES, hiddenData: true }, /extra data/],
     [{ ...info(), frames: frames.slice(0, 5) }, BOXES, /too short/],
     [{ ...parseProbe({ streams: [AUDIO] }), frames }, BOXES, /no video/],
@@ -58,6 +58,36 @@ test('encoder settings: a rate hint only where the file declares more than SVT-A
   assert.ok(!encodeArgs(info().video, 30).includes('-svtav1-params'));
   const screen = encodeArgs({ ...info().video, declaredRate: 90000, averageRate: 113.2 }, 30);
   assert.equal(screen[screen.indexOf('-svtav1-params') + 1], 'fps-num=113:fps-denom=1');
+});
+
+test('encoder settings: a 10-bit video stays 10-bit', () => {
+  const args = encodeArgs({ ...info().video, pixelFormat: 'yuv420p10le' }, 30);
+  assert.equal(args[args.indexOf('-pix_fmt') + 1], 'yuv420p10le');
+  assert.ok(!encodeArgs(info().video, 30).includes('-pix_fmt'));
+});
+
+test('HDR data: the same numbers match, whatever fraction they are written as', () => {
+  const frame = (max, type = 'Mastering display metadata') => ({ frames: [{ side_data_list: [{ side_data_type: 'H.26[45] User Data Unregistered SEI message' }, { side_data_type: type, max_luminance: max }] }] });
+  const same = (a, b) => sameHdrData(parseHdrData(a), parseHdrData(b));
+  assert.ok(same(frame('10000000/10000'), frame('1000/1')));
+  assert.ok(same(frame('1/10000'), frame('2/16384')), 'the precision of AV1');
+  assert.ok(!same(frame('10000000/10000'), frame('600/1')));
+  const dynamic = frame('1/1', 'HDR Dynamic Metadata SMPTE2094-40 (HDR10+)');
+  assert.ok(!same(dynamic, { frames: [{}] }), 'dynamic data is missing');
+  assert.ok(!same({ frames: [{}] }, dynamic));
+  assert.ok(!same({ frames: [{}, {}] }, { frames: [{}] }));
+});
+
+test('names: the copy of a .mov is an .mp4 and never takes the name of another video', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'video-names-'));
+  try {
+    assert.equal(copyName(join(dir, 'a.mp4')), 'a.mp4');
+    assert.equal(copyName(join(dir, 'a.MOV')), 'a.mp4');
+    writeFileSync(join(dir, 'a.mp4'), '');
+    assert.equal(copyName(join(dir, 'a.MOV')), 'a.MOV.mp4');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('samples: neighbours in pairs, inside the video, all frames when there are few', () => {
@@ -89,7 +119,7 @@ test('quality search: finds the smallest passing file, or none, in few tries', a
     if (edge < settings.best) assert.equal(r.q, null);
     else {
       assert.ok(r.q !== null && r.result.score >= 60, `${edge} ${slope}`);
-      assert.ok(Math.min(edge, settings.smallest) - r.q <= 1, `${edge} ${slope}: ${r.q}`);
+      assert.ok(Math.min(edge, settings.smallest) - r.q <= 1 || r.result.score < 61.3, `${edge} ${slope}: ${r.q}`);
     }
     assert.ok(r.tried.size <= 7);
   }
@@ -112,6 +142,8 @@ test('validation: names every difference between the original and the copy', () 
   check({ ...info(), frames: frames.slice(1) }, /frames changed from 60 to 59/);
   check({ ...info(), frames: frames.map((f, i) => (i === 7 ? { ...f, time: f.time + 0.004 } : f)) }, /moved by 4\.0 ms/);
   check({ ...info(), duration: 1.8 }, /duration/);
+  check(info({ pix_fmt: 'yuv420p10le' }), /bit depth/);
+  check({ ...info(), streams: [a.streams[0], { ...a.streams[1], sound: '1 channels, 48000 Hz' }] }, /sound changed/);
   check({ ...info(), streams: a.streams.slice(0, 1) }, /tracks differ/);
 });
 
@@ -125,6 +157,13 @@ test('metadata comparison: storage tags may differ, all others may not', () => {
   assert.deepEqual(changedTags(a, without), ['Samsung:SamsungModel']);
   const { 'QuickTime:HandlerType': __, ...one } = b;
   assert.deepEqual(changedTags(a, one), ['QuickTime:HandlerType'], 'one of two repeated tags is missing');
+});
+
+test('metadata comparison: the second handler of a .mov track may go, but nothing else', () => {
+  const mov = { 'Track1:HandlerClass': 'dhlr', 'Track1:Copy1:HandlerClass': 'mhlr', 'Track1:HandlerType': 'url ', 'Track1:Copy1:HandlerType': 'vide', 'Track1:VendorID': 'appl' };
+  assert.deepEqual(changedTags(mov, { 'Track1:HandlerClass': 'mhlr', 'Track1:HandlerType': 'vide' }), []);
+  assert.deepEqual(changedTags(mov, { 'Track1:HandlerClass': 'mhlr' }), ['Track1:HandlerType']);
+  assert.deepEqual(changedTags({ 'Track1:HandlerType': 'url ' }, {}), ['Track1:HandlerType'], 'only next to a data handler');
 });
 
 test('boxes: damaged sizes are refused, not followed', () => {

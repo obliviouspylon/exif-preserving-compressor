@@ -14,6 +14,10 @@ export function colourLabel(video) {
   return parts.length ? `setparams=${parts.join(':')}` : 'null';
 }
 
+// How HDR video stores brightness: PQ (HDR10, HDR10+) or HLG.
+const HDR_TRANSFERS = ['smpte2084', 'arib-std-b67'];
+export const isHdr = video => HDR_TRANSFERS.includes(video.transfer);
+
 const ratio = text => {
   const [a, b = 1] = String(text ?? '').split('/').map(Number);
   return a > 0 && b > 0 ? a / b : 0;
@@ -24,6 +28,7 @@ export function parseProbe(json) {
     index: s.index,
     type: s.codec_type || 'unknown',
     codec: s.codec_name || 'unknown',
+    sound: s.codec_type === 'audio' ? `${s.channels} channels, ${s.sample_rate} Hz` : null,
     attachedPicture: s.disposition?.attached_pic === 1,
   }));
   const v = (json.streams || []).find(s => s.codec_type === 'video' && s.disposition?.attached_pic !== 1);
@@ -62,6 +67,29 @@ export function parsePackets(text) {
     if (Number.isFinite(time) && !flags.includes('D')) frames.push({ time, size: Number(size) || 0, key: flags.includes('K') });
   }
   return frames.sort((a, b) => a.time - b.time);
+}
+
+// What an HDR video says about its brightness: one list per frame, with
+// fractions as numbers.
+export function parseHdrData(json) {
+  const number = value => (/^-?\d+\/\d+$/.test(value) ? value.split('/')[0] / value.split('/')[1] : value);
+  return (json.frames || []).map(f => (f.side_data_list || [])
+    .filter(s => /mastering|content light|dynamic|dolby|vivid|2094/i.test(s.side_data_type))
+    .map(s => JSON.parse(JSON.stringify(s), (_, value) => number(value)))
+    .sort((a, b) => a.side_data_type.localeCompare(b.side_data_type)));
+}
+
+// AV1 stores the numbers with a little less precision than HEVC.
+export function sameHdrData(a, b) {
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= 1e-4;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && sameHdrData(a[k], b[k]));
+}
+
+export async function readHdrData(tools, file, { signal } = {}) {
+  const { stdout } = await run(tools.ffprobe, ['-v', 'error', ...INPUT, '-select_streams', 'v:0', '-show_frames', '-show_entries', 'frame=pts:frame_side_data', '-of', 'json', file], { signal, lowPriority: true });
+  return parseHdrData(JSON.parse(stdout.toString()));
 }
 
 export async function probe(tools, file, { signal } = {}) {

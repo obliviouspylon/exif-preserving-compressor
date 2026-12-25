@@ -2,20 +2,31 @@
 // SSIMULACRA 2.
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
-import { colourLabel, INPUT } from './probe.mjs';
+import { colourLabel, INPUT, isHdr } from './probe.mjs';
 import { run, ToolError } from './tools.mjs';
+
+// SSIMULACRA 2 reads normal 8-bit pictures. An HDR frame becomes two of them:
+// one shows light up to 203 nits, where most of an HDR picture lies, and one
+// up to 1000 nits for the highlights. The colours keep their HDR primaries,
+// so nothing is cut off at the edge of a smaller colour space.
+const HDR_VIEWS = [203, 1000];
+const viewsOf = video => (isHdr(video) ? HDR_VIEWS.length : 1);
+const toViews = video => (isHdr(video)
+  ? `,split=${HDR_VIEWS.length}${HDR_VIEWS.map((_, i) => `[i${i}]`).join('')};${HDR_VIEWS.map((nits, i) => `[i${i}]zscale=t=iec61966-2-1:npl=${nits}:m=gbr:r=full,format=gbrp[o${i}]`).join(';')};${HDR_VIEWS.map((_, i) => `[o${i}]`).join('')}vstack=inputs=${HDR_VIEWS.length}`
+  : '');
 
 const seek = window => (window ? ['-ss', window.start, '-t', window.length] : []);
 
-// The frames with these numbers as RGBA, not rotated. `window` limits the
-// reading to a part of the file.
+// The frames with these numbers as RGBA, not rotated. An HDR frame holds its
+// two views one after the other. `window` limits the reading to a part of the
+// file.
 export async function grabFrames(tools, file, indexes, video, { window, signal } = {}) {
-  const size = video.width * video.height * 4;
+  const size = video.width * video.height * 4 * viewsOf(video);
   const frames = indexes.map(() => new Uint8Array(size));
   let at = 0;
   const { stderr } = await run(tools.ffmpeg, [
     '-v', 'error', '-nostdin', '-noautorotate', ...seek(window), ...INPUT, '-i', file, '-map', '0:v:0',
-    '-vf', `select='${indexes.map(n => `eq(n,${n})`).join('+')}',${colourLabel(video)}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-',
+    '-vf', `select='${indexes.map(n => `eq(n,${n})`).join('+')}',${colourLabel(video)}${toViews(video)}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-',
   ], {
     signal,
     lowPriority: true,
@@ -34,12 +45,15 @@ export async function grabFrames(tools, file, indexes, video, { window, signal }
   return { frames, errors: stderr };
 }
 
+// HDR on a normal screen: bright parts are compressed, not cut off.
+const HDR_STILL = ',zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=iec61966-2-1:m=gbr:r=full,format=gbrp';
+
 // One frame as a PNG, turned the way a player shows it. `time` comes from
 // probe(). Half a millisecond earlier, so rounding cannot skip the frame.
 export async function stillImage(tools, file, info, time, { signal } = {}) {
   const { stdout } = await run(tools.ffmpeg, [
     '-v', 'error', '-nostdin', '-ss', Math.max(0, time - info.start - 0.0005).toFixed(6), ...INPUT, '-i', file, '-map', '0:v:0',
-    '-vf', colourLabel(info.video), '-frames:v', 1, '-compression_level', 1, '-c:v', 'png', '-pix_fmt', 'rgb24', '-f', 'image2pipe', '-',
+    '-vf', `${colourLabel(info.video)}${isHdr(info.video) ? HDR_STILL : ''}`, '-frames:v', 1, '-compression_level', 1, '-c:v', 'png', '-pix_fmt', 'rgb24', '-f', 'image2pipe', '-',
   ], { signal });
   if (!stdout.length) throw new ToolError('The frame could not be read.');
   return stdout;
@@ -52,7 +66,14 @@ export class Scorer {
     this.waiting = [];
   }
 
-  async score(a, b, { width, height }) {
+  // The lowest score of the views of one frame.
+  async score(a, b, video) {
+    const size = video.width * video.height * 4;
+    const scores = await Promise.all(Array.from({ length: viewsOf(video) }, (_, k) => this.scorePicture(a.subarray(k * size, (k + 1) * size), b.subarray(k * size, (k + 1) * size), video)));
+    return scores.some(s => !Number.isFinite(s)) ? NaN : Math.min(...scores);
+  }
+
+  async scorePicture(a, b, { width, height }) {
     const worker = this.idle.pop() ?? await new Promise(resolve => { this.waiting.push(resolve); });
     try {
       return await new Promise((resolve, reject) => {
@@ -60,7 +81,9 @@ export class Scorer {
         const onError = error => { worker.off('message', onMessage); reject(error); };
         worker.once('message', onMessage);
         worker.once('error', onError);
-        worker.postMessage({ a: a.buffer, b: b.buffer, width, height });
+        // Copied only now, when a worker is free: 4K frames are large.
+        const copies = [a, b].map(x => x.slice().buffer);
+        worker.postMessage({ a: copies[0], b: copies[1], width, height }, copies);
       });
     } finally {
       const next = this.waiting.shift();

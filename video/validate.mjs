@@ -11,6 +11,7 @@ export function compareVideos(original, output) {
   const problems = [];
   const kinds = info => info.streams.map(s => (s.type === 'video' ? 'video' : `${s.type} ${s.codec}`)).join(', ');
   if (kinds(original) !== kinds(output)) problems.push(`The tracks differ: ${kinds(original)} became ${kinds(output)}.`);
+  original.streams.forEach((s, i) => { if (s.sound !== output.streams[i]?.sound) problems.push(`The sound changed from ${s.sound} to ${output.streams[i]?.sound}.`); });
   if (!output.video) return problems;
   for (const key of SAME) if (original.video[key] !== output.video[key]) problems.push(`The ${key} changed from ${original.video[key]} to ${output.video[key]}.`);
   if (original.frames.length !== output.frames.length) problems.push(`The number of frames changed from ${original.frames.length} to ${output.frames.length}.`);
@@ -18,6 +19,8 @@ export function compareVideos(original, output) {
     const shift = original.frames.reduce((m, f, i) => Math.max(m, Math.abs(f.time - output.frames[i].time)), 0);
     if (shift > MAX_SHIFT) problems.push(`A frame moved by ${(shift * 1000).toFixed(1)} ms.`);
   }
+  const deep = v => /10le$/.test(v.pixelFormat);
+  if (deep(original.video) !== deep(output.video)) problems.push('The bit depth changed.');
   if (Math.abs(original.duration - output.duration) > Math.max(0.05, 1.5 / (original.video.averageRate || 30))) problems.push(`The duration changed from ${original.duration} to ${output.duration} seconds.`);
   return problems;
 }
