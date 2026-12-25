@@ -6,8 +6,9 @@
   "scripts": {
     "serve": "node scripts/serve.mjs",
     "server": "node server/index.mjs",
+    "video": "node video/compress.mjs",
     "test": "npm run test:unit && npm run test:browser",
-    "test:unit": "node --test tests/unit/",
+    "test:unit": "node --test tests/unit/ tests/video/",
     "test:browser": "node scripts/local-env.mjs npx playwright test",
     "browsers:install": "node scripts/local-env.mjs npx playwright install chromium firefox webkit",
     "reference:ssim": "node scripts/local-env.mjs .venv\\Scripts\\python.exe tests/reference/ssim_reference.py",

@@ -1,0 +1,159 @@
+// The rules of the video tool that need no ffmpeg: probing, blocking, the
+// quality search, the MP4 boxes and the metadata comparison.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { blockReason } from '../../video/classify.mjs';
+import { makeBox, matchLength, parseBoxes, BoxError } from '../../video/boxes.mjs';
+import { colourLabel, parsePackets, parseProbe } from '../../video/probe.mjs';
+import { encodeArgs } from '../../video/pipeline.mjs';
+import { changedTags } from '../../video/readback.mjs';
+import { DEFAULTS, pickSegments, retryQuality, sampleIndexes, searchQuality, worthIt } from '../../video/search.mjs';
+import { compareVideos } from '../../video/validate.mjs';
+import { findTools, parseFfmpegVersion } from '../../video/tools.mjs';
+
+const VIDEO = { index: 0, codec_type: 'video', codec_name: 'hevc', width: 1920, height: 1080, pix_fmt: 'yuv420p', color_range: 'tv', color_primaries: 'bt709', color_transfer: 'bt709', color_space: 'bt709', r_frame_rate: '30/1', avg_frame_rate: '2997/100', time_base: '1/90000', side_data_list: [{ side_data_type: 'Display Matrix', rotation: -90 }] };
+const AUDIO = { index: 1, codec_type: 'audio', codec_name: 'aac' };
+const BOXES = { brand: 'mp42', tracks: 2, hiddenData: false };
+const frames = Array.from({ length: 60 }, (_, k) => ({ time: k / 30, size: 1000, key: k % 30 === 0 }));
+const info = (video = {}, more = []) => ({ ...parseProbe({ format: { duration: '2.0' }, streams: [{ ...VIDEO, ...video }, AUDIO, ...more] }), frames, bytes: 60_000 });
+
+test('probe: reads rotation, rates and timescale, and hides packets an edit list drops', () => {
+  const { video } = info();
+  assert.equal(video.rotation, -90);
+  assert.equal(video.declaredRate, 30);
+  assert.equal(video.averageRate, 29.97);
+  assert.equal(video.timescale, 90000);
+  assert.deepEqual(parsePackets('0.1,20,___\n0.0,10,K__\r\n-0.1,5,KD_\nN/A,5,___\n').map(f => [f.time, f.size, f.key]), [[0, 10, true], [0.1, 20, false]]);
+  assert.equal(colourLabel(video), 'setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709');
+  assert.equal(colourLabel({ range: 'unknown', primaries: 'unknown', transfer: 'unknown', matrix: 'unknown' }), 'null');
+});
+
+test('classify: a normal phone video passes, and everything untested is blocked with a reason', () => {
+  assert.equal(blockReason(info(), BOXES), null);
+  const cases = [
+    [info({ color_transfer: 'smpte2084' }), BOXES, /HDR/],
+    [info({ color_transfer: 'arib-std-b67' }), BOXES, /HDR/],
+    [info({ side_data_list: [{ side_data_type: 'DOVI configuration record' }] }), BOXES, /HDR/],
+    [info({ pix_fmt: 'yuv420p10le' }), BOXES, /pixel format yuv420p10le/],
+    [info({ field_order: 'tt' }), BOXES, /Interlaced/],
+    [info({ codec_name: 'mpeg4' }), BOXES, /codec mpeg4/],
+    [info({ width: 1921 }), BOXES, /size 1921x1080/],
+    [info({}, [{ index: 2, codec_type: 'audio', codec_name: 'aac' }]), { ...BOXES, tracks: 3 }, /more than one audio/],
+    [info({}, [{ index: 2, codec_type: 'data' }]), { ...BOXES, tracks: 3 }, /data track/],
+    [info({}, [{ index: 2, codec_type: 'video', codec_name: 'mjpeg', disposition: { attached_pic: 1 } }]), BOXES, /more than one video or picture/],
+    [info(), { ...BOXES, tracks: 3 }, /does not list/],
+    [info(), { ...BOXES, brand: 'qt  ' }, /\.mov/],
+    [info(), { ...BOXES, hiddenData: true }, /extra data/],
+    [{ ...info(), frames: frames.slice(0, 5) }, BOXES, /too short/],
+    [{ ...parseProbe({ streams: [AUDIO] }), frames }, BOXES, /no video/],
+  ];
+  for (const [i, boxes, reason] of cases) assert.match(blockReason(i, boxes), reason);
+});
+
+test('encoder settings: a rate hint only where the file declares more than SVT-AV1 takes', () => {
+  assert.ok(!encodeArgs(info().video, 30).includes('-svtav1-params'));
+  const screen = encodeArgs({ ...info().video, declaredRate: 90000, averageRate: 113.2 }, 30);
+  assert.equal(screen[screen.indexOf('-svtav1-params') + 1], 'fps-num=113:fps-denom=1');
+});
+
+test('samples: neighbours in pairs, inside the video, all frames when there are few', () => {
+  assert.deepEqual(sampleIndexes(60, 4), [15, 16, 45, 46]);
+  assert.deepEqual(sampleIndexes(3, 4), [0, 1, 2]);
+  for (const n of [5, 7, 61, 1000]) {
+    const list = sampleIndexes(n, 4);
+    assert.equal(new Set(list).size, 4, `${n}`);
+    assert.ok(list.every(i => i >= 0 && i < n));
+  }
+});
+
+test('segments: a short video whole, a long one where it is dark, moving and detailed', () => {
+  assert.deepEqual(pickSegments(3), [{ start: 0, length: 3 }]);
+  const looks = Array.from({ length: 60 }, (_, t) => ({ time: t, motion: t === 50 ? 9 : 1, dark: t === 10 ? 0 : -100, detail: t === 30 ? 9 : 1 }));
+  assert.deepEqual(pickSegments(60, looks).map(s => s.start), [8.75, 28.75, 48.75]);
+  for (const d of [4.1, 6, 6.1, 9, 12.1, 600]) for (const l of [[], looks.filter(x => x.time < d)]) {
+    const list = pickSegments(d, l);
+    assert.equal(list.length, d <= 6 ? 1 : d <= 12 ? 2 : 3, `${d}`);
+    list.forEach((s, i) => assert.ok(s.start >= 0 && s.start + s.length <= d + 1e-9 && (!i || s.start >= list[i - 1].start + 2.5 - 1e-9), `${d}`));
+  }
+});
+
+test('quality search: finds the smallest passing file, or none, in few tries', async () => {
+  const settings = { ...DEFAULTS };
+  for (let edge = 10; edge <= 50; edge++) for (const slope of [0.6, 1.3, 2.5]) {
+    // The score is exactly 60 at `edge`.
+    const r = await searchQuality(async q => ({ score: 60 + (edge - q) * slope }), settings);
+    if (edge < settings.best) assert.equal(r.q, null);
+    else {
+      assert.ok(r.q !== null && r.result.score >= 60, `${edge} ${slope}`);
+      assert.ok(Math.min(edge, settings.smallest) - r.q <= 1, `${edge} ${slope}: ${r.q}`);
+    }
+    assert.ok(r.tried.size <= 7);
+  }
+  assert.equal(retryQuality(33, 48, settings), 22);
+  assert.equal(retryQuality(18, 59, settings), null, 'already the best quality');
+});
+
+test('a copy must save 10% and 100 kB', () => {
+  assert.ok(worthIt(10e6, 9e6, DEFAULTS));
+  assert.ok(!worthIt(10e6, 9.1e6, DEFAULTS));
+  assert.ok(!worthIt(150_000, 80_000, DEFAULTS));
+});
+
+test('validation: names every difference between the original and the copy', () => {
+  const a = info();
+  assert.deepEqual(compareVideos(a, { ...info({ codec_name: 'av1' }), frames }), []);
+  const check = (b, reason) => assert.match(compareVideos(a, b).join(' '), reason);
+  check(info({ side_data_list: [] }), /rotation changed from -90 to 0/);
+  check(info({ color_primaries: 'smpte170m' }), /primaries changed/);
+  check({ ...info(), frames: frames.slice(1) }, /frames changed from 60 to 59/);
+  check({ ...info(), frames: frames.map((f, i) => (i === 7 ? { ...f, time: f.time + 0.004 } : f)) }, /moved by 4\.0 ms/);
+  check({ ...info(), duration: 1.8 }, /duration/);
+  check({ ...info(), streams: a.streams.slice(0, 1) }, /tracks differ/);
+});
+
+test('metadata comparison: storage tags may differ, all others may not', () => {
+  const a = { 'QuickTime:CreateDate': '2025', 'Samsung:SamsungModel': 'X', 'Track1:CompressorID': 'hvc1', 'Track1:TrackDuration': 2, 'QuickTime:Copy1:HandlerType': 'mdta', 'QuickTime:Copy2:HandlerType': 'mdir' };
+  const b = { 'QuickTime:CreateDate': '2025', 'Samsung:SamsungModel': 'X', 'Track1:CompressorID': 'av01', 'Track1:TrackDuration': 2.02, 'QuickTime:HandlerType': 'mdir', 'QuickTime:Copy1:HandlerType': 'mdta', 'Track1:New': 1 };
+  assert.deepEqual(changedTags(a, b), []);
+  assert.deepEqual(changedTags(a, { ...b, 'QuickTime:CreateDate': '2026' }), ['QuickTime:CreateDate']);
+  assert.deepEqual(changedTags(a, { ...b, 'Track1:TrackDuration': 2.5 }), ['Track1:TrackDuration']);
+  const { 'Samsung:SamsungModel': _, ...without } = b;
+  assert.deepEqual(changedTags(a, without), ['Samsung:SamsungModel']);
+  const { 'QuickTime:HandlerType': __, ...one } = b;
+  assert.deepEqual(changedTags(a, one), ['QuickTime:HandlerType'], 'one of two repeated tags is missing');
+});
+
+test('boxes: damaged sizes are refused, not followed', () => {
+  assert.throws(() => parseBoxes(Buffer.from('00000004667265650000000000000000', 'hex')), BoxError);
+  assert.throws(() => parseBoxes(Buffer.from('000000ff66726565', 'hex')), BoxError);
+  assert.throws(() => parseBoxes(Buffer.from('0000000166726565', 'hex')), BoxError);
+  assert.equal(parseBoxes(Buffer.concat([makeBox('free', Buffer.alloc(3)), Buffer.alloc(4)])).length, 1, 'four zero bytes may end a list');
+});
+
+test('boxes: the last frame gets the time that is missing at the end', () => {
+  const u32 = (...n) => { const b = Buffer.alloc(4 * n.length); n.forEach((x, i) => b.writeUInt32BE(x, 4 * i)); return b; };
+  const trak = makeBox(
+    'trak',
+    makeBox('tkhd', u32(0, 0, 0, 1, 0, 1000), Buffer.alloc(60)),
+    makeBox('edts', makeBox('elst', u32(0, 1, 1000, 0, 0x10000))),
+    makeBox('mdia', makeBox('mdhd', u32(0, 0, 0, 90000, 90000, 0)), makeBox('minf', makeBox('stbl', makeBox('stts', u32(0, 1, 30, 3000))))),
+  );
+  const out = matchLength(trak, 1.1, 1000);
+  const at = type => { const i = out.indexOf(type) + 4; return n => out.readUInt32BE(i + 4 * n); };
+  assert.equal(at('tkhd')(5), 1100);
+  assert.equal(at('mdhd')(4), 99000);
+  assert.equal(at('elst')(2), 1100);
+  assert.deepEqual([1, 2, 3, 4, 5].map(at('stts')), [2, 29, 3000, 1, 12000]);
+  assert.equal(out.readUInt32BE(0), out.length, 'the box sizes add up');
+  assert.equal(matchLength(trak, 1, 1000), trak);
+  assert.equal(matchLength(trak, 0, 1000), trak, 'an unknown length changes nothing');
+  assert.equal(matchLength(trak, 0.9, 1000), trak, 'a frame never gets a negative time');
+});
+
+test('tools: a missing program is named with the setting to use', async () => {
+  assert.equal(parseFfmpegVersion('ffmpeg version 9.1-full_build-www.gyan.dev Copyright'), '9.1-full_build-www.gyan.dev');
+  assert.equal(parseFfmpegVersion('ffprobe version n8.0 Copyright'), '8.0');
+  assert.equal(parseFfmpegVersion('hello'), null);
+  await assert.rejects(findTools({ FFMPEG_PATH: 'no-such-program-1', FFPROBE_PATH: 'no-such-program-1' }), /was not found.*_PATH/);
+  await assert.rejects(findTools({ FFMPEG_PATH: process.execPath, FFPROBE_PATH: process.execPath }), /does not (run|answer)/);
+});
