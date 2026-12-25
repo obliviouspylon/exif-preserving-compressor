@@ -21,10 +21,10 @@ The tool first uses copies unpacked in `.cache/tools/` of this repository, then 
 ## The page
 
 ```text
-npm run video
+npm run server
 ```
 
-Then open http://localhost:8081/. Set `VIDEO_PORT` for another port.
+This starts the photo server too. `npm run video` starts the video tool alone. Then open http://localhost:8081/. Set `VIDEO_PORT` for another port.
 
 1. Choose a folder and the videos in it. The largest come first.
 2. The videos are compressed one after the other. You can close the page meanwhile, but not the program.
@@ -41,7 +41,7 @@ Set `IMMICH_URL` before you start the page. In PowerShell:
 
 ```powershell
 $env:IMMICH_URL = "http://your-immich-server:2283"
-npm run video
+npm run server
 ```
 
 1. Create an API key in Immich under Account settings, API keys, with the permissions `asset.read`, `asset.view`, `asset.download`, `album.read` and `user.read`.

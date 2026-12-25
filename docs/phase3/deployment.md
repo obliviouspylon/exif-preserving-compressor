@@ -70,6 +70,8 @@ node server/index.mjs
 
 Then open `http://localhost:8080/`.
 
+`npm run server` starts the video tool as well, as a second program on `VIDEO_PORT`. The video tool answers only its own computer, also when `HOST` opens the photo server to others. If ffmpeg is missing, the photo server runs alone. `npm run server:photo` does the same as the command above.
+
 ## Run it in Docker
 
 `docker-compose.yml` runs the stock `node:slim` image with no build step. It mounts `static/`, `server/` and your ExifTool folder read-only.

@@ -5,7 +5,8 @@
   "description": "Development tooling, and the photo server in server/, which uses Node built-in modules only. The site in static/ has no build step and needs no server in browser-only mode.",
   "scripts": {
     "serve": "node scripts/serve.mjs",
-    "server": "node server/index.mjs",
+    "server": "node scripts/start.mjs",
+    "server:photo": "node server/index.mjs",
     "video": "node video/server.mjs",
     "video:files": "node video/compress.mjs",
     "test": "npm run test:unit && npm run test:browser",

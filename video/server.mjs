@@ -277,6 +277,8 @@ async function main() {
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+  // Started by scripts/start.mjs: stop when that program ends.
+  if (process.send) process.once('disconnect', stop);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main().catch(e => { console.error(e.message); process.exit(1); });

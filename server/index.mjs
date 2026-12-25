@@ -75,4 +75,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     console.log(config.immich.ok ? `Immich: ${config.immich.display}` : config.immich.message);
     console.log(exiftool.available ? `ExifTool ${exiftool.version} (${exiftool.source})${exiftool.message ? `. ${exiftool.message}` : ''}` : exiftool.message);
   });
+  // Started by scripts/start.mjs: stop when that program ends.
+  if (process.send) process.once('disconnect', () => process.exit(0));
 }
