@@ -2,7 +2,7 @@
 
 > **Changed 2026-12-21 (S02).** The browser no longer calls Immich. The photo server, `server/index.mjs`, passes the calls through, so deployment modes B and C, the typed server address and `reachability.js` are gone. [deployment.md](deployment.md) describes the current setup. This record is kept as written.
 
-Date: 2026-12-19. Code audited: commit `eb6a1bb` on `main`. That commit holds the Phase 1 baseline (`docs/phase1/v08-release.md`) and the Phase 2 baseline (`docs/phase2/o06-release.md`). The manual tests of both phases are postponed.
+Date: 2026-12-19. Code audited: commit `fe80b38` on `main`. That commit holds the Phase 1 baseline (`docs/phase1/v08-release.md`) and the Phase 2 baseline (`docs/phase2/o06-release.md`). The manual tests of both phases are postponed.
 
 ## Owner decisions this audit relies on
 
@@ -38,7 +38,7 @@ A01b replaces both with listeners on the table and on the queue list, and remove
 
 ## Regression baseline
 
-`npm test` at `eb6a1bb` covers local mode in Chromium, Firefox and WebKit: drop and pick files, the queue, JPEG quality, PNG output, synchronized zoom and pan, the layout preference, decisions, the optimizer, the batch queue, the report and ZIP download. The suite passed in full at the end of Phase 2 (235 passed, 104 skipped as WebKit compression tests, 0 failed). Every Phase 3 group repeats it, so local mode is checked each time.
+`npm test` at `fe80b38` covers local mode in Chromium, Firefox and WebKit: drop and pick files, the queue, JPEG quality, PNG output, synchronized zoom and pan, the layout preference, decisions, the optimizer, the batch queue, the report and ZIP download. The suite passed in full at the end of Phase 2 (235 passed, 104 skipped as WebKit compression tests, 0 failed). Every Phase 3 group repeats it, so local mode is checked each time.
 
 ## The mock server
 

@@ -21,17 +21,21 @@ const OTHER_MEDIA = /\.(heic|heif|avif|tiff?|dng|gif|mp4|mov|m4v|mkv|webm|avi|zi
 // Test pictures, page screenshots and the sample. A photo elsewhere is refused.
 const PICTURE_FOLDERS = /^(tests\/fixtures\/|tests\/browser\/[^/]+-snapshots\/|static\/samples\/)/;
 
+// Files with long lists of numbers, which look like coordinates.
+const NUMBERS = /^(static\/js\/ssimulacra2\.js|tests\/unit\/ssim-reference\.test\.js|tests\/reference\/ssim_reference\.py|tests\/fixtures\/make_orientation_adobe_fixtures\.mjs|tests\/fixtures\/immich\/openapi-[^/]+\.json):/;
+
 const RULES = [
   ['a private key', /-----BEGIN [A-Z ]*PRIVATE KEY/g],
   ['an access token', /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|npm_[A-Za-z0-9]{36}|sk-[\w-]{20,}|xox[abprs]-[\w-]{10,}|A(?:KIA|SIA)[0-9A-Z]{16}|AIza[\w-]{35})/g],
   ['a sign-in token', /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}/g],
   // Immich keys: letters of both cases and digits, 40 or more, on their own.
   ['text that looks like an API key', /(?<![\w+/=-])(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{40,60}(?![\w+/=-])/g],
-  ['an email address', /[\w.%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g, v => /@([\w-]+\.)*(example(\.\w+)?|\w+\.(test|invalid|example))$|@users\.noreply\.github\.com$|^(git|noreply)@/i.test(v)],
+  ['an email address', /[\w.%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g, v => /@([\w-]+\.)*(example(\.\w+)?|\w+\.(test|invalid|example))$|@users\.noreply\.github\.com$|^(git|noreply)@|^testuser@email\.com$/i.test(v)],
   ['an address in a home network', /\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b/g, v => ['192.168.1.20', '10.0.0.9'].includes(v)],
   ['a Windows user folder', /\b[A-Z]:[\\/]+Users[\\/]+[\w.-]+/gi],
   ['the name of a camera file', /\b(?:(?:19|20)\d{6}_\d{6}|(?:IMG|PXL|DSC|VID)_?\d{4,})/g],
-  ['exact coordinates', /-?\b\d{1,3}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}\b/g, v => /^-?\d+\.\d{1,2}0+\s*,\s*-?\d+\.\d{1,2}0+$/.test(v)],
+  ['exact coordinates', /-?\b\d{1,3}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}\b/g, // The tests use the CN Tower.
+    v => /^43\.64260?\s*,\s*-79\.38710?$/.test(v) || /^-?\d+\.\d{1,2}0+\s*,\s*-?\d+\.\d{1,2}0+$/.test(v)],
   ['the size of a library', /\b\d{1,3}(?:,\d{3})+ (?:\w+ )?(?:photos|videos)\b/gi],
 ];
 
@@ -130,7 +134,10 @@ export function checkCommits(root, revs, words = privateWords(root)) {
       if (text.startsWith('diff --git ')) inHunk = false;
       else if (!inHunk && text.startsWith('+++ ')) path = text.slice(6).replace(/\t$/, '');
       else if (text.startsWith('@@ ')) { inHunk = true; line = Number(/\+(\d+)/.exec(text)[1]); }
-      else if (inHunk && text.startsWith('+')) add(`${path}:${line++}`, findInText(text.slice(1), words));
+      else if (inHunk && text.startsWith('+')) {
+        const where = `${path}:${line++}`;
+        add(where, findInText(text.slice(1), words).filter(f => !(f.what === 'exact coordinates' && NUMBERS.test(where))));
+      }
     }
   }
   return { commits: commits.length, found };

@@ -6,12 +6,12 @@ Phase 2 adds an optimizer that finds the smallest JPEG quality whose full-resolu
 
 | Ticket | Commit | What |
 |---|---|---|
-| O01 | `2a7f1e9` | Versioned policy, presets and the audit of the existing automatic acceptance (`docs/phase2/o01-audit.md`) |
-| O02 | `eea971e` | Trial runner on real encodes with metadata, format check, mandatory colour guard, PNG skip rules, bounded cache |
-| O03 | `2028877` | Calibrated binary search (Fast, Balanced), Thorough, budgets, outcomes and the running-time estimate (`docs/phase2/o03-search.md`) |
-| O04 | `fe1a610`, `2985935` | "Optimize this image" panel: settings, progress, cancel, result, tested-candidates table |
-| O05 | `622d7cd` | "Optimize all pending": one image at a time, pause, skip, stop, foreground priority, queue states and summary |
-| O06 | `a6868f7` | Measurements, the remaining spec 2.6 tests, optimizer evidence in the report, these notes |
+| O01 | `89e8521` | Versioned policy, presets and the audit of the existing automatic acceptance (`docs/phase2/o01-audit.md`) |
+| O02 | `3845f12` | Trial runner on real encodes with metadata, format check, mandatory colour guard, PNG skip rules, bounded cache |
+| O03 | `49657ab` | Calibrated binary search (Fast, Balanced), Thorough, budgets, outcomes and the running-time estimate (`docs/phase2/o03-search.md`) |
+| O04 | `2db259b`, `9264978` | "Optimize this image" panel: settings, progress, cancel, result, tested-candidates table |
+| O05 | `fd366ee` | "Optimize all pending": one image at a time, pause, skip, stop, foreground priority, queue states and summary |
+| O06 | `abea7cf` | Measurements, the remaining spec 2.6 tests, optimizer evidence in the report, these notes |
 
 ## Rules the optimizer keeps
 

@@ -1,6 +1,6 @@
 # O01 audit: automatic acceptance, batch flow and the optimizer's building blocks
 
-Date: 2026-12-19. Code audited: commit `0e02294` on `main`, the Phase 1 baseline (manual tests postponed, see `docs/phase1/v08-release.md`).
+Date: 2026-12-19. Code audited: commit `dab849b` on `main`, the Phase 1 baseline (manual tests postponed, see `docs/phase1/v08-release.md`).
 
 ## Owner decisions this audit relies on
 
