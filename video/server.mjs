@@ -169,7 +169,7 @@ export function createVideoServer({ queue, still, versions = {}, warnings = [], 
     if (route === 'folder') return sendJson(res, 200, await listFolder(url.searchParams.get('path')));
     if (route === 'immich-videos') {
       const q = url.searchParams;
-      const page = await sessions.videos(signedIn(session), Object.fromEntries(['sort', 'cursor', 'minMB', 'minSeconds', 'takenFrom', 'takenTo'].map(k => [k, q.get(k)])));
+      const page = await sessions.videos(signedIn(session), Object.fromEntries(['sort', 'cursor', 'minMB', 'minSeconds', 'minMbps', 'takenFrom', 'takenTo'].map(k => [k, q.get(k)])));
       return sendJson(res, 200, { ...page, videos: page.videos.map(v => ({ ...v, inList: queue.hasAsset(v.id, session.userId) })) });
     }
     if (route === 'replace-check') return sendJson(res, 200, await replacements.check(signedIn(session)));

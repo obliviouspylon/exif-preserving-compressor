@@ -12,6 +12,7 @@ import { MAX_JOURNAL_BYTES, exportJournal, isUnclear, newAssetId, readJournal, s
 import { hasRoomFor, isPersistent, requestPersistence, withBatchLock } from './browser-guards.js';
 import { canFinish, finishBatch, uploadBatch } from './upload.js';
 import { initReturned } from './returned-ui.js';
+import { originalGone } from './steps.js';
 import { canRestore, restoreOriginal, trashBatch, trashProblem } from './trash.js';
 import { sha1Hex } from './verify-original.js';
 import { onApprovalChange } from '../approval.js';
@@ -212,7 +213,12 @@ function startedRow(job) {
   if (canFinish(job, immich.state())) add(job.state === 'UPLOAD_VERIFIED' ? 'Copy values' : 'Check again', () => finish([job]));
   if (canRestore(job, immich.state())) add('Restore original', () => restore(job));
   if (['RESTORE_REQUIRED', 'FAILED_SAFE'].includes(job.state) && withFiles.has(job.id)) add('Save original', () => saveOriginal(job));
-  if (isRemovable(job.state)) add('Remove', () => removeJobs([job.id]));
+  if (isRemovable(job.state)) {
+    add('Remove', () => {
+      if (originalGone(job) && withFiles.has(job.id) && !confirm(`The original of ${job.source.name} is no longer in Immich. This removes the last copy the app has. Remove it?`)) return;
+      removeJobs([job.id]);
+    });
+  }
   return li;
 }
 
@@ -612,7 +618,7 @@ async function restore(job) {
   statusEl.focus();
 }
 
-async function saveOriginal(job) {
+export async function saveOriginal(job) {
   const blob = await stageStore.blob(job.id, 'original');
   if (blob && (await sha1Hex(blob)) === job.source.sha1) {
     saveBlob(blob, job.source.name);
@@ -620,6 +626,7 @@ async function saveOriginal(job) {
   } else {
     statusEl.textContent = `The stored copy of ${job.source.name} is missing or damaged.`;
   }
+  return statusEl.textContent;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

@@ -20,9 +20,9 @@ const COOKIE = 'video_session';
 const MAX_FAILED = 10;
 const FAILED_MS = 5 * 60_000;
 const PAGE_SIZE = 60;
-// Immich cannot search by length. With that filter, one request looks through
+// Immich cannot search by length or bitrate. With these filters, one request looks through
 // up to this many pages of 250 videos.
-const LENGTH_PAGES = 8;
+const FILTER_PAGES = 8;
 
 const MESSAGES = {
   network: 'The video tool could not reach Immich at its configured address. Immich may be down, or IMMICH_URL may be wrong.',
@@ -176,15 +176,18 @@ export class Sessions {
   }
 
   // One page of the user's videos.
-  async videos(session, { sort, cursor, minMB, minSeconds, takenFrom, takenTo }) {
+  async videos(session, { sort, cursor, minMB, minSeconds, minMbps, takenFrom, takenTo }) {
     const date = text => (/^\d{4}-\d\d-\d\d$/.test(text || '') ? text : '');
     const minMs = Number(minSeconds) > 0 ? Number(minSeconds) * 1000 : 0;
+    const minRate = Number(minMbps) > 0 ? Number(minMbps) * 1e6 : 0;
+    const filtered = minMs > 0 || minRate > 0;
+    const wanted = a => a.duration >= minMs && (!minRate || (a.exifInfo?.fileSizeInByte ?? 0) * 8000 / a.duration >= minRate);
     const items = [];
     let next = cursor || null;
-    for (let i = 0; i < (minMs ? LENGTH_PAGES : 1); i++) {
-      const body = { ...buildSearch({ media: 'VIDEO', minMB: minMB ?? '', takenFrom: date(takenFrom), takenTo: date(takenTo) }, sort, next), size: minMs ? 250 : PAGE_SIZE };
+    for (let i = 0; i < (filtered ? FILTER_PAGES : 1); i++) {
+      const body = { ...buildSearch({ media: 'VIDEO', minMB: minMB ?? '', takenFrom: date(takenFrom), takenTo: date(takenTo) }, sort, next), size: filtered ? 250 : PAGE_SIZE };
       const page = await this.use(session, client => client.search(body));
-      items.push(...page.items.filter(a => !minMs || a.duration >= minMs));
+      items.push(...page.items.filter(a => !filtered || wanted(a)));
       next = page.nextCursor ?? null;
       if (!next || items.length >= PAGE_SIZE) break;
     }

@@ -47,7 +47,7 @@ During a run the page shows a bar for the whole batch. Below it are the picture 
 
 "Try again" goes on where each photo stopped. It never uploads a file twice.
 
-On every other page a tray at the bottom shows the progress. After a closed tab, it offers to finish the photos that were left behind, with a new confirmation. The same button is on each unfinished photo in the list, and under the message that stops a new batch. A photo that ended without a replacement says "Stopped, not replaced" with the reason, and has no such button.
+On every other page a tray at the bottom shows the progress. After a closed tab, it offers to finish the photos that were left behind, with a new confirmation. The same button is on each unfinished photo in the list, and under the message that stops a new batch. "Give up" beside it ends a replacement that fails the same way each time. It changes nothing in Immich, which then has both photos. It is offered only before the original goes to the trash. A photo that ended without a replacement says "Stopped, not replaced" with the reason, and has no such buttons. If Immich has lost the original meanwhile, "Save original" downloads the copy this browser still has, and removing that record under "Replacement details" asks first.
 
 ## Photos that are not replaced
 
@@ -55,7 +55,7 @@ A photo that a check turns down, such as a photo with comments in a shared album
 
 ## Replaced photos
 
-The list below has every photo this browser started to replace for the connected account, the latest first. "Replaced photos" on the library page opens it too. Each row has a picture, the name, the date of the photo, the date of the replacement and a "Restore" button. Restoring takes that one original out of the Immich trash. The compressed photo stays in Immich too.
+The list below has every photo this browser started to replace for the connected account, the latest first. "Replaced photos" on the library page opens it too. Each row has a picture, the name, the date of the photo, the date of the replacement and a "Restore" button. Restoring takes that one original out of the Immich trash. The compressed photo stays in Immich too. An original that was restored in Immich itself can be replaced again.
 
 - The list shows 15 photos on a page.
 - The filter takes a part of the name, the status and the time of the replacement.

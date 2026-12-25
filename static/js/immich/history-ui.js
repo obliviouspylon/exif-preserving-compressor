@@ -5,8 +5,9 @@ import { stageStore } from './stage-store.js';
 import { newAssetId } from './journal.js';
 import { scopeOf } from './replace-plan.js';
 import { STATUS_TEXT, filterRows, historyRows, isClearable, pageOf } from './history.js';
-import { isBusy, openDetails, reloadRecords, runTask } from './replace-ui.js';
-import { canRestore, restoreOriginal } from './trash.js';
+import { isBusy, openDetails, reloadRecords, runTask, saveOriginal } from './replace-ui.js';
+import { originalGone } from './steps.js';
+import { canGiveUp, canRestore, giveUp, restoreOriginal } from './trash.js';
 
 const $ = id => document.getElementById(id);
 const card = $('history-card');
@@ -21,7 +22,7 @@ let rows = [];
 let page = 1;
 const messages = new Map(); // job ID to what a restore said
 const thumbs = new Map(); // asset ID to an object URL, for the page on screen
-let onRestored = () => {};
+let onEnded = () => {};
 let onFinishClick = () => {};
 
 const count = n => `${n.toLocaleString()} ${n === 1 ? 'photo' : 'photos'}`;
@@ -77,26 +78,22 @@ function rowFor({ job, name, status: state, taken, at }) {
   head.textContent = name;
   const action = cell();
   if (state !== 'replaced') action.append(STATUS_TEXT[state]);
-  if (state === 'open') {
+  const add = (label, description, run, more = '') => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'nav-btn history-finish';
-    button.textContent = 'Finish';
+    button.className = `nav-btn ${more}`.trim();
+    button.textContent = label;
     button.disabled = isBusy();
-    button.setAttribute('aria-label', `Finish replacing ${name}`);
-    button.addEventListener('click', () => onFinishClick(job));
+    button.setAttribute('aria-label', description);
+    button.addEventListener('click', run);
     action.append(' ', button);
+  };
+  if (state === 'open') {
+    add('Finish', `Finish replacing ${name}`, () => onFinishClick(job), 'history-finish');
+    if (canGiveUp(job)) add('Give up', `Give up replacing ${name}`, () => end(job));
   }
-  if (state === 'replaced' && canRestore(job, immich.state())) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'nav-btn';
-    button.textContent = 'Restore';
-    button.disabled = isBusy();
-    button.setAttribute('aria-label', `Restore the original of ${name}`);
-    button.addEventListener('click', () => restore(job));
-    action.append(button);
-  }
+  if (state === 'replaced' && canRestore(job, immich.state())) add('Restore', `Restore the original of ${name}`, () => restore(job));
+  if (originalGone(job)) add('Save original', `Save the original of ${name}`, async () => tell(await saveOriginal(job)));
   const why = messages.get(job.id) ?? (['open', 'stopped'].includes(state) ? job.events.at(-1)?.message : null);
   if (why) {
     const note = document.createElement('div');
@@ -129,22 +126,33 @@ function render() {
   $('history-clear-btn').disabled = isBusy();
 }
 
-async function restore(job) {
+function tell(text) {
+  statusEl.textContent = text;
+  statusEl.focus();
+}
+
+const restore = job => settle(job, `Restoring ${job.source.name}…`, restoreOriginal);
+
+function end(job) {
+  if (confirm(`End the replacement of ${job.source.name}? The original stays, and the new photo that was uploaded stays in Immich too.`)) settle(job, `Ending the replacement of ${job.source.name}…`, giveUp);
+}
+
+// Runs fn on one photo and says how it went.
+async function settle(job, doing, fn) {
   if (isBusy()) return;
-  statusEl.textContent = `Restoring ${job.source.name}…`;
+  statusEl.textContent = doing;
   let r;
   try {
-    r = await runTask(signal => restoreOriginal(job, { signal }));
+    r = await runTask(signal => fn(job, { signal }));
   } catch (err) {
     r = { ok: false, message: err?.message || String(err) };
   }
   if (r.ok) messages.delete(job.id);
   else messages.set(job.id, r.message);
-  if (r.ok) onRestored(job.id);
+  if (r.ok) onEnded(job.id);
   await reloadRecords();
   document.dispatchEvent(new Event('librarychange'));
-  statusEl.textContent = `${job.source.name}: ${r.message}`;
-  statusEl.focus();
+  tell(`${job.source.name}: ${r.message}`);
 }
 
 for (const field of [text, status, days]) {
@@ -204,8 +212,9 @@ immich.onChange(s => {
   render();
 });
 
-// fn(job ID) runs after an original was restored from the list.
-export function onRestore(fn) { onRestored = fn; }
+// fn(job ID) runs after an original was restored from the list, or a
+// replacement was ended there.
+export function onEnd(fn) { onEnded = fn; }
 
 // fn(job) goes on with a photo that is not finished.
 export function onFinish(fn) { onFinishClick = fn; }

@@ -79,12 +79,14 @@ export const stageStore = {
   },
 
   // Saves a prepared photo with its files, and drops an earlier preparation
-  // of the same original. Refuses when a replacement of it already started.
+  // of the same original. Refuses when a replacement of it is not finished.
+  // The caller has just read the original, and it is not in the trash. So
+  // after a finished replacement, the user restored it in Immich.
   async stage(job, files) {
     await transact('readwrite', async (jobs, blobs) => {
       const earlier = (await accountJobs(jobs, job)).filter(j => j.source.assetId === job.source.assetId);
-      if (earlier.some(j => !isRemovable(j.state))) throw new Error('A replacement of this photo already started.');
-      for (const j of earlier) removeOne(jobs, blobs, j.id);
+      if (earlier.some(j => !isRemovable(j.state) && j.state !== 'COMPLETE')) throw new Error('A replacement of this photo already started.');
+      for (const j of earlier) if (isRemovable(j.state)) removeOne(jobs, blobs, j.id);
       jobs.put(job);
       for (const kind of BLOB_KINDS) blobs.put(files[kind], blobKey(job.id, kind));
     });

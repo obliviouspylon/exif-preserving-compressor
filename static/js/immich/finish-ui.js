@@ -7,7 +7,7 @@ import { isUnclear, isUnfinished } from './journal.js';
 import { COPY_PERMISSIONS, UPLOAD_PERMISSIONS, approvedBlob, missingPermissions, replacementChoice, replacementType } from './replace-plan.js';
 import { formatLabel } from '../output-format.js';
 import { MAX_WORKERS, itemFor, itemForJob, replaceItems } from './replace-run.js';
-import { onFinish, onRestore, showThumb } from './history-ui.js';
+import { onEnd, onFinish, showThumb } from './history-ui.js';
 import { isBusy, reloadRecords, runTask, say } from './replace-ui.js';
 import { trashProblem } from './trash.js';
 import { openConnection, openLibrary } from './connection-ui.js';
@@ -377,7 +377,7 @@ $('run-more-btn').addEventListener('click', () => {
   openLibrary();
 });
 
-onRestore(jobId => {
+onEnd(jobId => {
   const item = run?.items.find(i => i.jobId === jobId);
   if (item) item.status = 'restored';
 });

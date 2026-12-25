@@ -46,6 +46,8 @@ A second review of the first version, by reading and by running it against the m
 | "Compress again" after a late upload could leave two copies. | The tool looks for the earlier copy first and names it. |
 | An original restored halfway was reported as "Immich is unchanged". | It is reported as restored. |
 
+The photo app had the last-copy, the no-way-out and the restored-in-Immich problems too. It uses the same "Give up" step now ([finish page](../phase3/finish-page.md)).
+
 ## Checks
 
 `tests/video/replace.test.js` against the mock:

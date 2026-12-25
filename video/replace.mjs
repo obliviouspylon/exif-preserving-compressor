@@ -10,15 +10,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, openAsBlob } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isTrashStep, journalEvent, newAssetId, NEXT, recordStep } from '../static/js/immich/journal.js';
+import { journalEvent } from '../static/js/immich/journal.js';
 import { missingPermissions } from '../static/js/immich/permissions.js';
 import { fingerprintOf, isUncommitted, sameScope, scopeOf, snapshotOf } from '../static/js/immich/replace-plan.js';
 import { itemForJob, replaceItems } from '../static/js/immich/replace-run.js';
 import { UUID } from '../static/js/immich/routes.js';
 import { sharedAlbumProblem } from '../static/js/immich/shared-albums.js';
 import { findStack } from '../static/js/immich/stack.js';
-import { isGone, ORIGINAL_GONE } from '../static/js/immich/steps.js';
-import { canRestore, restoreOriginal, trashProblem } from '../static/js/immich/trash.js';
+import { originalGone } from '../static/js/immich/steps.js';
+import { canGiveUp, canRestore, giveUp, restoreOriginal, trashProblem } from '../static/js/immich/trash.js';
 import { sentBefore } from '../static/js/immich/upload.js';
 import { sleep } from '../static/js/immich/wait.js';
 import { compareStored } from './download.mjs';
@@ -47,8 +47,8 @@ const factsOf = record => {
     started: !!record && !isUncommitted(state),
     final: FINAL.includes(state),
     canRestore: ['TRASHED', 'POSTCHECK_PASSED', 'RESTORE_REQUIRED'].includes(state),
-    canGiveUp: !!record && !!newAssetId(record) && !isTrashStep(record) && NEXT[state].includes('FAILED_SAFE'),
-    originalGone: state === 'FAILED_SAFE' && record.events.at(-1).message === ORIGINAL_GONE,
+    canGiveUp: !!record && canGiveUp(record),
+    originalGone: originalGone(record),
   };
 };
 const otherServer = record => `This replacement was started with IMMICH_URL set to ${record.server}. Start the video tool with that address to finish it.`;
@@ -290,13 +290,9 @@ export class Replacements {
   async giveUp(session, id) {
     const job = this.queue.find(id, session.userId);
     const record = await this.recordFor(session, id);
-    if (!factsOf(record).canGiveUp) throw new FileError('This replacement cannot be ended now. Finish it first.');
-    await this.locked(`${session.userId}:${job.assetId}`, async () => {
-      const gone = await this.sessions.use(session, client => client.asset(job.assetId).then(() => false, e => { if (isGone(e)) return true; throw e; }));
-      const message = gone ? ORIGINAL_GONE : 'You ended this replacement. The original is unchanged, and the compressed video is in Immich too. Delete the one you do not need there.';
-      const ended = await recordStep(record.id, scopeOf(session.client.state()), 'FAILED_SAFE', { message }, { store: this.storeOf(session.userId) });
-      job.replace = { ...factsOf(ended), status: 'attention', message: inWords(message) };
-    });
+    const result = await this.sessions.use(session, client => giveUp(record, this.options(session.userId, client)));
+    if (!result.ok) throw new FileError(inWords(result.message));
+    job.replace = { ...factsOf(result.job), status: 'attention', message: inWords(result.message) };
     await this.queue.changed();
   }
 

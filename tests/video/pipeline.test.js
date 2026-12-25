@@ -12,7 +12,7 @@ import { probe, readHdrData } from '../../video/probe.mjs';
 import { readTags } from '../../video/readback.mjs';
 import { grabFrames, Scorer } from '../../video/score.mjs';
 import { run } from '../../video/tools.mjs';
-import { audioHash } from '../../video/validate.mjs';
+import { audioHash, readSubtitles } from '../../video/validate.mjs';
 import { videoTools } from '../helpers/video-tools.js';
 
 const tools = await videoTools();
@@ -136,6 +136,26 @@ test('a .mov file becomes an .mp4 with the same metadata', options, async () => 
   assert.equal(after['QuickTime:CreateDate'], '2025:03:04 05:06:07');
 });
 
+test('a second audio track that starts later and subtitles are kept', options, async () => {
+  const text = join(dir, 'text.srt');
+  writeFileSync(text, '1\n00:00:00,300 --> 00:00:00,900\nHello\n\n2\n00:00:01,200 --> 00:00:01,700\nSecond line\n');
+  const file = await makeClip('tracks.mp4', {
+    inputs: ['-itsoffset', '0.4', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=1.5', '-i', text],
+    extra: ['-map', '0', '-map', '1', '-map', '2', '-map', '3', '-c:s', 'mov_text', '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=deu', '-metadata:s:s:0', 'language=fra', '-disposition:a:1', '0'],
+  });
+  const r = await compress(file, 'tracks.mp4');
+  assert.equal(r.status, 'compressed', r.reason);
+  const out = join(dir, 'out', 'tracks.mp4');
+  const { streams } = await probe(tools, out);
+  assert.deepEqual(streams.map(s => s.type), ['video', 'audio', 'audio', 'subtitle']);
+  assert.ok(streams[2].start > 0.35, 'the second track still starts later');
+  assert.equal(await audioHash(tools, out), await audioHash(tools, file));
+  assert.match(await readSubtitles(tools, out), /0\.300000,0\.600000/);
+  const tags = await readTags(tools, out);
+  const languages = Object.keys(tags).filter(k => k.endsWith(':MediaLanguageCode')).map(k => tags[k]);
+  assert.deepEqual(['eng', 'deu', 'fra'].filter(l => !languages.includes(l)), []);
+});
+
 test('videos the tool does not know are kept with a reason', options, async () => {
   const damaged = await makeClip('damaged.mp4', { extra: ['-movflags', '+faststart'] });
   truncateSync(damaged, Math.floor(statSync(damaged).size / 2));
@@ -145,9 +165,8 @@ test('videos the tool does not know are kept with a reason', options, async () =
   writeFileSync(playlist, `#EXTM3U\n#EXTINF:1,\n${join(dir, 'plain.mp4')}\n`);
   const cases = await Promise.all([
     makeClip('chroma.mp4', { video: ['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv422p'] }),
-    makeClip('two.mp4', { extra: ['-map', '0', '-map', '1', '-map', '1'] }),
   ]);
-  const reasons = [/pixel format/, /more than one audio/];
+  const reasons = [/pixel format/];
   for (const [i, file] of [...cases, damaged, html, playlist].entries()) {
     const r = await compress(file, `blocked-${i}.mp4`);
     assert.notEqual(r.status, 'compressed', file);

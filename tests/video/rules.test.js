@@ -37,13 +37,15 @@ test('classify: a normal phone video passes, and everything untested is blocked 
   assert.equal(blockReason(info(), BOXES), null);
   assert.equal(blockReason(info(), { ...BOXES, brand: 'qt  ' }), null);
   for (const color_transfer of ['bt709', 'smpte2084', 'arib-std-b67']) assert.equal(blockReason(info({ color_transfer, pix_fmt: 'yuv420p10le' }), BOXES), null);
+  assert.equal(blockReason(info({}, [AUDIO, { index: 3, codec_type: 'subtitle', codec_name: 'mov_text' }]), { ...BOXES, tracks: 4 }), null);
   const cases = [
     [info({ side_data_list: [{ side_data_type: 'DOVI configuration record' }] }), BOXES, /Dolby Vision/],
     [info({ pix_fmt: 'yuv422p10le' }), BOXES, /pixel format yuv422p10le/],
     [info({ field_order: 'tt' }), BOXES, /Interlaced/],
     [info({ codec_name: 'mpeg4' }), BOXES, /codec mpeg4/],
     [info({ width: 1921 }), BOXES, /size 1921x1080/],
-    [info({}, [{ index: 2, codec_type: 'audio', codec_name: 'aac' }]), { ...BOXES, tracks: 3 }, /more than one audio/],
+    [info({}, [{ index: 2, codec_type: 'subtitle', codec_name: 'eia_608' }]), { ...BOXES, tracks: 3 }, /subtitle track/],
+    [info(), { ...BOXES, linkedTracks: true }, /links its tracks/],
     [info({}, [{ index: 2, codec_type: 'data' }]), { ...BOXES, tracks: 3 }, /data track/],
     [info({}, [{ index: 2, codec_type: 'video', codec_name: 'mjpeg', disposition: { attached_pic: 1 } }]), BOXES, /more than one video or picture/],
     [info(), { ...BOXES, tracks: 3 }, /does not list/],
@@ -137,6 +139,9 @@ test('validation: names every difference between the original and the copy', () 
   const a = info();
   assert.deepEqual(compareVideos(a, { ...info({ codec_name: 'av1' }), frames }), []);
   const check = (b, reason) => assert.match(compareVideos(a, b).join(' '), reason);
+  const late = info();
+  late.streams[1].start = 0.01;
+  check(late, /Track 2 starts at 0.01/);
   check(info({ side_data_list: [] }), /rotation changed from -90 to 0/);
   check(info({ color_primaries: 'smpte170m' }), /primaries changed/);
   check({ ...info(), frames: frames.slice(1) }, /frames changed from 60 to 59/);

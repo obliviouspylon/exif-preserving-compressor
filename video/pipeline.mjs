@@ -10,7 +10,7 @@ import { changedTags, readTags } from './readback.mjs';
 import { grabFrames, lookAtKeyframes } from './score.mjs';
 import { DEFAULTS, pickSegments, retryQuality, sampleIndexes, searchQuality, worthIt } from './search.mjs';
 import { ENCODER, run } from './tools.mjs';
-import { audioHash, compareVideos, decodeAll } from './validate.mjs';
+import { audioHash, compareVideos, decodeAll, readSubtitles } from './validate.mjs';
 
 export const PRESET = 5;
 const FRAMES_IN_FULL_CHECK = 12;
@@ -44,7 +44,7 @@ async function encodeWhole(tools, file, info, q, out, { signal, onProgress }) {
     '-v', 'error', '-nostdin', '-y', '-noautorotate', ...INPUT, '-i', file,
     // The tracks in the original's order.
     ...info.streams.flatMap(s => ['-map', `0:${s.index}`]),
-    '-c:a', 'copy', ...encodeArgs(info.video, q), '-map_metadata', -1, '-fflags', '+bitexact', '-progress', 'pipe:1', '-nostats', out,
+    '-c:a', 'copy', '-c:s', 'copy', ...encodeArgs(info.video, q), '-map_metadata', -1, '-fflags', '+bitexact', '-progress', 'pipe:1', '-nostats', out,
   ], {
     signal,
     lowPriority: true,
@@ -134,6 +134,10 @@ async function compress(tools, scorer, input, output, folder, settings, { signal
   if (info.streams.some(s => s.type === 'audio')) {
     const [a, b] = await Promise.all([input, encoded].map(f => audioHash(tools, f, { signal })));
     if (!a || a !== b) problems.push('The audio changed.');
+  }
+  if (info.streams.some(s => s.type === 'subtitle')) {
+    const [a, b] = await Promise.all([input, encoded].map(f => readSubtitles(tools, f, { signal })));
+    if (!a || a !== b) problems.push('The subtitles changed.');
   }
   if (isHdr(video)) {
     const [a, b] = await Promise.all([input, encoded].map(f => readHdrData(tools, f, { signal })));

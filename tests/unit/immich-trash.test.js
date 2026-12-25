@@ -10,7 +10,8 @@ import { createImmichClient } from '../../static/js/immich/client.js';
 import { COPY_PERMISSIONS, scopeOf } from '../../static/js/immich/replace-plan.js';
 import { NEXT, isUnclear, isUnfinished, newAssetId } from '../../static/js/immich/journal.js';
 import { finishUpload, uploadBatch } from '../../static/js/immich/upload.js';
-import { canRestore, restoreOriginal, trashBatch, trashProblem } from '../../static/js/immich/trash.js';
+import { originalGone } from '../../static/js/immich/steps.js';
+import { canGiveUp, canRestore, giveUp, restoreOriginal, trashBatch, trashProblem } from '../../static/js/immich/trash.js';
 
 const COPY = [...READ_ONLY_PERMISSIONS, 'asset.upload', ...COPY_PERMISSIONS];
 const KEYS = { full: { name: 'Full', permissions: [...COPY, 'asset.delete'] }, copy: { name: 'Copy', permissions: COPY } };
@@ -122,6 +123,36 @@ test('a change since the check keeps the original, and the batch goes on', async
     assert.deepEqual(routes(), ['DELETE /assets'], 'only the second one');
     assert.deepEqual(await files(jobs[0]), [true, true]);
   }
+});
+
+test('a replacement that can never match can be ended, and changes nothing in Immich', async () => {
+  const [job] = await verified(1);
+  assert.equal(canGiveUp(job), true);
+  original(1).dto.exifInfo.description = 'Newer';
+  const [r] = await trash([job]);
+  assert.equal(r.job.state, 'PAUSED');
+  mock.writes.length = 0;
+  const ended = await giveUp(r.job, options());
+  assert.deepEqual([ended.ok, ended.job.state, originalGone(ended.job)], [true, 'FAILED_SAFE', false]);
+  assert.match(ended.message, /^You ended this replacement\. The original stays/);
+  assert.deepEqual([routes(), original(1).dto.isTrashed, inMock(newAssetId(job)).dto.isTrashed], [[], false, false]);
+  assert.equal((await giveUp(r.job, options())).ok, false, 'only once');
+
+  fresh();
+  const [lost] = await verified(1);
+  mock.state.assets.splice(mock.state.assets.indexOf(original(1)), 1);
+  const gone = await giveUp(lost, options());
+  assert.match(gone.message, /Save it now/);
+  assert.equal(originalGone(gone.job), true);
+  assert.deepEqual(await files(lost), [true, true]);
+});
+
+test('a photo in or after the trash step cannot be given up', async () => {
+  const [job] = await verified(1);
+  const [r] = await trash([job]);
+  assert.equal(canGiveUp(r.job), false);
+  assert.equal((await giveUp(r.job, options())).ok, false);
+  for (const state of ['TRASH_INTENT', 'TRASHED', 'RESTORE_REQUIRED']) assert.equal(canGiveUp({ ...r.job, state }), false, state);
 });
 
 test('a new file Immich cannot show keeps the original', async () => {

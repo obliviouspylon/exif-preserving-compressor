@@ -80,6 +80,10 @@ test('preparing again replaces the earlier copy, unless a replacement already st
   const [r] = await preparePhotos([item], { client, store });
   assert.match(r.blockers[0], /already started/);
   assert.equal(store.all.size, 1);
+  // Replaced, and then restored in Immich by the user.
+  [...store.all.values()][0].state = 'COMPLETE';
+  await run(item);
+  assert.deepEqual([...store.all.values()].map(j => j.state), ['COMPLETE', 'CANDIDATE_STAGED']);
 });
 
 test('a photo is blocked when what was approved is not what would be uploaded', async () => {

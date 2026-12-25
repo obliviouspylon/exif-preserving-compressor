@@ -29,6 +29,7 @@ export function parseProbe(json) {
     type: s.codec_type || 'unknown',
     codec: s.codec_name || 'unknown',
     sound: s.codec_type === 'audio' ? `${s.channels} channels, ${s.sample_rate} Hz` : null,
+    start: Number(s.start_time) || 0,
     attachedPicture: s.disposition?.attached_pic === 1,
   }));
   const v = (json.streams || []).find(s => s.codec_type === 'video' && s.disposition?.attached_pic !== 1);

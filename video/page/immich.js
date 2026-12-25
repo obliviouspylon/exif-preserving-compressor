@@ -62,6 +62,7 @@ function row(video) {
     video.taken?.slice(0, 10),
     video.seconds === null ? null : duration(video.seconds),
     video.width && video.height ? `${video.width}x${video.height}` : null,
+    video.size && video.seconds ? `${(video.size * 8 / 1e6 / video.seconds).toFixed(1)} Mbit/s` : null,
   ].filter(Boolean).join(', ');
   const picture = element('img', { src: `/api/thumbnail/${video.id}`, alt: '', loading: 'lazy', width: 72, height: 48 });
   picture.addEventListener('error', () => { picture.style.visibility = 'hidden'; });
@@ -77,7 +78,7 @@ async function load(more = false) {
   if (!more) { shown = []; next = null; $('library-files').replaceChildren(); }
   $('library-more').disabled = true;
   $('library-status').textContent = 'Reading the library.';
-  const query = new URLSearchParams({ sort: $('library-sort').value, minMB: $('library-min').value, minSeconds: $('library-seconds').value, takenFrom: $('library-from').value, takenTo: $('library-to').value });
+  const query = new URLSearchParams({ sort: $('library-sort').value, minMB: $('library-min').value, minSeconds: $('library-seconds').value, minMbps: $('library-rate').value, takenFrom: $('library-from').value, takenTo: $('library-to').value });
   if (more) query.set('cursor', next);
   try {
     const page = await get(`immich-videos?${query}`);
@@ -143,7 +144,7 @@ export function setUp({ state, added }) {
   $('immich-choose').addEventListener('click', openLibrary);
   $('library-filters').addEventListener('submit', e => e.preventDefault());
   // A new filter keeps the chosen videos. The button counts them all.
-  for (const id of ['library-sort', 'library-min', 'library-seconds', 'library-from', 'library-to']) $(id).addEventListener('change', () => load());
+  for (const id of ['library-sort', 'library-min', 'library-seconds', 'library-rate', 'library-from', 'library-to']) $(id).addEventListener('change', () => load());
   $('library-more').addEventListener('click', () => load(true));
   $('library-all').addEventListener('change', () => {
     for (const v of shown) if (!v.reason && !v.inList) { if ($('library-all').checked) picked.set(v.id, v); else picked.delete(v.id); }

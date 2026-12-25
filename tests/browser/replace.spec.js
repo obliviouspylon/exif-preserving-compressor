@@ -663,6 +663,37 @@ test.describe('upload', () => {
     await expect(page.locator('#run-title')).toHaveText('1 photo replaced', { timeout: 60_000 });
     expect(mock.writes.filter(w => w.route === 'POST /assets')).toHaveLength(1);
   });
+
+  test('a replacement that cannot finish can be given up, and the last copy of an original is offered @compress @chromium', async ({ page }) => {
+    test.setTimeout(150_000);
+    const dialogs = [];
+    page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+    await prepareScene(page, connection);
+    mock.setFault('PUT /assets/copy', { status: 500 });
+    await page.locator('#replace-back-btn').click();
+    await page.getByRole('button', { name: 'Replace in Immich' }).click();
+    await page.getByRole('button', { name: 'Replace 1 photo' }).click();
+    await expect(page.locator('#run-title')).toHaveText('0 of 1 photo replaced', { timeout: 60_000 });
+    mock.clearFaults();
+    // Somebody deleted the original for good meanwhile.
+    const at = mock.state.assets.findIndex(a => a.dto.id === 'a0000000-0000-4000-8000-000000000001');
+    mock.state.assets.splice(at, 1);
+    const row = page.locator('#history-rows tr');
+    await page.getByRole('button', { name: 'Give up replacing scene.jpg' }).click();
+    await expect(row).toContainText('Stopped, not replaced');
+    await expect(row).toContainText('This browser still has a copy');
+    expect(dialogs[0]).toContain('End the replacement of scene.jpg?');
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save the original of scene.jpg' }).click();
+    expect((await download).suggestedFilename()).toBe('scene.jpg');
+    await expect(page.locator('#history-status')).toHaveText('scene.jpg was handed to the browser as a download.');
+    if (process.env.SHOT) await page.locator('#history-card').screenshot({ path: '.cache/shot-giveup.png' });
+    await page.locator('#history-details-btn').click();
+    await page.getByRole('button', { name: 'Remove scene.jpg' }).click();
+    await expect(page.locator('#replace-started')).toBeHidden();
+    expect(dialogs[1]).toContain('the last copy');
+    expect(mock.writes.filter(w => w.route.startsWith('DELETE'))).toEqual([]);
+  });
 });
 
 test('the list of replaced photos opens from the library and shows fifteen on a page', async ({ page }) => {

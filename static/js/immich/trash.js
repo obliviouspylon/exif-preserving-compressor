@@ -7,7 +7,7 @@
 import { compareAssets, compareNow, explain, liveProblem, readTarget, settle, targetProblem } from './copy-values.js';
 import { TRASH_PERMISSIONS, missingPermissions } from './permissions.js';
 import { stackNow } from './stack.js';
-import { newAssetId } from './journal.js';
+import { NEXT, isTrashStep, newAssetId } from './journal.js';
 import { ensureMark } from './origin-mark.js';
 import { Halt, context, guarded, halting, inTurn, isAbort, isGone, ORIGINAL_GONE } from './steps.js';
 
@@ -176,6 +176,25 @@ async function trashLocked(c, id) {
 export function trashBatch(confirmed, options = {}) {
   const c = context(options);
   return inTurn(confirmed, options, ({ id, assetId }) => guarded(c, id, assetId, () => trashLocked(c, id)));
+}
+
+// Whether a replacement can be ended before the trash step. Both photos stay.
+export const canGiveUp = job => !!newAssetId(job) && !isTrashStep(job) && NEXT[job.state].includes('FAILED_SAFE');
+
+// Ends a replacement that cannot be finished. Changes nothing in Immich.
+export async function giveUp(job, options = {}) {
+  const c = context(options);
+  return guarded(c, job.id, job.source.assetId, async () => {
+    const now = await c.stored(job.id);
+    if (!now || !canGiveUp(now)) return { ok: false, job: now, message: 'This replacement cannot be ended now. Finish it first.' };
+    const where = await whereIs(c, job.source.assetId);
+    const message = {
+      gone: ORIGINAL_GONE,
+      trashed: 'You ended this replacement. The new photo is in Immich, and the original was already in the trash.',
+      live: 'You ended this replacement. The original stays, and the new photo is in Immich too. Delete the one you do not need there.',
+    }[where];
+    return { ok: true, job: await c.step(now, 'FAILED_SAFE', { message }), message };
+  });
 }
 
 const RESTORABLE = new Set(['TRASHED', 'POSTCHECK_PASSED', 'COMPLETE', 'RESTORE_REQUIRED']);

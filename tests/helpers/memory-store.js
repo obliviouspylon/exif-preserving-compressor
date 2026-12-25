@@ -18,8 +18,8 @@ export function memoryStore() {
     },
     async stage(job, files) {
       const earlier = [...jobs.values()].filter(j => sameScope(j, job) && j.source.assetId === job.source.assetId);
-      if (earlier.some(j => !isRemovable(j.state))) throw new Error('A replacement of this photo already started.');
-      for (const j of earlier) drop(j.id);
+      if (earlier.some(j => !isRemovable(j.state) && j.state !== 'COMPLETE')) throw new Error('A replacement of this photo already started.');
+      for (const j of earlier) if (isRemovable(j.state)) drop(j.id);
       jobs.set(job.id, structuredClone(job));
       blobs.set(`${job.id}:original`, files.original);
       blobs.set(`${job.id}:candidate`, files.candidate);

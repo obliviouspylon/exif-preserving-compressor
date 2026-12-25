@@ -25,6 +25,10 @@ The copy is an MP4 file. ExifTool lists a few details of how QuickTime describes
 - The mastering display and content light data of every frame must be the same in the copy, within the precision of AV1. Dynamic data, as in HDR10+, is part of this comparison.
 - Dolby Vision and HDR Vivid stay blocked.
 
+## Several audio tracks and subtitles
+
+ffmpeg copies every audio track and every `mov_text` subtitle track. The check compares the stored sound, each subtitle with its time, and the start of each track to within 2 ms. A test uses a clip with two audio tracks, one of them starting later, and subtitles in a third language. Tracks linked by a `tref` box and all data tracks stay blocked, because ffmpeg drops the link.
+
 ## Limits
 
 - No real HDR, 10-bit or `.mov` file from a camera was available. The tests use generated clips and one 4K clip converted to HDR10.

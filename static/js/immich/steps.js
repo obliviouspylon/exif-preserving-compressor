@@ -27,6 +27,9 @@ export const isAbort = err => err?.name === 'AbortError';
 export const isRefusal = err => err?.status >= 400 && err.status < 500;
 // The original left Immich for good, so the app's own copy may be the last.
 export const ORIGINAL_GONE = 'The original is no longer in Immich, not even in the trash. This browser still has a copy. Save it now if you need it.';
+// Whether a record ended that way, so its stored original must not be dropped
+// without asking.
+export const originalGone = job => job?.state === 'FAILED_SAFE' && job.events.at(-1).message === ORIGINAL_GONE;
 // Immich answers 400 for an asset that does not exist any more.
 export const isGone = err => err?.status === 400 || err?.status === 404;
 

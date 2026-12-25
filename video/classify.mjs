@@ -13,10 +13,11 @@ export function blockReason(info, boxes) {
   const { video: v, streams } = info;
   if (!v) return 'The file has no video.';
   if (streams.some(s => s.attachedPicture) || streams.filter(s => s.type === 'video').length > 1) return 'The file has more than one video or picture track.';
-  if (streams.filter(s => s.type === 'audio').length > 1) return 'The file has more than one audio track, which is not supported yet.';
-  const other = streams.find(s => s.type !== 'video' && s.type !== 'audio');
+  // mov_text is the subtitle format of MP4 files.
+  const other = streams.find(s => s.type !== 'video' && s.type !== 'audio' && s.codec !== 'mov_text');
   if (other) return `The file has a ${other.type} track, which is not supported yet.`;
   if (boxes.tracks !== streams.length) return 'The file has a track that ffmpeg does not list.';
+  if (boxes.linkedTracks) return 'The file links its tracks to each other, which is not supported yet.';
   if (!SOURCE_CODECS.includes(v.codec)) return `The video codec ${v.codec} is not supported.`;
   if (v.sideData.some(s => /dovi|dolby|vivid/i.test(s))) return 'Dolby Vision and HDR Vivid are not supported yet.';
   if (!PIXEL_FORMATS.includes(v.pixelFormat)) return `The pixel format ${v.pixelFormat} is not supported yet.`;

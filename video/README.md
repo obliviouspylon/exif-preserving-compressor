@@ -92,10 +92,11 @@ If a check fails, or the copy is not at least 10% and 100 kB smaller, there is n
 
 The limit of 60 comes from a blind test by one person ([VC01](../docs/phase5/vc01-trial.md)). Compare some copies yourself before you delete any original.
 
-## HDR, 10-bit and .mov files
+## HDR, several tracks and .mov files
 
 - 10-bit video stays 10-bit. HDR10 and HLG keep their colours and brightness data. If any of that data would be lost, as may happen with HDR10+, the original is kept.
 - An HDR frame is scored twice, once for its normal light and once for its highlights, and the lower score counts. The limit of 60 comes from a test with normal video, so compare HDR copies with more care. Single frames of HDR video are shown converted for a normal screen.
+- Every audio track and MP4 subtitle track (`mov_text`) is kept unchanged, with its language and start time.
 - A copy is always an `.mp4` file. The copy of `trip.mov` is `trip.mp4`, or `trip.mov.mp4` when the folder also has a `trip.mp4`.
 
 These formats were tested with generated files only, not with files from a real camera.
@@ -106,7 +107,7 @@ These are left alone, with the reason shown:
 
 - Dolby Vision and HDR Vivid
 - QuickTime `.mov` files with extra tracks, which iPhones write, or with uncompressed sound
-- more than one audio track, subtitles and data tracks
+- data tracks, chapters stored as a track, and tracks that name each other as alternatives
 - interlaced video
 
 AV1 plays in current browsers and on recent phones and TVs. Older devices and some editors cannot open it.

@@ -80,7 +80,7 @@ async function hasContent(file, box) {
   return false;
 }
 
-// { brand, tracks, hiddenData } for blockReason().
+// { brand, tracks, linkedTracks, hiddenData } for blockReason().
 export async function listBoxes(path) {
   const file = await open(path, 'r');
   try {
@@ -90,9 +90,13 @@ export async function listBoxes(path) {
     let hiddenData = false;
     // Security cameras store their own data in a skip box.
     for (const box of top) if (box.type === 'skip' && !hiddenData) hiddenData = await hasContent(file, box);
+    const traks = children(b, root).filter(x => x.type === 'trak');
     return {
       brand: ftyp ? (await readRange(file, ftyp.start + ftyp.head, ftyp.start + ftyp.head + 4)).toString('latin1') : null,
-      tracks: children(b, root).filter(x => x.type === 'trak').length,
+      tracks: traks.length,
+      // A tref box names other tracks, for example a second audio track that
+      // replaces the first. ffmpeg does not keep it.
+      linkedTracks: traks.some(t => find(b, t, 'tref')),
       hiddenData,
     };
   } finally {

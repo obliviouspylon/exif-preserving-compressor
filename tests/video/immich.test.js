@@ -177,6 +177,11 @@ test('the list of videos: filters, pages, and what cannot be compressed', async 
   assert.equal((await b.send('immich-videos?minMB=1')).json.videos.length, 0);
   assert.equal((await b.send('immich-videos?minSeconds=6')).json.videos.length, 0);
   assert.equal((await b.send('immich-videos?minSeconds=5')).json.videos.length, 9);
+  const { size, seconds } = json.videos[0];
+  const rate = size * 8 / 1e6 / seconds;
+  const names = async more => (await b.send(`immich-videos?minMbps=${more}`)).json.videos.map(v => v.name);
+  assert.ok((await names(rate * 0.99)).includes('v1.mp4'));
+  assert.ok(!(await names(rate * 1.01)).includes('v1.mp4'));
   const thumbnail = await b.send(`thumbnail/${uuid('asset', 1)}`);
   assert.equal(thumbnail.status, 200);
   assert.match(thumbnail.headers.get('content-type'), /^image\//);
