@@ -31,6 +31,6 @@ All 19 copies also open in Edge with the right size and length. Edge on this com
 
 ## Limits
 
-- The score limit of 60 comes from one viewer and six clips.
+- The score limit of 60 comes from one viewer and six clips. The same viewer then watched the finished copies of all 19 compressed clips and saw no difference.
 - 12 frames of the whole video are scored in the final check. A short bad scene between them can be missed.
 - A file cannot be resumed in the middle. A repeated command skips the finished files.
