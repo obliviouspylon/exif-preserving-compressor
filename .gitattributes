@@ -1,2 +1,5 @@
 # Vendored third-party files are kept byte for byte, so their checksums hold.
 static/vendor/** -text
+
+# Git runs these with sh, which needs LF line endings.
+scripts/hooks/* text eol=lf

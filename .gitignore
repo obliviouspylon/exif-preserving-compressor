@@ -13,3 +13,7 @@ tests/reference/__pycache__/
 
 # Working files of the video tool
 /video/.work/
+
+# Stays on this computer. scripts/check-private.mjs refuses to push these.
+/private-words.txt
+.env

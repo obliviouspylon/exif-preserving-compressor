@@ -9,6 +9,7 @@
     "server:photo": "node server/index.mjs",
     "video": "node video/server.mjs",
     "video:files": "node video/compress.mjs",
+    "check:private": "node scripts/check-private.mjs",
     "test": "npm run test:unit && npm run test:browser",
     "test:unit": "node --test tests/unit/ tests/video/",
     "test:browser": "node scripts/local-env.mjs npx playwright test",

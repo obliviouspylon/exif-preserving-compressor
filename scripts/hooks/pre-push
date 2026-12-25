@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stops a push that holds private details. See scripts/check-private.mjs.
+# Turn it on once in each copy of the repository:
+#   git config core.hooksPath scripts/hooks
+exec node scripts/check-private.mjs --push "$1"
