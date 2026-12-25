@@ -6,23 +6,24 @@
 // Smaller copies go to a folder named "compressed" next to each original.
 // Originals are never changed. See video/README.md.
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { copyPath, isVideo } from './files.mjs';
 import { compressVideo } from './pipeline.mjs';
 import { Scorer } from './score.mjs';
 import { DEFAULTS } from './search.mjs';
+import { withLocalTools } from './local-tools.mjs';
 import { findTools } from './tools.mjs';
 
 const WORK_DIR = process.env.VIDEO_WORK_DIR || fileURLToPath(new URL('./.work', import.meta.url));
-const TYPES = ['.mp4', '.m4v', '.mov'];
 const mb = n => `${(n / 1e6).toFixed(1)} MB`;
 
 async function listFiles(paths) {
   const files = [];
   for (const path of paths.map(p => resolve(p))) {
     if (!(await stat(path)).isDirectory()) files.push(path);
-    else for (const name of (await readdir(path)).sort()) if (TYPES.includes(extname(name).toLowerCase())) files.push(join(path, name));
+    else for (const name of (await readdir(path)).sort()) if (isVideo(name)) files.push(join(path, name));
   }
   return [...new Set(files)];
 }
@@ -42,7 +43,7 @@ async function main() {
   }
   const files = await listFiles(positionals);
   if (!files.length) return void console.log('No MP4 files found.');
-  const tools = await findTools();
+  const tools = await findTools(withLocalTools());
   console.log(`ffmpeg ${tools.versions.ffmpeg}, ExifTool ${tools.versions.exiftool}. Quality limit ${limit}.`);
   tools.warnings.forEach(w => console.log(`Warning: ${w}`));
 
@@ -52,7 +53,7 @@ async function main() {
   const results = [];
   try {
     for (const [n, input] of files.entries()) {
-      const output = join(out ? resolve(out) : join(dirname(input), 'compressed'), basename(input));
+      const output = out ? join(resolve(out), basename(input)) : copyPath(input);
       const label = `[${n + 1}/${files.length}] ${basename(input)}`;
       if (output === input) throw new Error('The output folder must not be the folder of the originals.');
       if (await stat(output).catch(() => null)) {

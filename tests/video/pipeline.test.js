@@ -6,21 +6,16 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { TESTED_VERSION, runExifTool } from '../../server/exiftool.mjs';
+import { runExifTool } from '../../server/exiftool.mjs';
 import { compressVideo } from '../../video/pipeline.mjs';
 import { probe } from '../../video/probe.mjs';
 import { readTags } from '../../video/readback.mjs';
 import { Scorer } from '../../video/score.mjs';
-import { findTools, run } from '../../video/tools.mjs';
+import { run } from '../../video/tools.mjs';
 import { audioHash } from '../../video/validate.mjs';
+import { videoTools } from '../helpers/video-tools.js';
 
-const cache = fileURLToPath(new URL('../../.cache/tools/', import.meta.url));
-const local = {};
-const ffmpegDir = existsSync(join(cache, 'ffmpeg')) && readdirSync(join(cache, 'ffmpeg')).map(d => join(cache, 'ffmpeg', d, 'bin')).find(d => existsSync(d));
-if (ffmpegDir) for (const name of ['ffmpeg', 'ffprobe']) local[`${name.toUpperCase()}_PATH`] = join(ffmpegDir, process.platform === 'win32' ? `${name}.exe` : name);
-if (existsSync(join(cache, 'exiftool', `Image-ExifTool-${TESTED_VERSION}`))) local.EXIFTOOL_DIR = join(cache, 'exiftool', `Image-ExifTool-${TESTED_VERSION}`);
-const tools = await findTools({ ...local, ...process.env }).catch(e => ({ missing: e.message }));
+const tools = await videoTools();
 const options = { skip: tools.missing ?? false };
 
 const dir = mkdtempSync(join(tmpdir(), 'video-test-'));

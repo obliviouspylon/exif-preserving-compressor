@@ -2,7 +2,7 @@
 
 Makes smaller copies of video files on this computer. It never changes or deletes an original. The photo app does not need it.
 
-It is a command for now. A page and the Immich connection come later.
+There is a page to choose, compare and approve videos, and a command for whole folders. The Immich connection comes later.
 
 ## Set up
 
@@ -16,12 +16,29 @@ You need Node 22 or newer and three programs, which this repository does not inc
 - **Windows:** `winget install Gyan.FFmpeg` and `winget install OliverBetz.ExifTool`
 - **Debian and Ubuntu:** `sudo apt install ffmpeg libimage-exiftool-perl`
 
-The tool looks for `ffmpeg`, `ffprobe` and `exiftool` on `PATH`. To use others, set `FFMPEG_PATH`, `FFPROBE_PATH` and `EXIFTOOL_PATH`, or `EXIFTOOL_DIR` for an unpacked ExifTool folder. It tells you at the start when a program is missing, and warns when one is older than the tested version.
+The tool first uses copies unpacked in `.cache/tools/` of this repository, then `ffmpeg`, `ffprobe` and `exiftool` on `PATH`. To use others, set `FFMPEG_PATH`, `FFPROBE_PATH` and `EXIFTOOL_PATH`, or `EXIFTOOL_DIR` for an unpacked ExifTool folder. It tells you at the start when a program is missing, and warns when one is older than the tested version.
 
-## Use
+## The page
 
 ```text
-node video/compress.mjs [--out folder] [--limit 60] files or folders...
+npm run video
+```
+
+Then open http://localhost:8081/. Set `VIDEO_PORT` for another port.
+
+1. Choose a folder and the videos in it. The largest come first.
+2. The videos are compressed one after the other. You can close the page meanwhile, but not the program.
+3. Compare each copy with its original. Drag the divider: the original is on the left and the copy on the right. The space bar shows one version alone and switches between them. A browser without HEVC cannot play most phone videos, so the page then shows single frames, starting with the one that scored lowest.
+4. Approve or reject. An approved copy goes to a folder named `compressed` next to the original. A rejected copy is removed. Originals always stay.
+
+After a restart the list is still there, and waits until you press Continue. The video that was running starts again from its beginning.
+
+The page can list the folders of this computer, so its server answers only this computer, and refuses requests from other sites. There is no sign-in: other people who use this computer at the same time could open the page too.
+
+## The command
+
+```text
+npm run video:files -- [--out folder] [--limit 60] files or folders...
 ```
 
 - Copies go to a folder named `compressed` next to the originals, or to the `--out` folder. They keep the file name and the file date.
@@ -30,7 +47,7 @@ node video/compress.mjs [--out folder] [--limit 60] files or folders...
 - `--limit` is the lowest quality score allowed, from 30 to 95. A higher limit gives larger files.
 - A report with every score is saved as JSON in the output folder, or in `video/.work/` without `--out`. It holds file names.
 
-Set `VIDEO_WORK_DIR` to keep the working files somewhere other than `video/.work/`. They need free space of twice the size of the video and are removed after each video.
+Set `VIDEO_WORK_DIR` to keep the working files somewhere other than `video/.work/`. Each video needs free space of twice its size while it is compressed. The page also keeps copies there until you decide on them.
 
 ## What it does with each video
 

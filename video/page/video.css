@@ -1,0 +1,411 @@
+/* The video page. The palette and the shared controls come from the photo
+   app's app.css. */
+[hidden] {
+  display: none !important;
+}
+
+main {
+  width: min(1100px, 100%);
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+  display: grid;
+  gap: 20px;
+}
+
+.main-btn {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+  border-radius: var(--r-md);
+  padding: 8px 16px;
+  min-height: 38px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.main-btn:hover {
+  background: var(--accent-hover);
+}
+
+.main-btn:disabled {
+  background: var(--raised);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.notice {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  padding: 8px 12px;
+}
+
+.notice-error {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.queue-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 16px;
+}
+
+.queue-status {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.queue-status progress {
+  width: 100%;
+}
+
+#now {
+  overflow-wrap: anywhere;
+}
+
+.list-bar,
+.compare-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.list-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#filters {
+  flex-wrap: wrap;
+}
+
+#empty {
+  padding: 32px 0;
+  text-align: center;
+}
+
+.jobs {
+  list-style: none;
+  margin: 12px 0;
+  display: grid;
+  gap: 6px;
+}
+
+.job {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 10px 14px;
+}
+
+.job-name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.job-note {
+  grid-column: 1;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.job-size {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.job-size strong {
+  display: block;
+  color: var(--success);
+}
+
+.job-actions {
+  grid-row: 1 / span 2;
+  grid-column: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+dialog {
+  margin: auto;
+  background: var(--panel);
+  color: var(--text-main);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  padding: 16px;
+  max-width: none;
+  max-height: none;
+}
+
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 70%);
+}
+
+.dialog-head,
+.dialog-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.dialog-head h2 {
+  font-size: var(--fs-lg);
+  overflow-wrap: anywhere;
+}
+
+.dialog-head [data-close] {
+  margin-left: auto;
+}
+
+.dialog-foot p,
+.spring {
+  flex: 1;
+}
+
+#picker {
+  width: min(900px, 96vw);
+  height: min(700px, 94vh);
+}
+
+.path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.path-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 10px;
+  color: var(--text-main);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+}
+
+.picker-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(140px, 240px) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.picker-body nav {
+  overflow: auto;
+}
+
+.folder-list {
+  list-style: none;
+  padding-bottom: 8px;
+}
+
+.folder-list + .folder-list {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.folder-list button {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--r-sm);
+  color: var(--text-main);
+  padding: 5px 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.folder-list button:hover {
+  background: var(--raised);
+}
+
+.file-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.file-list {
+  list-style: none;
+  overflow: auto;
+  flex: 1;
+}
+
+.file-list label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+#compare {
+  width: 98vw;
+  height: 96vh;
+}
+
+.compare-bar {
+  justify-content: flex-start;
+}
+
+.compare-bar input[type="range"] {
+  flex: 1;
+  width: auto;
+}
+
+.stage-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  overflow: hidden;
+}
+
+.stage {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  background: #000;
+  display: grid;
+}
+
+/* Both versions lie in the same cell. visibility keeps the hidden one loaded
+   and playing, so switching shows no gap. */
+.stage video,
+.stage img {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  position: absolute;
+  inset: 0;
+}
+
+.stage .other {
+  visibility: hidden;
+}
+
+.stage.actual {
+  justify-content: safe center;
+  align-content: safe center;
+}
+
+.stage.actual video,
+.stage.actual img {
+  position: static;
+  max-width: none;
+  object-fit: fill;
+}
+
+.stage-label {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  pointer-events: none;
+  background: rgb(0 0 0 / 75%);
+  border-radius: var(--r-sm);
+  padding: 2px 10px;
+  font-weight: 600;
+}
+
+.stage-label.at-right {
+  left: auto;
+  right: 20px;
+}
+
+/* A 24 px wide area to grab around a 2 px line. */
+.divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  margin-left: -12px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 11px;
+  background: #fff;
+  box-shadow: 0 0 3px #000;
+}
+
+.divider::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: calc(50% - 10px);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 3px #000;
+}
+
+@media (max-width: 700px) {
+  .job {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .job-actions {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .queue-head {
+    flex-wrap: wrap;
+  }
+
+  .queue-status {
+    flex-basis: 100%;
+  }
+
+  .picker-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(80px, 1fr) 2fr;
+  }
+
+  .keys {
+    display: none;
+  }
+}

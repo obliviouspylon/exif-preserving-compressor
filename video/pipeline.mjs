@@ -143,11 +143,11 @@ async function compress(tools, scorer, input, output, folder, settings, { signal
   if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) keep('The original changed while it was read.');
   signal?.throwIfAborted();
   await publish(encoded, output, before);
-  return { status: 'compressed', ...facts, bytes: before.size, newBytes: result.bytes, quality: q, score: min(scores), scores, tried, tags: Object.keys(tagsBefore).length };
+  return { status: 'compressed', ...facts, bytes: before.size, newBytes: result.bytes, quality: q, score: min(scores), samples: indexes.map((frame, k) => ({ frame, score: scores[k] })), tried, tags: Object.keys(tagsBefore).length };
 }
 
 // Puts the finished file in place in one step and never over another file.
-async function publish(from, to, times) {
+export async function publish(from, to, times) {
   await mkdir(dirname(to), { recursive: true });
   const part = `${to}.part`;
   await copyFile(from, part, constants.COPYFILE_EXCL);

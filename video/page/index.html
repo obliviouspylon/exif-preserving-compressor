@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Video Compressor</title>
+  <link rel="icon" href="data:," />
+  <link href="/shared/fonts/outfit.css" rel="stylesheet">
+  <link href="/shared/app.css" rel="stylesheet">
+  <link href="video.css" rel="stylesheet">
+</head>
+
+<body>
+  <header class="app-bar">
+    <h1>Video Compressor</h1>
+    <p class="app-tagline muted">Runs on this computer. Your originals are never changed.</p>
+  </header>
+
+  <main>
+    <p id="problem" class="notice notice-error" role="alert" hidden></p>
+    <p id="warnings" class="notice" hidden></p>
+
+    <section class="queue-head" aria-label="Progress">
+      <div class="queue-status">
+        <p id="now" role="status">No videos in the list.</p>
+        <progress id="now-progress" max="1" aria-label="Progress of the current video" hidden></progress>
+        <p id="summary" class="muted"></p>
+      </div>
+      <button type="button" id="pause" class="nav-btn" hidden>Pause</button>
+      <button type="button" id="choose" class="main-btn">Add videos</button>
+    </section>
+
+    <section aria-label="Videos">
+      <div class="list-bar">
+        <div class="segmented" id="filters" role="group" aria-label="Show"></div>
+        <button type="button" id="approve-all" class="nav-btn" hidden></button>
+      </div>
+      <p id="empty" class="muted">Add videos from this computer. Each one gets a smaller copy that you can compare with the original before you keep it.</p>
+      <ul id="jobs" class="jobs"></ul>
+      <button type="button" id="more" class="nav-btn" hidden>Show more</button>
+    </section>
+  </main>
+
+  <dialog id="picker" aria-labelledby="picker-title">
+    <div class="dialog-head">
+      <h2 id="picker-title">Add videos</h2>
+      <button type="button" class="nav-btn" data-close>Close</button>
+    </div>
+    <form id="path-form" class="path-row">
+      <label for="path">Folder</label>
+      <input id="path" type="text" autocomplete="off" spellcheck="false" />
+      <button class="nav-btn">Open</button>
+      <button type="button" id="up" class="nav-btn">Up</button>
+    </form>
+    <p id="picker-problem" class="notice notice-error" role="alert" hidden></p>
+    <div class="picker-body">
+      <nav aria-label="Folders">
+        <ul id="places" class="folder-list"></ul>
+        <ul id="folders" class="folder-list"></ul>
+      </nav>
+      <div class="file-side">
+        <div class="list-bar">
+          <label><input type="checkbox" id="pick-all" /> Select all</label>
+          <label>Sort by
+            <select id="sort">
+              <option value="size">Largest first</option>
+              <option value="date">Newest first</option>
+              <option value="name">Name</option>
+            </select>
+          </label>
+        </div>
+        <ul id="files" class="file-list"></ul>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <p class="muted">The copy goes to a folder named "compressed" next to the original, after you approve it.</p>
+      <button type="button" id="add" class="main-btn" disabled>Add</button>
+    </div>
+  </dialog>
+
+  <dialog id="compare" aria-labelledby="compare-title">
+    <div class="dialog-head">
+      <h2 id="compare-title"></h2>
+      <p id="compare-facts" class="muted"></p>
+      <button type="button" class="nav-btn" data-close>Close</button>
+    </div>
+    <div class="compare-bar">
+      <div class="segmented" role="group" aria-label="Version">
+        <button type="button" class="segmented-btn" id="show-slider" aria-pressed="true">Slider</button>
+        <button type="button" class="segmented-btn" id="show-original" aria-pressed="false">Original</button>
+        <button type="button" class="segmented-btn" id="show-copy" aria-pressed="false">Copy</button>
+      </div>
+      <div class="segmented" role="group" aria-label="View">
+        <button type="button" class="segmented-btn" id="view-video" aria-pressed="true">Video</button>
+        <button type="button" class="segmented-btn" id="view-frames" aria-pressed="false">Single frames</button>
+      </div>
+      <button type="button" id="actual" class="nav-btn" aria-pressed="false">Full size</button>
+      <span class="muted keys">Space: switch between original and copy</span>
+    </div>
+    <p id="compare-problem" class="notice" role="status" hidden></p>
+    <div class="stage-frame">
+    <div id="stage" class="stage" tabindex="0" role="group" aria-label="Picture">
+      <video id="video-original" playsinline muted loop></video>
+      <video id="video-copy" playsinline muted loop></video>
+      <img id="still-original" alt="Frame of the original" hidden />
+      <img id="still-copy" alt="The same frame of the copy" hidden />
+    </div>
+    <span id="label-original" class="stage-label">Original</span>
+    <span id="label-copy" class="stage-label at-right">Copy</span>
+    <div id="divider" class="divider" role="slider" tabindex="0" aria-label="Divider between original and copy" aria-valuemin="0" aria-valuemax="100"></div>
+    </div>
+    <div id="video-controls" class="compare-bar">
+      <button type="button" id="play" class="nav-btn">Pause</button>
+      <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="Position in the video" />
+      <button type="button" id="sound" class="nav-btn" aria-pressed="false">Sound</button>
+    </div>
+    <div id="frame-controls" class="compare-bar" hidden>
+      <button type="button" id="frame-back" class="nav-btn">Previous frame</button>
+      <span id="frame-label" role="status"></span>
+      <button type="button" id="frame-next" class="nav-btn">Next frame</button>
+      <label>Checked frames <select id="samples"></select></label>
+    </div>
+    <div class="dialog-foot">
+      <button type="button" id="previous-job" class="nav-btn">Previous video</button>
+      <button type="button" id="next-job" class="nav-btn">Next video</button>
+      <span class="spring"></span>
+      <button type="button" id="reject" class="nav-btn">Reject</button>
+      <button type="button" id="approve" class="main-btn">Approve and save</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="page.js"></script>
+</body>
+
+</html>

@@ -2,12 +2,16 @@
 // quality search, the MP4 boxes and the metadata comparison.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { blockReason } from '../../video/classify.mjs';
 import { makeBox, matchLength, parseBoxes, BoxError } from '../../video/boxes.mjs';
 import { colourLabel, parsePackets, parseProbe } from '../../video/probe.mjs';
 import { encodeArgs } from '../../video/pipeline.mjs';
 import { changedTags } from '../../video/readback.mjs';
 import { DEFAULTS, pickSegments, retryQuality, sampleIndexes, searchQuality, worthIt } from '../../video/search.mjs';
+import { withLocalTools } from '../../video/local-tools.mjs';
 import { compareVideos } from '../../video/validate.mjs';
 import { findTools, parseFfmpegVersion } from '../../video/tools.mjs';
 
@@ -148,6 +152,23 @@ test('boxes: the last frame gets the time that is missing at the end', () => {
   assert.equal(matchLength(trak, 1, 1000), trak);
   assert.equal(matchLength(trak, 0, 1000), trak, 'an unknown length changes nothing');
   assert.equal(matchLength(trak, 0.9, 1000), trak, 'a frame never gets a negative time');
+});
+
+test('tools: unpacked copies are found, and settings win over them', () => {
+  const cache = mkdtempSync(join(tmpdir(), 'video-tools-'));
+  try {
+    assert.deepEqual(withLocalTools({ A: '1' }, cache), { A: '1' });
+    const bin = join(cache, 'ffmpeg', 'build', 'bin');
+    const exe = process.platform === 'win32' ? '.exe' : '';
+    for (const dir of [bin, join(cache, 'exiftool', 'Image-ExifTool-13.9'), join(cache, 'exiftool', 'Image-ExifTool-13.70')]) mkdirSync(dir, { recursive: true });
+    for (const file of [join(bin, `ffmpeg${exe}`), join(bin, `ffprobe${exe}`), join(cache, 'exiftool', 'Image-ExifTool-13.9', 'exiftool'), join(cache, 'exiftool', 'Image-ExifTool-13.70', 'exiftool')]) writeFileSync(file, '');
+    const found = withLocalTools({}, cache);
+    assert.equal(found.FFPROBE_PATH, join(bin, `ffprobe${exe}`));
+    assert.equal(found.EXIFTOOL_DIR, join(cache, 'exiftool', 'Image-ExifTool-13.70'));
+    assert.deepEqual(withLocalTools({ FFMPEG_PATH: 'x', EXIFTOOL_PATH: 'y' }, cache), { FFMPEG_PATH: 'x', EXIFTOOL_PATH: 'y' });
+  } finally {
+    rmSync(cache, { recursive: true, force: true });
+  }
 });
 
 test('tools: a missing program is named with the setting to use', async () => {

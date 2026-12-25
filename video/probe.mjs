@@ -31,6 +31,7 @@ export function parseProbe(json) {
   return {
     streams,
     duration: Number(json.format?.duration) || 0,
+    start: Number(json.format?.start_time) || 0,
     video: v ? {
       index: v.index,
       codec: v.codec_name,

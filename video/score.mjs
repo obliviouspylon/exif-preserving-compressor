@@ -34,6 +34,17 @@ export async function grabFrames(tools, file, indexes, video, { window, signal }
   return { frames, errors: stderr };
 }
 
+// One frame as a PNG, turned the way a player shows it. `time` comes from
+// probe(). Half a millisecond earlier, so rounding cannot skip the frame.
+export async function stillImage(tools, file, info, time, { signal } = {}) {
+  const { stdout } = await run(tools.ffmpeg, [
+    '-v', 'error', '-nostdin', '-ss', Math.max(0, time - info.start - 0.0005).toFixed(6), ...INPUT, '-i', file, '-map', '0:v:0',
+    '-vf', colourLabel(info.video), '-frames:v', 1, '-compression_level', 1, '-c:v', 'png', '-pix_fmt', 'rgb24', '-f', 'image2pipe', '-',
+  ], { signal });
+  if (!stdout.length) throw new ToolError('The frame could not be read.');
+  return stdout;
+}
+
 export class Scorer {
   constructor(size = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)))) {
     this.workers = Array.from({ length: size }, () => new Worker(new URL('./score-worker.mjs', import.meta.url)));
