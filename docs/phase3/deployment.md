@@ -30,7 +30,7 @@ All settings are environment variables.
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | 8080 | Listening port |
-| `HOST` | `127.0.0.1` | Listening address. Set `0.0.0.0` in a container |
+| `HOST` | `127.0.0.1` | Listening address. The default answers only this computer. The container uses `0.0.0.0` inside, and `docker-compose.yml` publishes its port on `127.0.0.1` only |
 | `IMMICH_URL` | none | Your Immich server, for example `http://immich-server:2283`. Without it the app runs, and the Immich tab says the server has no Immich address |
 | `VIDEO_PORT` | 8081 | Port of the video tool on the same computer. "Replace videos" on the start page looks for it there and links to it |
 | `EXIFTOOL_DIR` | none | The unpacked ExifTool folder from exiftool.org, run as `perl <folder>/exiftool`. See "ExifTool" below |
@@ -89,7 +89,7 @@ The compose file has not run yet, because Docker is not installed on the test ma
 
 The page checks downloads with the browser's `crypto.subtle`, which works only in a secure context: HTTPS, or `localhost` on the same machine. Opened over plain HTTP from another machine, the page turns the Immich tab off and says why. The key would also cross the network unencrypted.
 
-To use the app from other machines, put it behind the reverse proxy you already run for Immich, on its own host name. A separate host name keeps the browser from sending Immich's login cookie to the photo server; the server drops cookies anyway.
+By default only the computer that runs the photo server can open it, with Node and with Docker. To use the app from other machines, put it behind the reverse proxy you already run for Immich, on its own host name. A separate host name keeps the browser from sending Immich's login cookie to the photo server; the server drops cookies anyway.
 
 nginx:
 
@@ -120,6 +120,8 @@ compressor.photos.example.com {
     }
 }
 ```
+
+Both examples need the proxy on the same computer as the photo server. A proxy in a container reaches it over a shared Docker network instead, as `photo-compressor:8080`.
 
 The photo server sends its own security headers, so the proxy needs to add none. These snippets have not run on real nginx or Caddy. Test them on your proxy before you rely on them.
 

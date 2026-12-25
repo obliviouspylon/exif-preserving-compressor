@@ -11,6 +11,7 @@ services:
     command: ["node", "server/index.mjs"]
     environment:
       - PORT=${PORT:-8080}
+      # Inside the container only. "ports" below limits it to this computer.
       - HOST=0.0.0.0
       # The port of the video tool, for the link to its page.
       - VIDEO_PORT=${VIDEO_PORT:-8081}
@@ -27,7 +28,8 @@ services:
       # file and the lib folder. To update, replace it and restart.
       - ${EXIFTOOL_HOST_DIR:-./exiftool}:/exiftool:ro
     ports:
-      - "${PORT:-8080}:${PORT:-8080}"
+      # 127.0.0.1: only the computer that runs Docker can open the app.
+      - "127.0.0.1:${PORT:-8080}:${PORT:-8080}"
     read_only: true
     # The server needs no special rights, and cannot gain any.
     cap_drop:

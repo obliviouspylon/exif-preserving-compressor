@@ -2,9 +2,9 @@
 //
 //   npm run server [-- port of the photo server]
 //
-// They stay two programs. The photo server can be opened to other devices with
-// HOST, while the video tool lists the folders of this computer and answers
-// only this computer. When one cannot start or stops, the other goes on.
+// They stay two programs. Both answer only this computer. HOST can open the
+// photo server to others, but never the video tool, which lists folders.
+// When one cannot start or stops, the other goes on.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
