@@ -5,6 +5,7 @@ import { copyFile, link, mkdir, mkdtemp, rm, stat, statfs, utimes } from 'node:f
 import { dirname, join } from 'node:path';
 import { copyMetadataBoxes, listBoxes, BoxError } from './boxes.mjs';
 import { blockReason } from './classify.mjs';
+import { addPayloads, readPayloads, samePayloads } from './hdr10plus.mjs';
 import { colourLabel, INPUT, isHdr, probe, readHdrData, sameHdrData } from './probe.mjs';
 import { changedTags, readTags } from './readback.mjs';
 import { grabFrames, lookAtKeyframes } from './score.mjs';
@@ -111,7 +112,7 @@ async function compress(tools, scorer, input, output, folder, settings, { signal
   const indexes = sampleIndexes(info.frames.length, FRAMES_IN_FULL_CHECK);
   const reference = await grabFrames(tools, input, indexes, video, { signal });
   if (reference.errors) keep('The original has errors when it is played.');
-  const encoded = join(folder, 'output.mp4');
+  let encoded = join(folder, 'output.mp4');
   let q = search.q;
   let scores;
   for (let attempt = 1; ; attempt++) {
@@ -122,6 +123,15 @@ async function compress(tools, scorer, input, output, folder, settings, { signal
     const next = attempt === 1 ? retryQuality(q, min(scores), settings) : null;
     if (next === null) keep('The whole video does not reach the quality limit.');
     q = next;
+  }
+  // HDR10+ data of each frame, which the encoder drops.
+  const payloads = isHdr(video) && video.codec === 'hevc' ? await readPayloads(tools, input, video.codec, { signal }) : [];
+  const hdr10Plus = payloads.some(Boolean);
+  if (hdr10Plus) {
+    const plain = encoded;
+    encoded = join(folder, 'output-hdr.mp4');
+    await addPayloads(plain, encoded, payloads, { signal });
+    await rm(plain);
   }
   await copyMetadataBoxes(input, encoded);
 
@@ -142,6 +152,7 @@ async function compress(tools, scorer, input, output, folder, settings, { signal
   if (isHdr(video)) {
     const [a, b] = await Promise.all([input, encoded].map(f => readHdrData(tools, f, { signal })));
     if (!sameHdrData(a, b)) problems.push('The HDR brightness data would be lost or changed.');
+    else if (hdr10Plus && !samePayloads(payloads, await readPayloads(tools, encoded, 'av1', { signal }))) problems.push('The HDR10+ data would be lost or changed.');
   }
   const [tagsBefore, tagsAfter] = await Promise.all([input, encoded].map(f => readTags(tools, f)));
   const changed = changedTags(tagsBefore, tagsAfter);

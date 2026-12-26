@@ -94,7 +94,7 @@ The limit of 60 comes from a blind test by one person ([VC01](../docs/phase5/vc0
 
 ## HDR, several tracks and .mov files
 
-- 10-bit video stays 10-bit. HDR10 and HLG keep their colours and brightness data. If any of that data would be lost, as may happen with HDR10+, the original is kept.
+- 10-bit video stays 10-bit. HDR10, HDR10+ and HLG keep their colours and brightness data. If any of that data would be lost, the original is kept.
 - An HDR frame is scored twice, once for its normal light and once for its highlights, and the lower score counts. The limit of 60 comes from a test with normal video, so compare HDR copies with more care. Single frames of HDR video are shown converted for a normal screen.
 - Every audio track and MP4 subtitle track (`mov_text`) is kept unchanged, with its language and start time.
 - A copy is always an `.mp4` file. The copy of `trip.mov` is `trip.mp4`, or `trip.mov.mp4` when the folder also has a `trip.mp4`.

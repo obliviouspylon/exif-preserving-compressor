@@ -22,8 +22,18 @@ The copy is an MP4 file. ExifTool lists a few details of how QuickTime describes
 
 - The encoder writes 10-bit AV1 for 10-bit video, and the check compares the bit depth.
 - SSIMULACRA 2 is made for normal video. Each HDR frame becomes two normal pictures: one shows light up to 203 nits, the other up to 1000 nits. The lower score counts. A test proves that damage only above 203 nits lowers the score. Light above 1000 nits is not scored.
-- The mastering display and content light data of every frame must be the same in the copy, within the precision of AV1. Dynamic data, as in HDR10+, is part of this comparison.
+- The mastering display and content light data of every frame must be the same in the copy, within the precision of AV1.
 - Dolby Vision and HDR Vivid stay blocked.
+
+## HDR10+
+
+HDR10+ adds data to each frame that tells a screen how bright it is. SVT-AV1 in ffmpeg 9.1 drops this data. A test clip had it in all 60 frames before the encode and in none after it.
+
+`video/hdr10plus.mjs` therefore copies it. It reads the data from the HEVC original, where it is in SEI messages. It writes the same bytes into the finished AV1 file as metadata OBUs, right before the frame that is shown. Only the table of frame sizes and positions in the file changes with it. The picture and sound data stay the same.
+
+Two checks follow. The bytes must match in every frame, and ffprobe must read the same values from both files. If one check fails, the original is kept.
+
+HDR10+ in an AV1 original is not copied, so such an original is kept.
 
 ## Several audio tracks and subtitles
 
@@ -39,6 +49,7 @@ Immich sends originals with the same function as its video playback, which it do
 
 - No real HDR, 10-bit or `.mov` file from a camera was available. The tests use generated clips and one 4K clip converted to HDR10.
 - Nobody has compared HDR copies by eye. The limit of 60 is not confirmed for HDR.
-- HDR10+ was not tested. If ffmpeg loses its data, the original is kept.
+- HDR10+ was tested with generated clips only, not with a file from a phone. Nobody has watched a copy on an HDR10+ screen.
+- The larger position table for files above 4 GB is written but was not tested.
 - Scoring a 4K HDR video uses about 2.4 GB of memory.
 - Edge plays the converted `.mov` and the HDR copy. Playwright's Firefox cannot decode AV1 on this computer, so it was not checked there.

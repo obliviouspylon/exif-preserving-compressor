@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { runExifTool } from '../../server/exiftool.mjs';
+import { readPayloads, samePayloads } from '../../video/hdr10plus.mjs';
 import { compressVideo } from '../../video/pipeline.mjs';
 import { probe, readHdrData } from '../../video/probe.mjs';
 import { readTags } from '../../video/readback.mjs';
@@ -110,6 +111,41 @@ for (const [name, transfer, more] of [['10-bit', 'bt709'], ['HLG', 'arib-std-b67
       assert.equal(master.max_luminance, 1000);
     }
   }
+});
+
+test('HDR10+: the data of every frame is kept, with rotation, two sound tracks and uneven times', options, async () => {
+  // x265 reads the data from a file. Each frame gets its own values.
+  const scenes = Array.from({ length: 60 }, (_, i) => ({
+    BezierCurveData: { Anchors: [102, 205, 307, 410, 512, 614, 717, 819, 922], KneePointX: 17, KneePointY: 64 },
+    LuminanceParameters: { AverageRGB: 1000 + i, LuminanceDistributions: { DistributionIndex: [1, 5, 10, 25, 50, 75, 90, 95, 99], DistributionValues: [3, 9000 + i, 95, 10, 50, 300, 1500, 4000, 8000] }, MaxScl: [9000 + i, 8000, 7000] },
+    NumberOfWindows: 1, TargetedSystemDisplayMaximumLuminance: 400, SceneFrameIndex: i, SceneId: 0, SequenceFrameIndex: i,
+  }));
+  const json = join(dir, 'hdr10plus.json');
+  writeFileSync(json, JSON.stringify({ JSONInfo: { HDR10plusProfile: 'B', Version: '1.0' }, SceneInfo: scenes, SceneInfoSummary: { SceneFirstFrameIndex: [0], SceneFrameNumbers: [60] }, ToolInfo: { Tool: 'test', Version: '1' } }));
+  // A colon separates the settings of x265, so the path must have none.
+  const { picture, video } = deep('smpte2084', `${MASTER}:bframes=3:dhdr10-info=${relative(process.cwd(), json).replaceAll('\\', '/')}`);
+  const plain = await makeClip('plus-plain.mp4', {
+    picture: `${picture},settb=1/90000,setpts='PTS+mod(N*N\\,7)*200'`,
+    video,
+    inputs: ['-f', 'lavfi', '-i', 'sine=frequency=880:duration=2'],
+    extra: ['-map', '0', '-map', '1', '-map', '2', '-fps_mode', 'passthrough', '-enc_time_base', '1:90000', '-video_track_timescale', '90000'],
+  });
+  const file = join(dir, 'plus.mp4');
+  await run(tools.ffmpeg, ['-v', 'error', '-y', '-display_rotation', '90', '-i', plain, '-map', '0', '-c', 'copy', file]);
+  const before = await readPayloads(tools, file, 'hevc');
+  assert.equal(new Set(before.map(b => b?.toString('hex'))).size, 60, 'the test clip has its own data in each frame');
+
+  const r = await compress(file, 'plus.mp4');
+  assert.equal(r.status, 'compressed', r.reason);
+  const out = join(dir, 'out', 'plus.mp4');
+  assert.ok(samePayloads(before, await readPayloads(tools, out, 'av1')));
+  const data = await readHdrData(tools, out);
+  assert.equal(data.length, 60);
+  assert.ok(data.every((list, i) => Math.abs(list.find(s => /HDR10\+/.test(s.side_data_type)).average_maxrgb - (1000 + i) / 1e5) < 1e-9), 'a player reads the right data at each frame');
+  assert.equal(await audioHash(tools, out), await audioHash(tools, file));
+  const [a, b] = await Promise.all([probe(tools, file), probe(tools, out)]);
+  assert.ok(a.frames.every((f, i) => Math.abs(f.time - b.frames[i].time) < 0.0001));
+  assert.equal(b.video.rotation, a.video.rotation);
 });
 
 test('HDR: damage only in the bright parts lowers the score', options, async () => {

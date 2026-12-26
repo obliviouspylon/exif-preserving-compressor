@@ -37,7 +37,7 @@ export function parseBoxes(b, from = 0, to = b.length) {
   return list;
 }
 
-async function readRange(file, start, end) {
+export async function readRange(file, start, end) {
   const b = Buffer.alloc(end - start);
   for (let done = 0; done < b.length;) {
     const { bytesRead } = await file.read(b, done, b.length - done, start + done);
@@ -47,7 +47,7 @@ async function readRange(file, start, end) {
   return b;
 }
 
-async function topLevel(file) {
+export async function topLevel(file) {
   const { size } = await file.stat();
   const list = [];
   for (let at = 0; at < size;) {
@@ -58,13 +58,13 @@ async function topLevel(file) {
   return list;
 }
 
-const children = (b, box) => parseBoxes(b, box.start + box.head, box.end);
-const bytesOf = (b, box) => b.subarray(box.start, box.end);
-function find(b, box, ...path) {
+export const children = (b, box) => parseBoxes(b, box.start + box.head, box.end);
+export const bytesOf = (b, box) => b.subarray(box.start, box.end);
+export function find(b, box, ...path) {
   return path.reduce((at, type) => at && children(b, at).find(x => x.type === type), box);
 }
 
-async function readMoov(file, top) {
+export async function readMoov(file, top) {
   const box = top.find(x => x.type === 'moov');
   if (!box) throw new BoxError('The file has no moov box.');
   if (box.end - box.start > MAX_MOOV) throw new BoxError('The file structure is too large.');
@@ -175,7 +175,7 @@ function edit(b, box, path, change) {
   if (!path.length) return change(Buffer.from(bytesOf(b, box)));
   return makeBox(box.type, ...children(b, box).map(x => (x.type === path[0] ? edit(b, x, path.slice(1), change) : bytesOf(b, x))));
 }
-const editRoot = (b, path, change) => edit(b, parseBoxes(b)[0], path, change);
+export const editRoot = (b, path, change) => edit(b, parseBoxes(b)[0], path, change);
 
 // ffmpeg does not keep how long the last picture stays on screen. Gives the
 // video track the original's length by changing the time of its last frame.
