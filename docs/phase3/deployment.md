@@ -40,9 +40,9 @@ All settings are environment variables.
 
 ## ExifTool
 
-Metadata editing (Phase 4, not built yet) needs ExifTool. The repository does not include it; you install it. Without it the server runs, the Immich library works, and the Immich tab says why metadata editing is off.
+Metadata editing needs ExifTool. The repository does not include it; you install it. Without it the server runs, the Immich library works, and the Immich tab says why metadata editing is off.
 
-The server looks in this order: `EXIFTOOL_DIR`, then `EXIFTOOL_PATH`, then `exiftool` on `PATH`. At start-up it runs `-ver`, then writes one tag into a small JPEG and reads it back, through pipes. It prints the result and reports it in `/api/status`. The Immich tab shows the version, or the reason ExifTool is off. An ExifTool older than 13.70, the tested version, works but gets a warning.
+The server looks in this order: `EXIFTOOL_DIR`, then `EXIFTOOL_PATH`, then the newest `.cache/tools/exiftool/Image-ExifTool-<version>` in the repository, then `exiftool` on `PATH`. The video tool uses the same order. At start-up it runs `-ver`, then writes one tag into a small JPEG and reads it back, through pipes. It prints the result and reports it in `/api/status`. The Immich tab shows the version, or the reason ExifTool is off. An ExifTool older than 13.70, the tested version, works but gets a warning.
 
 To install it for Docker or `EXIFTOOL_DIR`:
 
@@ -66,7 +66,7 @@ $env:EXIFTOOL_DIR = 'C:\Tools\Image-ExifTool-13.70'
 node server/index.mjs
 ```
 
-`EXIFTOOL_DIR` needs Perl on `PATH`. Git for Windows includes one.
+You need no `EXIFTOOL_DIR` when ExifTool is unpacked in `.cache/tools/exiftool/`. Both ways need Perl on `PATH`. Git for Windows includes one.
 
 Then open `http://localhost:8080/`.
 

@@ -1,11 +1,11 @@
 // S04: finding and checking the user's ExifTool (server/exiftool.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { checkExifTool, compareVersions, resolveExifTool, TESTED_VERSION } from '../../server/exiftool.mjs';
+import { checkExifTool, compareVersions, findLocalExifTool, resolveExifTool, TESTED_VERSION } from '../../server/exiftool.mjs';
 import { exifToolText } from '../../static/js/immich/server-status.js';
 import { createPhotoServer, statusBody } from '../../server/index.mjs';
 import { readConfig } from '../../server/config.mjs';
@@ -29,6 +29,22 @@ test('resolve: EXIFTOOL_DIR runs perl with its exiftool file, then EXIFTOOL_PATH
   if (hasReal) assert.deepEqual(resolveExifTool({ dir: realDir, path: 'ignored' }), { command: 'perl', args: [join(realDir, 'exiftool')], source: 'EXIFTOOL_DIR' });
   assert.deepEqual(resolveExifTool({ path: 'C:\\Tools\\exiftool.exe' }), { command: 'C:\\Tools\\exiftool.exe', args: [], source: 'EXIFTOOL_PATH' });
   assert.deepEqual(resolveExifTool({}), { command: 'exiftool', args: [], source: 'PATH' });
+});
+
+test('resolve: the newest copy in .cache/tools is used when no setting names one', async () => {
+  const cache = mkdtempSync(join(tmpdir(), 'exiftool-test-'));
+  try {
+    assert.equal(findLocalExifTool(cache), null);
+    for (const v of ['13.9', '13.70', '14.00']) mkdirSync(join(cache, 'exiftool', `Image-ExifTool-${v}`), { recursive: true });
+    for (const v of ['13.9', '13.70']) writeFileSync(join(cache, 'exiftool', `Image-ExifTool-${v}`, 'exiftool'), '');
+    const local = findLocalExifTool(cache);
+    assert.equal(local, join(cache, 'exiftool', 'Image-ExifTool-13.70'), '14.00 has no program');
+    assert.deepEqual(resolveExifTool({ local }), { command: 'perl', args: [join(local, 'exiftool')], source: '.cache/tools' });
+    assert.equal(resolveExifTool({ local, path: 'x' }).source, 'EXIFTOOL_PATH');
+    assert.match((await checkExifTool({ local }, { perl: 'no-such-perl' })).message, /in \.cache\/tools, but Perl was not found/);
+  } finally {
+    rmSync(cache, { recursive: true });
+  }
 });
 
 test('versions compare by number', () => {

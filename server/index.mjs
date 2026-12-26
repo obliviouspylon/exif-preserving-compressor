@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { readConfig } from './config.mjs';
 import { serveStatic, SECURITY_HEADERS } from './static-files.mjs';
 import { proxyImmich, PREFIX } from './immich-proxy.mjs';
-import { checkExifTool, resolveExifTool } from './exiftool.mjs';
+import { checkExifTool, findLocalExifTool, resolveExifTool } from './exiftool.mjs';
 import { createMetadataEngine } from './metadata.mjs';
 import { videoRunning } from './video-status.mjs';
 import { handleMetadata, METADATA_PREFIX } from './metadata-routes.mjs';
@@ -67,6 +67,7 @@ export function createPhotoServer(config, { fetchImpl, exiftool, metadataEngine 
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const config = readConfig(process.env, process.argv.slice(2));
+  config.exiftool.local = findLocalExifTool();
   const exiftool = await checkExifTool(config.exiftool);
   const metadataEngine = exiftool.available ? createMetadataEngine(resolveExifTool(config.exiftool)) : null;
   const server = createPhotoServer(config, { exiftool, metadataEngine });

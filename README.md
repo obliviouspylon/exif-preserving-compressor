@@ -106,7 +106,7 @@ The page has a strict Content Security Policy: scripts only from its own origin,
 
 - "Replace videos" on the start page says whether the video tool is running and opens its page in a new tab. You sign in there with the API key as well, because the photo page never passes it on.
 - The tool compresses MP4 and MOV videos to AV1 with ffmpeg, which you install yourself. It tests several settings on short samples and picks the smallest result in which every scored frame reaches a SSIMULACRA 2 limit. The sound stays unchanged.
-- It handles 10-bit and HDR10 video, several audio tracks and MP4 subtitles, and says why when it leaves a video out.
+- It handles 10-bit, HDR10 and HDR10+ video, several audio tracks and MP4 subtitles, and says why when it leaves a video out.
 - You compare each copy with its original on both sides of a divider before you approve it.
 - It takes videos from folders on your computer, where originals always stay, or from your Immich library, which shows only videos there. The library can be filtered by size, length, bitrate, codec and date.
 - "Replace in Immich" follows the same steps as for photos, one video at a time: upload, copy the Immich values, compare, and move the original to the trash. A replacement that stopped can be finished later, also after a restart. It passed on a real Immich server with a test user.
@@ -147,7 +147,7 @@ npm run server
 
 Then open http://localhost:8080 and enter your Immich API key on the page. `npm run serve` ignores `IMMICH_URL`, so use `npm run server` for the Immich library.
 
-Editing the date, location and description of a photo needs ExifTool on the photo server, which you install yourself. Set `EXIFTOOL_DIR` to the unpacked folder from exiftool.org. In Docker, unpack it into `./exiftool`. The server checks it at start-up and the Immich tab shows the version. [docs/phase3/deployment.md](docs/phase3/deployment.md) has the steps.
+Editing the date, location and description of a photo needs ExifTool on the photo server, which you install yourself. The server uses a copy unpacked in `.cache/tools/exiftool/`, as the video tool does, or `exiftool` on `PATH`. For another place, set `EXIFTOOL_DIR` to the unpacked folder from exiftool.org. In Docker, unpack it into `./exiftool`. The server checks it at start-up and the Immich tab shows the version. [docs/phase3/deployment.md](docs/phase3/deployment.md) has the steps.
 
 ---
 
