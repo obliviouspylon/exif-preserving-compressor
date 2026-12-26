@@ -215,6 +215,20 @@ test('tools: unpacked copies are found, and settings win over them', () => {
   }
 });
 
+test('tools: on Windows a setting counts in any mix of upper and lower case', { skip: process.platform !== 'win32' && 'only Windows ignores the case' }, () => {
+  const cache = mkdtempSync(join(tmpdir(), 'tools-test-'));
+  const before = process.env.EXIFTOOL_PATH;
+  try {
+    delete process.env.EXIFTOOL_PATH;
+    process.env.Exiftool_Path = 'C:\\Tools\\exiftool.exe';
+    assert.equal(withLocalTools(process.env, cache).EXIFTOOL_PATH, 'C:\\Tools\\exiftool.exe');
+  } finally {
+    delete process.env.Exiftool_Path;
+    if (before !== undefined) process.env.EXIFTOOL_PATH = before;
+    rmSync(cache, { recursive: true, force: true });
+  }
+});
+
 test('tools: a missing program is named with the setting to use', async () => {
   assert.equal(parseFfmpegVersion('ffmpeg version 9.1-full_build-www.gyan.dev Copyright'), '9.1-full_build-www.gyan.dev');
   assert.equal(parseFfmpegVersion('ffprobe version n8.0 Copyright'), '8.0');

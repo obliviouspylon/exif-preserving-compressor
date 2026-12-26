@@ -6,6 +6,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { findLocalExifTool, LOCAL_TOOLS } from '../server/exiftool.mjs';
 
+const SETTINGS = ['FFMPEG_PATH', 'FFPROBE_PATH', 'EXIFTOOL_PATH'];
 const list = dir => (existsSync(dir) ? readdirSync(dir) : []);
 
 // `env` with settings added for what is there. Settings the user made win.
@@ -16,5 +17,8 @@ export function withLocalTools(env = process.env, cache = LOCAL_TOOLS) {
   if (bin && !env.FFMPEG_PATH && !env.FFPROBE_PATH) Object.assign(found, { FFMPEG_PATH: join(bin, `ffmpeg${suffix}`), FFPROBE_PATH: join(bin, `ffprobe${suffix}`) });
   const exiftool = findLocalExifTool(cache);
   if (exiftool && !env.EXIFTOOL_PATH) found.EXIFTOOL_PATH = exiftool;
-  return { ...env, ...found };
+  // Windows finds Exiftool_Path as EXIFTOOL_PATH, but only in process.env. A
+  // copy needs the names as this program writes them.
+  const named = Object.fromEntries(SETTINGS.filter(name => env[name]).map(name => [name, env[name]]));
+  return { ...env, ...named, ...found };
 }
