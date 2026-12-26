@@ -112,7 +112,7 @@ Limits:
 - On a rotated photo, an image that the MPF index does not list is copied without being turned.
 - Some cameras store the position of a preview in their maker notes. That position is not corrected. M06 covers it.
 - A PNG converted to JPEG or WebP does not keep data after its end.
-- Nobody has compared the original and the compressed photo on an HDR screen yet.
+- The owner compared the original and the compressed photo on an HDR screen on 2026-12-22, for a normal and an upright photo. Both looked the same as their originals.
 
 ## Limits
 

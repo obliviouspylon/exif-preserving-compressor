@@ -123,7 +123,7 @@ compressor.photos.example.com {
 
 Both examples need the proxy on the same computer as the photo server. A proxy in a container reaches it over a shared Docker network instead, as `photo-compressor:8080`.
 
-The photo server sends its own security headers, so the proxy needs to add none. These snippets have not run on real nginx or Caddy. Test them on your proxy before you rely on them.
+The photo server sends its own security headers, so the proxy needs to add none. The owner's proxy checks passed on 2026-12-22: HTTPS from another machine, the security headers, and a large download. The proxy was Caddy 2.11.9. The nginx snippet has not run on a real server, so test it before you rely on it.
 
 ## Security headers
 

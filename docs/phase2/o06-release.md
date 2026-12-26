@@ -50,7 +50,7 @@ The CSV report has ten new columns: `optimizerStatus`, `optimizerQuality`, `opti
 | Batch queue, manual overrides, reviewed assets | `tests/unit/optimizer-batch.test.js` and `optimizer.spec.js`: decided images never queued, nothing accepted |
 | Budget expiration, error, unavailable full metric | `optimizer-search.test.js`: budget exhausted, scoring failure makes Thorough incomplete |
 | Large image, cache eviction, low-memory fallback | `optimizer.spec.js`: Thorough re-encodes an evicted winner and checks the bytes; the runner refuses images over the canvas limit |
-| Static, offline, Docker | `tests/browser/release.spec.js` (static, offline). Docker is in the postponed manual checklist |
+| Static, offline, Docker | `tests/browser/release.spec.js` (static, offline). Docker has not run, see below |
 | Phase 3 mock adapter | Phase 3 work (ticket A01) |
 
 ## Measurements
@@ -94,11 +94,13 @@ On these images the 2.0 limit never rejected a candidate that the score accepted
 
 ## Not done, and why
 
-- **Docker, Safari, iOS and Edge: postponed.** On 2026-12-19 the owner postponed the Phase 2 manual tests with the Phase 1 ones and asked to continue. Until they run, Safari, iOS, Edge and Docker count as untested for the optimizer too. The Phase 2 additions to the Phase 1 checklist in `docs/phase1/v08-release.md`:
-  - In Safari and on iOS, run "Optimize this image" on a phone photo. The panel reports a recommendation, no qualifying result, or a clear skip reason.
-  - In Edge, run "Optimize all pending" on three photos, pause, resume and stop it.
-  - In Docker, open the app and run one optimization.
+- **Manual tests, run by the owner on 2026-12-22:**
+  - Edge, "Optimize all pending" on three photos with pause, resume and stop: pass. No image was accepted automatically. Edge 159.0.4402.72.
+  - Edge, a real screenshot converted from PNG to JPEG and opened in another viewer: pass, the colours match.
+  - "Optimize this image" on 5 of the owner's photos, compared side by side at 100% zoom: pass, no visible change in colour or detail.
+  - Docker, one optimization: not run. The optimizer works on the Node photo server without Docker.
+  - Safari and iOS: not tested. The owner has no Apple device.
   - Done 2026-12-22: the colour guard was checked on the owner's photos and replaced (`docs/phase4/colour-shift.md`).
 - **Raw-sample PNG decoder.** Not added (owner decision 2026-12-19). Transparent, 16-bit and palette PNGs are skipped.
 - **Memory of the workers.** Browsers do not report worker memory to the page. The benchmark records the main thread's peak JS heap in Chromium only. The trial cache holds at most 4 candidate files and 200 diagnostic rows per run, and the batch runs one image at a time.
-- **No release tag yet.** As with Phase 1, a tag such as `phase2-baseline` waits until the owner has run the manual checks.
+- **No release tag yet.** Only the Docker check is left before `phase2-baseline`.

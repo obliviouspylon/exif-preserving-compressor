@@ -74,7 +74,7 @@ Immich v4.0.0 returns no device ID fields in `AssetResponseDto`, so the gallery 
 
 ## Recording the decision
 
-Fill in the "P0 gate decision" section of the README:
+The owner recorded these. The numbers describe a private library, so they are not published:
 
 - the date, the Immich server and mobile app versions;
 - the numbers from the measurement report: the JPEG encoder, eligible share, passing count and bytes, the sample size, the saved fraction with its interval, the projected saving;

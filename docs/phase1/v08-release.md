@@ -56,10 +56,10 @@ Browsers: Playwright 1.66.1 with Chromium 161.0.8219.4, Firefox 162.0.1 and its 
 | Fast quality changes, navigation | Passes |
 | Large, tiled fixtures | Not applicable. Phase 1 scores whole images without tiles. A 48 MP image scores without running out of memory in Chromium and Firefox |
 | Reference cross-check | Passes: SSIM against scikit-image, SSIMULACRA 2 against the Rust crate |
-| Static and Docker deployments | Static passes: the app runs from `python -m http.server` in Chromium and Firefox, sample image scored, font loaded, no console errors. Docker: postponed, see the manual tests |
+| Static and Docker deployments | Static passes: the app runs from `python -m http.server` in Chromium and Firefox, sample image scored, font loaded, no console errors. The Node photo server passes on the owner's machine (2026-12-22). Docker: not run |
 | Accessibility | Passes the axe-core WCAG 2.1 A and AA scan in every view, plus keyboard, focus and reduced-motion tests. No screen reader was used |
-| Colour profile pass-through | Display P3 and Adobe RGB pass in Chromium. Firefox does not apply ICC profiles when decoding for comparison; the app detects this and shows a warning. Safari and Edge: postponed, see the manual tests |
-| iOS canvas limit | Tested with a simulated limit only. Real iOS device: postponed, see the manual tests |
+| Colour profile pass-through | Display P3 and Adobe RGB pass in Chromium. Firefox does not apply ICC profiles when decoding for comparison; the app detects this and shows a warning. Edge passes (owner, 2026-12-22). Safari: not tested |
+| iOS canvas limit | Tested with a simulated limit only. Real iOS device: not tested |
 | Colour-only change | Passes: unit tests |
 
 ## Performance
@@ -100,14 +100,24 @@ The spec's SSIM targets were written for SSIM alone. Since the owner decision of
 
 - **Rechecked on 2026-12-22 with Firefox 162 on the same script, one run per size: the slowdown below did not come back.** At 24 MP the difference map took 194 ms, the gain redraw 73 ms and SSIMULACRA 2 7.6 s. At 48 MP they took 367 ms, 147 ms and 14.6 s. That meets the difference map target, so drawing only the visible region is not needed. Every step was slow in the first run, encoding too, so the cause was probably the computer at that time.
 - Firefox at 24 MP and above runs every step three to four times slower per pixel than at 12 MP. Chromium does not. The cause is not yet known. Memory pressure from the large decoded buffers is the likely cause, since the full pass holds both decoded images, the difference map and the SSIMULACRA 2 planes at once.
-- The gain redraw maps the whole frame, not only the visible region. It takes 108 ms at 48 MP in Chromium and 536 ms in Firefox. Drawing only the visible region would make the cost depend on the screen size, about 2 MP at most, instead of the image size. At 2 MP the whole-frame redraw takes 10 ms in Chromium and 6 ms in Firefox. This is a candidate for Phase 2 work, not for V05b: the CPU path is fast enough below 24 MP.
+- The gain redraw drew the whole frame when this was measured. Since 2026-12-24 it draws only the part in view, see `docs/phase1/difference-tiles.md`.
 - SSIMULACRA 2 at full resolution takes 14 s at 48 MP in Chromium and 53 s in Firefox. The preview score appears within 2 s and 8 s.
 
 ## Manual tests for the owner
 
 These need hardware or software that the test machine does not have.
 
-**Status: postponed.** On 2026-12-19 the owner postponed these tests and asked to continue with Phase 2. Until they run, Safari, iOS, Edge and Docker count as untested. The Phase 1 baseline tag waits for them.
+**Status on 2026-12-22:** the owner ran the Edge tests. The Docker tests have not run.
+
+| Test | Result |
+|---|---|
+| Edge on Windows | Pass: sample image, both colour profile files, the three comparison modes, slider keys and zoom. Edge 159.0.4402.72 |
+| Docker | Not run. The app works on the Node photo server without Docker, and the owner expects the container to behave the same. The container runs the same server code. The read-only mount and ExifTool on the image's own Perl are still unchecked |
+| Safari on a Mac, iPhone and iPad | Not tested. The owner has no Apple device |
+
+The `phase1-baseline` tag has not been made. The checklist makes it wait for Docker.
+
+The steps below are the original instructions.
 
 ### Safari on a Mac
 
