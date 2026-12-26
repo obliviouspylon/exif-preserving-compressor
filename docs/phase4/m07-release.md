@@ -37,6 +37,7 @@ The tests with the real ExifTool skip on a computer without `.cache/tools`.
 ## Not done
 
 - The Docker checks. They are in `manual-checks.md`.
-- The baseline tag. It waits for the Docker checks.
 
 The end-to-end test on a real Immich server passed by hand on 2026-12-25, with a test user. The date, location and description changed in Immich were in the file of the new photo.
+
+The tag `phase4-baseline` is on commit `321834d`.

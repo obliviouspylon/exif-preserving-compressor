@@ -115,7 +115,7 @@ These need hardware or software that the test machine does not have.
 | Docker | Not run. The app works on the Node photo server without Docker, and the owner expects the container to behave the same. The container runs the same server code. The read-only mount and ExifTool on the image's own Perl are still unchecked |
 | Safari on a Mac, iPhone and iPad | Not tested. The owner has no Apple device |
 
-The `phase1-baseline` tag has not been made. The checklist makes it wait for Docker.
+The tag `phase1-baseline` is on commit `dab849b`. It was added on 2026-12-25, before the Docker check, because the owner runs the app with npm.
 
 The steps below are the original instructions.
 

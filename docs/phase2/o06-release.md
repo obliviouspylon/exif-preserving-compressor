@@ -103,4 +103,4 @@ On these images the 2.0 limit never rejected a candidate that the score accepted
   - Done 2026-12-22: the colour guard was checked on the owner's photos and replaced (`docs/phase4/colour-shift.md`).
 - **Raw-sample PNG decoder.** Not added (owner decision 2026-12-19). Transparent, 16-bit and palette PNGs are skipped.
 - **Memory of the workers.** Browsers do not report worker memory to the page. The benchmark records the main thread's peak JS heap in Chromium only. The trial cache holds at most 4 candidate files and 200 diagnostic rows per run, and the batch runs one image at a time.
-- **No release tag yet.** Only the Docker check is left before `phase2-baseline`.
+- **Docker.** It has not been checked. The tag `phase2-baseline` is on commit `06eb239`.
