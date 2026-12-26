@@ -205,9 +205,9 @@
           </div>
           <details id="video-start">
             <summary>How to start the video tool</summary>
-            <p>It needs Node, ffmpeg and ExifTool on this computer. <code>npm run server</code> starts it together with the photo server. To start the video tool alone, in PowerShell, in the folder of this app:</p>
+            <p>It needs Node, ffmpeg and ExifTool on this computer. If the photo server is already running, stop it with Ctrl+C. Then run this in PowerShell, in the folder of this app. It starts the photo server and the video tool:</p>
             <pre><code>$env:IMMICH_URL = "http://your-immich-server:2283"
-npm run video</code></pre>
+npm run server</code></pre>
             <p><a href="https://github.com/obliviouspylon/exif-preserving-compressor/blob/main/video/README.md" target="_blank" rel="noopener noreferrer">Read how to set it up.</a></p>
           </details>
         </div></div>

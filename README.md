@@ -1,9 +1,10 @@
-## AI disclaimer
+# EXIF-preserving photo compressor
 
 > [!NOTE]
-> AI coding assistants wrote most of this code. An assistant called Antigravity rebuilt the original app as a browser-only page. Claude Code, using Anthropic's Claude models, then wrote the rest of the work described below, under the direction of the repository owner. That work includes the comparison modes, the SSIMULACRA 2 port, the optimizer, the Immich connection, metadata editing and the video tool. The owner chose the design at each step. The automated tests pass in Chromium, Firefox and WebKit. The owner checked it by hand on 2026-12-22 in Edge, behind an HTTPS proxy and with a real Immich v4.0.0 server. Docker, Safari, iOS and replacing videos on a real Immich server have not been checked, so treat them as untested. Check your results before you rely on them. Keep your own backups, especially of an Immich library.
+> **AI disclaimer.** AI coding assistants, mainly Claude Code, wrote most of this code under the direction of the repository owner. It may contain mistakes.
 
-# EXIF-preserving photo compressor
+> [!WARNING]
+> **Use at your own risk.** This is a personal project, provided as is, with no warranty and no support. Bugs may not be fixed. Keep backups of your photos and videos, and check the results before you delete or replace any original. The [MIT License](LICENSE) has the full terms.
 
 A page that compresses JPEG, PNG and WebP photos and keeps their metadata and colour profiles. Compression runs in your browser. A separate tool does the same for videos, on your computer. Your files never go to a server run by this project.
 
@@ -166,6 +167,7 @@ node scripts/local-env.mjs node scripts/bench-optimizer.mjs   # optimizer timing
 - The Immich tests run against a mock server built from the pinned Immich v4.0.0 API document in `tests/fixtures/immich/`. Contract tests check every mock response against that document.
 - An axe-core scan checks every view for WCAG 2.1 A and AA problems.
 - Reference values for SSIM come from scikit-image, and for SSIMULACRA 2 from the Rust crate. The scripts that make them are in `tests/reference/`.
+- The owner checked the app by hand in Edge with a real Immich v4.0.0 server on 2026-12-22. Docker, Safari, iOS and replacing videos on a real Immich server have not been checked.
 
 Release notes, measurements and design notes:
 
