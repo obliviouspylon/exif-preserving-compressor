@@ -21,10 +21,10 @@ const BARE_PHOTO_PORT = 4178;
 // downloaded into .cache/tools for development, when there is one. The bare
 // server names a program that does not exist, so its message is the same on
 // every machine.
-const EXIFTOOL_DIR = fileURLToPath(new URL('./.cache/tools/exiftool/Image-ExifTool-13.70', import.meta.url));
-const exiftoolEnv = port => port === PHOTO_PORT && existsSync(`${EXIFTOOL_DIR}/exiftool`)
-  ? { EXIFTOOL_DIR }
-  : { EXIFTOOL_PATH: `${EXIFTOOL_DIR}/no-such-exiftool` };
+const EXIFTOOL = fileURLToPath(new URL('./.cache/tools/exiftool/Image-ExifTool-13.70', import.meta.url));
+const exiftoolEnv = port => port === PHOTO_PORT && existsSync(`${EXIFTOOL}/exiftool`)
+  ? { EXIFTOOL_PATH: EXIFTOOL }
+  : { EXIFTOOL_PATH: `${EXIFTOOL}/no-such-exiftool` };
 
 const photoServer = (port, immichPort) => ({
   command: `node server/index.mjs ${port}`,

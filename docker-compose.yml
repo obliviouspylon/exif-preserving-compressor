@@ -20,7 +20,7 @@ services:
       - IMMICH_URL=${IMMICH_URL:-}
       # The ExifTool you unpacked from exiftool.org, mounted below. Without
       # it the app runs and metadata editing is off.
-      - EXIFTOOL_DIR=/exiftool
+      - EXIFTOOL_PATH=/exiftool
     volumes:
       - ./static:/app/static:ro
       - ./server:/app/server:ro

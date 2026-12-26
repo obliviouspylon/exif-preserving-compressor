@@ -19,7 +19,7 @@ const SCENE = fixture('viewer/scene.jpg');
 const WEBP = fixture('phase0/real.webp');
 const realDir = fileURLToPath(new URL(`../../.cache/tools/exiftool/Image-ExifTool-${TESTED_VERSION}`, import.meta.url));
 const hasReal = existsSync(`${realDir}/exiftool`);
-const engine = hasReal ? createMetadataEngine(resolveExifTool({ dir: realDir })) : null;
+const engine = hasReal ? createMetadataEngine(resolveExifTool({ path: realDir })) : null;
 const needsReal = { skip: !hasReal && 'ExifTool is not in .cache/tools' };
 
 const text = (keyword, value) => chunk('tEXt', Buffer.concat([Buffer.from(`${keyword}\0`, 'latin1'), Buffer.from(value)]));

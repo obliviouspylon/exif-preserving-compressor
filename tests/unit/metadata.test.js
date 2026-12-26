@@ -15,7 +15,7 @@ import { readConfig } from '../../server/config.mjs';
 const fixture = (folder, name) => readFileSync(fileURLToPath(new URL(`../fixtures/${folder}/${name}`, import.meta.url)));
 const realDir = fileURLToPath(new URL(`../../.cache/tools/exiftool/Image-ExifTool-${TESTED_VERSION}`, import.meta.url));
 const hasReal = existsSync(join(realDir, 'exiftool'));
-const real = hasReal ? createMetadataEngine(resolveExifTool({ dir: realDir })) : null;
+const real = hasReal ? createMetadataEngine(resolveExifTool({ path: realDir })) : null;
 const needsReal = { skip: !hasReal && 'ExifTool is not in .cache/tools' };
 
 const JPEG = fixture('viewer', 'scene.jpg');

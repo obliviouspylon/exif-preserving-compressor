@@ -32,7 +32,6 @@ export function readConfig(env = process.env, argv = []) {
     host: env.HOST || '127.0.0.1',
     immich: parseImmichUrl(env.IMMICH_URL),
     exiftool: {
-      dir: env.EXIFTOOL_DIR || null,
       path: env.EXIFTOOL_PATH || null,
     },
   };

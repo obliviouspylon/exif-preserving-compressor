@@ -9,7 +9,7 @@ import { createMetadataEngine } from '../../server/metadata.mjs';
 
 export async function startPhotoServer(immichOrigin, { exiftoolDir, ...options } = {}) {
   if (exiftoolDir) {
-    const tool = resolveExifTool({ dir: exiftoolDir });
+    const tool = resolveExifTool({ path: exiftoolDir });
     options = { ...options, exiftool: await checkExifTool({}, { tool }), metadataEngine: createMetadataEngine(tool) };
   }
   const server = createPhotoServer(readConfig(immichOrigin ? { IMMICH_URL: immichOrigin } : {}), options);

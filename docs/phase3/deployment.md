@@ -33,8 +33,7 @@ All settings are environment variables.
 | `HOST` | `127.0.0.1` | Listening address. The default answers only this computer. The container uses `0.0.0.0` inside, and `docker-compose.yml` publishes its port on `127.0.0.1` only |
 | `IMMICH_URL` | none | Your Immich server, for example `http://immich-server:2283`. Without it the app runs, and the Immich tab says the server has no Immich address |
 | `VIDEO_PORT` | 8081 | Port of the video tool on the same computer. "Replace videos" on the start page looks for it there and links to it |
-| `EXIFTOOL_DIR` | none | The unpacked ExifTool folder from exiftool.org, run as `perl <folder>/exiftool`. See "ExifTool" below |
-| `EXIFTOOL_PATH` | none | An ExifTool program to run directly, such as the Windows `exiftool.exe` |
+| `EXIFTOOL_PATH` | none | The unpacked ExifTool folder from exiftool.org, run as `perl <folder>/exiftool`, or a program such as the Windows `exiftool.exe`. See "ExifTool" below |
 
 `IMMICH_URL` may use plain HTTP, such as Immich's internal address on a Docker network, because the server makes the call, not the browser. It must not contain a user name, password, `?` or `#`. A path such as `/immich` is fine; `/api` is added for you.
 
@@ -42,9 +41,9 @@ All settings are environment variables.
 
 Metadata editing needs ExifTool. The repository does not include it; you install it. Without it the server runs, the Immich library works, and the Immich tab says why metadata editing is off.
 
-The server looks in this order: `EXIFTOOL_DIR`, then `EXIFTOOL_PATH`, then the newest `.cache/tools/exiftool/Image-ExifTool-<version>` in the repository, then `exiftool` on `PATH`. The video tool uses the same order. At start-up it runs `-ver`, then writes one tag into a small JPEG and reads it back, through pipes. It prints the result and reports it in `/api/status`. The Immich tab shows the version, or the reason ExifTool is off. An ExifTool older than 13.70, the tested version, works but gets a warning.
+The server looks in this order: `EXIFTOOL_PATH`, then the newest `.cache/tools/exiftool/Image-ExifTool-<version>` in the repository, then `exiftool` on `PATH`. The video tool uses the same order. At start-up it runs `-ver`, then writes one tag into a small JPEG and reads it back, through pipes. It prints the result and reports it in `/api/status`. The Immich tab shows the version, or the reason ExifTool is off. An ExifTool older than 13.70, the tested version, works but gets a warning.
 
-To install it for Docker or `EXIFTOOL_DIR`:
+To install it for Docker, or as an unpacked folder:
 
 1. Download `Image-ExifTool-<version>.tar.gz` from https://exiftool.org/. Its download link goes to the project's SourceForge page.
 2. Check the file's SHA-256 against https://exiftool.org/checksums.txt.
@@ -62,11 +61,11 @@ Node 22 or later. The server uses Node's built-in modules only, so there is noth
 
 ```powershell
 $env:IMMICH_URL = 'http://192.168.1.20:2283'
-$env:EXIFTOOL_DIR = 'C:\Tools\Image-ExifTool-13.70'
+$env:EXIFTOOL_PATH = 'C:\Tools\Image-ExifTool-13.70'
 node server/index.mjs
 ```
 
-You need no `EXIFTOOL_DIR` when ExifTool is unpacked in `.cache/tools/exiftool/`. Both ways need Perl on `PATH`. Git for Windows includes one.
+You need no `EXIFTOOL_PATH` when ExifTool is unpacked in `.cache/tools/exiftool/`. An unpacked folder needs Perl on `PATH`. Git for Windows includes one.
 
 Then open `http://localhost:8080/`.
 

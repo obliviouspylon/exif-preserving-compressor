@@ -208,7 +208,7 @@ test('tools: unpacked copies are found, and settings win over them', () => {
     for (const file of [join(bin, `ffmpeg${exe}`), join(bin, `ffprobe${exe}`), join(cache, 'exiftool', 'Image-ExifTool-13.9', 'exiftool'), join(cache, 'exiftool', 'Image-ExifTool-13.70', 'exiftool')]) writeFileSync(file, '');
     const found = withLocalTools({}, cache);
     assert.equal(found.FFPROBE_PATH, join(bin, `ffprobe${exe}`));
-    assert.equal(found.EXIFTOOL_DIR, join(cache, 'exiftool', 'Image-ExifTool-13.70'));
+    assert.equal(found.EXIFTOOL_PATH, join(cache, 'exiftool', 'Image-ExifTool-13.70'));
     assert.deepEqual(withLocalTools({ FFMPEG_PATH: 'x', EXIFTOOL_PATH: 'y' }, cache), { FFMPEG_PATH: 'x', EXIFTOOL_PATH: 'y' });
   } finally {
     rmSync(cache, { recursive: true, force: true });

@@ -17,17 +17,26 @@ const tool = mode => ({ command: process.execPath, args: [fake, mode], source: '
 const realDir = fileURLToPath(new URL(`../../.cache/tools/exiftool/Image-ExifTool-${TESTED_VERSION}`, import.meta.url));
 const hasReal = existsSync(join(realDir, 'exiftool'));
 
-test('resolve: EXIFTOOL_DIR runs perl with its exiftool file, then EXIFTOOL_PATH, then PATH', () => {
+test('resolve: EXIFTOOL_PATH takes a program or an unpacked folder, and PATH comes last', () => {
   const dir = mkdtempSync(join(tmpdir(), 'exiftool-test-'));
+  const source = 'EXIFTOOL_PATH';
   try {
-    assert.match(resolveExifTool({ dir }).error, /no file named exiftool/);
+    assert.match(resolveExifTool({ path: dir }).error, /folder without ExifTool/);
     mkdirSync(join(dir, 'exiftool'));
-    assert.match(resolveExifTool({ dir }).error, /no file named exiftool/, 'a folder named exiftool is not the program');
+    assert.match(resolveExifTool({ path: dir }).error, /folder without ExifTool/, 'a folder named exiftool is not the program');
+    const exe = join(dir, 'exiftool.exe');
+    writeFileSync(exe, '');
+    for (const path of [dir, exe]) assert.deepEqual(resolveExifTool({ path }), { command: exe, args: [], source });
+    // An unpacked distribution, named by its folder or by the script in it.
+    const unpacked = join(dir, 'Image-ExifTool-13.70');
+    const script = join(unpacked, 'exiftool');
+    mkdirSync(join(unpacked, 'lib'), { recursive: true });
+    writeFileSync(script, '');
+    for (const path of [unpacked, script]) assert.deepEqual(resolveExifTool({ path }), { command: 'perl', args: [script], source });
   } finally {
     rmSync(dir, { recursive: true });
   }
-  if (hasReal) assert.deepEqual(resolveExifTool({ dir: realDir, path: 'ignored' }), { command: 'perl', args: [join(realDir, 'exiftool')], source: 'EXIFTOOL_DIR' });
-  assert.deepEqual(resolveExifTool({ path: 'C:\\Tools\\exiftool.exe' }), { command: 'C:\\Tools\\exiftool.exe', args: [], source: 'EXIFTOOL_PATH' });
+  assert.deepEqual(resolveExifTool({ path: 'C:\\Tools\\exiftool.exe' }), { command: 'C:\\Tools\\exiftool.exe', args: [], source });
   assert.deepEqual(resolveExifTool({}), { command: 'exiftool', args: [], source: 'PATH' });
 });
 
@@ -41,7 +50,7 @@ test('resolve: the newest copy in .cache/tools is used when no setting names one
     assert.equal(local, join(cache, 'exiftool', 'Image-ExifTool-13.70'), '14.00 has no program');
     assert.deepEqual(resolveExifTool({ local }), { command: 'perl', args: [join(local, 'exiftool')], source: '.cache/tools' });
     assert.equal(resolveExifTool({ local, path: 'x' }).source, 'EXIFTOOL_PATH');
-    assert.match((await checkExifTool({ local }, { perl: 'no-such-perl' })).message, /in \.cache\/tools, but Perl was not found/);
+    assert.match((await checkExifTool({ local }, { perl: 'no-such-perl' })).message, /folder was found \(\.cache\/tools\), but Perl was not/);
   } finally {
     rmSync(cache, { recursive: true });
   }
@@ -71,7 +80,7 @@ test('check: each failure turns ExifTool off with its own reason', async () => {
   assert.match(await msg('wrong-read'), /did not read the same value back/);
   assert.match(await msg('hang'), /did not finish its version check/);
   assert.match((await checkExifTool({ path: join(tmpdir(), 'no-such-exiftool.exe') })).message, /EXIFTOOL_PATH does not name a program/);
-  assert.match((await checkExifTool({ dir: realDir }, { perl: 'no-such-perl' })).message, hasReal ? /Perl was not found/ : /no file named exiftool/);
+  assert.match((await checkExifTool({ path: realDir }, { perl: 'no-such-perl' })).message, hasReal ? /found \(EXIFTOOL_PATH\), but Perl was not/ : /does not name a program/);
   for (const mode of ['not-exiftool', 'warning']) {
     const r = await checkExifTool({}, { tool: tool(mode) });
     assert.deepEqual([r.available, r.version, r.source], [false, null, 'EXIFTOOL_PATH']);
@@ -79,8 +88,8 @@ test('check: each failure turns ExifTool off with its own reason', async () => {
 });
 
 test('check: the downloaded ExifTool writes and reads a tag through pipes', { skip: !hasReal && 'ExifTool is not in .cache/tools' }, async () => {
-  const r = await checkExifTool({ dir: realDir });
-  assert.deepEqual(r, { available: true, version: TESTED_VERSION, tested: true, outdated: false, source: 'EXIFTOOL_DIR', message: null });
+  const r = await checkExifTool({ path: realDir });
+  assert.deepEqual(r, { available: true, version: TESTED_VERSION, tested: true, outdated: false, source: 'EXIFTOOL_PATH', message: null });
 });
 
 test('status: the check result is reported, with no path', async () => {

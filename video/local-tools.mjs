@@ -15,6 +15,6 @@ export function withLocalTools(env = process.env, cache = LOCAL_TOOLS) {
   const bin = list(join(cache, 'ffmpeg')).map(d => join(cache, 'ffmpeg', d, 'bin')).find(d => ['ffmpeg', 'ffprobe'].every(name => existsSync(join(d, name + suffix))));
   if (bin && !env.FFMPEG_PATH && !env.FFPROBE_PATH) Object.assign(found, { FFMPEG_PATH: join(bin, `ffmpeg${suffix}`), FFPROBE_PATH: join(bin, `ffprobe${suffix}`) });
   const exiftool = findLocalExifTool(cache);
-  if (exiftool && !env.EXIFTOOL_DIR && !env.EXIFTOOL_PATH) found.EXIFTOOL_DIR = exiftool;
+  if (exiftool && !env.EXIFTOOL_PATH) found.EXIFTOOL_PATH = exiftool;
   return { ...env, ...found };
 }

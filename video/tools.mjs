@@ -63,7 +63,7 @@ export async function findTools(env = process.env) {
   }));
   const encoders = (await run(paths.ffmpeg, ['-hide_banner', '-encoders'])).stdout.toString();
   if (!new RegExp(`\\b${ENCODER}\\b`).test(encoders)) throw new ToolError(`This ffmpeg has no ${ENCODER} encoder. Install a full build. See video/README.md.`);
-  const config = { dir: env.EXIFTOOL_DIR || null, path: env.EXIFTOOL_PATH || null };
+  const config = { path: env.EXIFTOOL_PATH || null };
   const check = await checkExifTool(config);
   if (!check.available) throw new ToolError(check.message);
   if (check.message) warnings.push(check.message);

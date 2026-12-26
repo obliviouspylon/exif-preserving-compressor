@@ -2,11 +2,11 @@
 // Phase 4 section 4.2, ticket S04). The repository does not include ExifTool.
 //
 // Where it looks, in order:
-// - EXIFTOOL_DIR: an unpacked ExifTool distribution from exiftool.org, run as
-//   `perl <dir>/exiftool`. This is the Docker setup.
-// - EXIFTOOL_PATH: a program to run directly, such as the Windows exiftool.exe.
+// - EXIFTOOL_PATH: a program, such as the Windows exiftool.exe, or the folder
+//   of an unpacked ExifTool distribution from exiftool.org, run as
+//   `perl <folder>/exiftool`. Docker uses a folder.
 // - the newest .cache/tools/exiftool/Image-ExifTool-<version> of this
-//   repository, run like EXIFTOOL_DIR.
+//   repository, run with Perl.
 // - `exiftool` on PATH.
 //
 // The check runs -ver, then writes one tag into a small JPEG and reads it
@@ -14,7 +14,7 @@
 // needs, such as Debian's reduced perl-base in node:slim.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The version the photo server is tested with. An older one gets a warning.
@@ -40,13 +40,20 @@ export function findLocalExifTool(cache = LOCAL_TOOLS) {
 }
 
 // Returns { command, args, source } or { error, source }.
-export function resolveExifTool({ dir = null, path = null, local = null } = {}, { perl = 'perl' } = {}) {
-  if (dir) {
-    const script = join(dir, 'exiftool');
-    if (!statSync(script, { throwIfNoEntry: false })?.isFile()) return { source: 'EXIFTOOL_DIR', error: 'EXIFTOOL_DIR has no file named exiftool. Set it to the unpacked Image-ExifTool folder from exiftool.org, the one that holds the exiftool file and the lib folder.' };
-    return { command: perl, args: [script], source: 'EXIFTOOL_DIR' };
+export function resolveExifTool({ path = null, local = null } = {}, { perl = 'perl' } = {}) {
+  if (path) {
+    const source = 'EXIFTOOL_PATH';
+    const isFile = p => statSync(p, { throwIfNoEntry: false })?.isFile() ?? false;
+    const withPerl = script => ({ command: perl, args: [script], source });
+    if (statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+      if (isFile(join(path, 'exiftool'))) return withPerl(join(path, 'exiftool'));
+      if (isFile(join(path, 'exiftool.exe'))) return { command: join(path, 'exiftool.exe'), args: [], source };
+      return { source, error: 'EXIFTOOL_PATH names a folder without ExifTool. Set it to the unpacked Image-ExifTool folder from exiftool.org, the one that holds the exiftool file and the lib folder, or to a program such as exiftool.exe.' };
+    }
+    // The Perl script inside an unpacked distribution. Windows cannot start it.
+    if (basename(path) === 'exiftool' && isFile(path) && existsSync(join(dirname(path), 'lib'))) return withPerl(path);
+    return { command: path, args: [], source };
   }
-  if (path) return { command: path, args: [], source: 'EXIFTOOL_PATH' };
   if (local) return { command: perl, args: [join(local, 'exiftool')], source: '.cache/tools' };
   return { command: 'exiftool', args: [], source: 'PATH' };
 }
@@ -108,13 +115,13 @@ function failure(source, message) {
   return { available: false, version: null, tested: false, outdated: false, source, message };
 }
 
-function runFailure(r, source, what) {
+function runFailure(r, { source, args }, what) {
   if (r.spawnError) {
     if (r.spawnError.code === 'ENOENT') {
-      if (source === 'EXIFTOOL_DIR') return failure(source, 'EXIFTOOL_DIR is set, but Perl was not found. ExifTool from exiftool.org needs Perl.');
-      if (source === '.cache/tools') return failure(source, 'ExifTool is in .cache/tools, but Perl was not found. ExifTool from exiftool.org needs Perl.');
+      // An unpacked distribution is an argument of Perl.
+      if (args.length) return failure(source, `The ExifTool folder was found (${source}), but Perl was not. ExifTool from exiftool.org needs Perl.`);
       if (source === 'EXIFTOOL_PATH') return failure(source, 'EXIFTOOL_PATH does not name a program that exists.');
-      return failure(source, 'ExifTool was not found. Set EXIFTOOL_DIR or EXIFTOOL_PATH, or put exiftool on PATH.');
+      return failure(source, 'ExifTool was not found. Set EXIFTOOL_PATH, or put exiftool on PATH.');
     }
     return failure(source, `ExifTool could not start (${r.spawnError.code || r.spawnError.message}).`);
   }
@@ -135,16 +142,16 @@ export async function checkExifTool(config = {}, { perl, timeoutMs = TIMEOUT_MS,
   if (found.error) return failure(source, found.error);
 
   const ver = await runExifTool(found, ['-ver'], null, timeoutMs);
-  if (ver.spawnError || ver.timedOut || ver.code !== 0) return runFailure(ver, source, 'version check');
+  if (ver.spawnError || ver.timedOut || ver.code !== 0) return runFailure(ver, found, 'version check');
   const version = ver.stdout.toString('utf8').trim();
   if (!/^\d+\.\d+$/.test(version)) return failure(source, 'The program found does not answer -ver as ExifTool does.');
 
   // Warnings fail the check, as they will fail a real write (spec 4.2), so
   // only -q (no information lines) is used, never -q -q.
   const write = await runExifTool(found, ['-q', '-api', 'NoMandatory=1', `-Artist=${CHECK_VALUE}`, '-o', '-', '-'], CHECK_JPEG, timeoutMs);
-  if (write.spawnError || write.timedOut || write.code !== 0 || write.stderr) return runFailure({ ...write, code: write.code ?? 1 }, source, 'test write');
+  if (write.spawnError || write.timedOut || write.code !== 0 || write.stderr) return runFailure({ ...write, code: write.code ?? 1 }, found, 'test write');
   const read = await runExifTool(found, ['-q', '-s3', '-Artist', '-'], write.stdout, timeoutMs);
-  if (read.spawnError || read.timedOut || read.code !== 0 || read.stderr) return runFailure({ ...read, code: read.code ?? 1 }, source, 'test read');
+  if (read.spawnError || read.timedOut || read.code !== 0 || read.stderr) return runFailure({ ...read, code: read.code ?? 1 }, found, 'test read');
   if (read.stdout.toString('utf8').trim() !== CHECK_VALUE) return failure(source, 'ExifTool wrote a test tag but did not read the same value back.');
 
   const order = compareVersions(version, TESTED_VERSION);

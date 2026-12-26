@@ -16,7 +16,7 @@ You need Node 22 or newer and three programs, which this repository does not inc
 - **Windows:** `winget install Gyan.FFmpeg` and `winget install OliverBetz.ExifTool`
 - **Debian and Ubuntu:** `sudo apt install ffmpeg libimage-exiftool-perl`
 
-The tool first uses copies unpacked in `.cache/tools/` of this repository, then `ffmpeg`, `ffprobe` and `exiftool` on `PATH`. To use others, set `FFMPEG_PATH`, `FFPROBE_PATH` and `EXIFTOOL_PATH`, or `EXIFTOOL_DIR` for an unpacked ExifTool folder. It tells you at the start when a program is missing, and warns when one is older than the tested version.
+The tool first uses copies unpacked in `.cache/tools/` of this repository, then `ffmpeg`, `ffprobe` and `exiftool` on `PATH`. To use others, set `FFMPEG_PATH`, `FFPROBE_PATH` and `EXIFTOOL_PATH`. `EXIFTOOL_PATH` can also name an unpacked ExifTool folder. It tells you at the start when a program is missing, and warns when one is older than the tested version.
 
 ## The page
 

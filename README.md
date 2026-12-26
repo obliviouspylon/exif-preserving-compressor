@@ -147,7 +147,7 @@ npm run server
 
 Then open http://localhost:8080 and enter your Immich API key on the page. `npm run serve` ignores `IMMICH_URL`, so use `npm run server` for the Immich library.
 
-Editing the date, location and description of a photo needs ExifTool on the photo server, which you install yourself. The server uses a copy unpacked in `.cache/tools/exiftool/`, as the video tool does, or `exiftool` on `PATH`. For another place, set `EXIFTOOL_DIR` to the unpacked folder from exiftool.org. In Docker, unpack it into `./exiftool`. The server checks it at start-up and the Immich tab shows the version. [docs/phase3/deployment.md](docs/phase3/deployment.md) has the steps.
+Editing the date, location and description of a photo needs ExifTool on the photo server, which you install yourself. The server uses a copy unpacked in `.cache/tools/exiftool/`, as the video tool does, or `exiftool` on `PATH`. For another place, set `EXIFTOOL_PATH` to the unpacked folder from exiftool.org, or to a program such as `exiftool.exe`. In Docker, unpack it into `./exiftool`. The server checks it at start-up and the Immich tab shows the version. [docs/phase3/deployment.md](docs/phase3/deployment.md) has the steps.
 
 ---
 
