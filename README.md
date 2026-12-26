@@ -109,7 +109,7 @@ The page has a strict Content Security Policy: scripts only from its own origin,
 - It handles 10-bit and HDR10 video, several audio tracks and MP4 subtitles, and says why when it leaves a video out.
 - You compare each copy with its original on both sides of a divider before you approve it.
 - It takes videos from folders on your computer, where originals always stay, or from your Immich library, which shows only videos there. The library can be filtered by size, length, bitrate, codec and date.
-- "Replace in Immich" follows the same steps as for photos, one video at a time: upload, copy the Immich values, compare, and move the original to the trash. A replacement that stopped can be finished later, also after a restart. It has been tested only against a mock of Immich.
+- "Replace in Immich" follows the same steps as for photos, one video at a time: upload, copy the Immich values, compare, and move the original to the trash. A replacement that stopped can be finished later, also after a restart. It passed on a real Immich server with a test user.
 - The page answers only the computer it runs on.
 
 ---
@@ -167,7 +167,7 @@ node scripts/local-env.mjs node scripts/bench-optimizer.mjs   # optimizer timing
 - The Immich tests run against a mock server built from the pinned Immich v4.0.0 API document in `tests/fixtures/immich/`. Contract tests check every mock response against that document.
 - An axe-core scan checks every view for WCAG 2.1 A and AA problems.
 - Reference values for SSIM come from scikit-image, and for SSIMULACRA 2 from the Rust crate. The scripts that make them are in `tests/reference/`.
-- The owner checked the app by hand in Edge with a real Immich v4.0.0 server on 2026-12-22. Docker, Safari, iOS and replacing videos on a real Immich server have not been checked.
+- The owner checked the app by hand in Edge with a real Immich server, most recently on 2026-12-25. That included replacing photos and videos with a test user, and playing the compressed videos on a phone and a TV. Docker, Safari and iOS have not been checked.
 
 Release notes, measurements and design notes:
 

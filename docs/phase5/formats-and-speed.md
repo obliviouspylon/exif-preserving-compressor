@@ -33,7 +33,7 @@ ffmpeg copies every audio track and every `mov_text` subtitle track. The check c
 
 Immich 4.0.0 has no codec in its search or its list of videos. The library's codec filter therefore reads it from the files (`video/codec.mjs`). It asks Immich for parts of 16 KB with a `Range` header and follows the box sizes to the entry that names the codec, which takes one to four requests for a usual file. It looks at up to 240 videos for each click, six at a time, and remembers the result by checksum until the program stops. The other filters run first.
 
-Immich sends originals with the same function as its video playback, which it documents as able to send parts. This was read in its source for v4.0.0 and tested against the mock, not on a real server. If a server sends the whole file instead, the request is dropped and the page says that the filter does not work.
+Immich sends originals with the same function as its video playback, which it documents as able to send parts. This was read in its source for v4.0.0 and tested against the mock. The filter also passed by hand on a real server on 2026-12-25. If a server sends the whole file instead, the request is dropped and the page says that the filter does not work.
 
 ## Limits
 

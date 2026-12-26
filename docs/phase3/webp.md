@@ -1,6 +1,6 @@
 # WebP files
 
-Built 2026-12-24. Tested in Chromium and Firefox and against the mock Immich server only. The checks on a real server are in `manual-checks.md`.
+Built 2026-12-24. Tested in Chromium and Firefox and against the mock Immich server. It also passed by hand on a real Immich server with a test user (2026-12-25).
 
 The compressor opens WebP files from the computer and from Immich, and writes them as WebP. The browser's own encoder does this. A browser that cannot write WebP, such as Safari, says so and keeps the original.
 

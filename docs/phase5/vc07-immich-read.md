@@ -24,4 +24,4 @@ Date: 2026-12-25. `video/README.md` explains how to use it. This finishes the si
 - `tests/video/immich.test.js`, against the mock Immich server with two users: cookie flags, a new ID at each sign-in, expiry, requests from other sites, separation of the users, five kinds of damaged download, a restart, a server that stops answering, a deleted key, and a search for the key in every working file and every answer. No request that changes something reached the mock.
 - `tests/browser/video.spec.js` in Chromium, Firefox and WebKit, with axe.
 - One generated clip went through the real server and the real encoder, from the mock's library to a finished copy.
-- Not checked: a real Immich server, and a download of several gigabytes.
+- It passed by hand on a real Immich server on 2026-12-25, with a large video among the downloads. Its size was not written down, so a download of several gigabytes still counts as not checked.

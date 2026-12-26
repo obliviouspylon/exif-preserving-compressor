@@ -56,7 +56,7 @@ After a restart, or when you have signed out, your videos wait until you sign in
 
 ## Replace videos in Immich
 
-**This has not been tried on a real Immich server yet.** Use a test user and videos you can lose first, and check that AV1 plays on your devices.
+This passed on a real Immich server with a test user. Try it with a few videos first, and check that AV1 plays on your devices.
 
 1. The API key also needs `asset.upload`, `asset.copy`, `asset.update`, `asset.delete`, `tag.read`, `tag.asset`, `album.update`, `sharedLink.read`, `face.read`, `face.update` and `face.create`. Videos in stacks need `stack.read` and `stack.update`, and videos in shared albums need `activity.read`.
 2. Approve copies, click "Replace ... approved videos in Immich", and confirm.

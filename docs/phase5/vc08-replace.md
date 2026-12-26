@@ -61,10 +61,15 @@ The photo app had the last-copy, the no-way-out and the restored-in-Immich probl
 
 `tests/browser/video.spec.js` covers the page in Chromium, Firefox and WebKit, with axe.
 
-## Not checked
+## Checks by hand
 
-- A real Immich server. Open questions there: whether Immich reads the same camera, date, size and rotation from an AV1 file as from its original, how long it needs for the preview of a long video, and how it treats faces in videos.
-- A phone that uploads an original video again (spec, section 10.9).
-- Whether AV1 plays in the Immich app on the owner's devices.
+All of these passed on 2026-12-25, on a real Immich server with a test user:
 
-`manual-checks.md` has these checks. The confirmation dialog tells the user that no real server was tried yet.
+- The new videos had the same date, place in the timeline, location, camera, album, tag, favorite and description as the originals, and the right rotation and thumbnail.
+- They played on the web page of Immich and in its phone app. Copies also played on a phone and a TV outside Immich.
+- Restoring an original, and finishing a replacement after the program was stopped.
+- The search for returned originals, after a phone backup ran again.
+
+Some originals did not play on the web page of Immich, but their copies did. The cause was not measured. The phone clips tested here are HEVC, which some browsers cannot decode. The copies are AV1.
+
+Not checked: how Immich treats faces in videos, and how long it needs for the preview of a very long video.

@@ -1,6 +1,6 @@
 # A13: stacks
 
-Built 2026-12-24. Tested against the mock Immich server only. The checks on a real server are in `manual-checks.md`.
+Built 2026-12-24. Tested against the mock Immich server. It also passed by hand on a real Immich server with a test user (2026-12-25).
 
 ## How Immich keeps them
 

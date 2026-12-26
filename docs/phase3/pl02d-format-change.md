@@ -1,6 +1,6 @@
 # PL02d: replacing a PNG by its JPEG or WebP
 
-Built 2026-12-24. Tested against the mock Immich server only. The checks on a real server are in `manual-checks.md`.
+Built 2026-12-24. Tested against the mock Immich server. It also passed by hand on a real Immich server with a test user (2026-12-25).
 
 A PNG from Immich that the user converted in the compressor can replace its original. The same format stays the default. The user picks the new format and confirms the list of what it cannot keep, as for a local file.
 

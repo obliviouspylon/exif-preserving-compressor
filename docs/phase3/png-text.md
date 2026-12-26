@@ -1,6 +1,6 @@
 # Text stored in a PNG
 
-Built 2026-12-24. Tested with the real ExifTool 13.70 and the mock Immich server. The checks on a real server are in `manual-checks.md`.
+Built 2026-12-24. Tested with the real ExifTool 13.70 and the mock Immich server. It also passed by hand on a real Immich server with a test user (2026-12-25).
 
 JPEG and WebP have no place for the text chunks of a PNG. A converted PNG now keeps its text like this.
 
